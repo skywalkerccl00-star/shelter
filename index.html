@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>避难所 42 号 · Vault 42 典藏版</title>
+  <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/modals.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://unpkg.com/@esotericsoftware/spine-canvas@4.1.*/dist/iife/spine-canvas.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <!-- Top Bar -->
+  <div id="topbar">
+    <div class="brand-badge">☢ VAULT 42</div>
+    <div class="res-group">
+      <div class="res-pill" id="pillPower">
+        <div class="res-top"><span style="color:var(--amber)">⚡ 电力</span><span id="txtPower">85/120</span></div>
+        <div class="res-bar"><div class="res-fill fill-power" id="barPower" style="width:70%"></div></div>
+      </div>
+      <div class="res-pill" id="pillFood">
+        <div class="res-top"><span style="color:var(--food)">🍖 食物</span><span id="txtFood">75/100</span></div>
+        <div class="res-bar"><div class="res-fill fill-food" id="barFood" style="width:75%"></div></div>
+      </div>
+      <div class="res-pill" id="pillWater">
+        <div class="res-top"><span style="color:var(--water)">💧 水源</span><span id="txtWater">75/100</span></div>
+        <div class="res-bar"><div class="res-fill fill-water" id="barWater" style="width:75%"></div></div>
+      </div>
+    </div>
+    <div class="stat-chip" style="color:var(--amber)" title="瓶盖">💰 <span id="txtCaps">480</span></div>
+    <div class="stat-chip" title="人口 / 上限">👥 <span id="txtPop">6/10</span></div>
+    <div class="stat-chip" style="color:var(--pip)" title="平均幸福度">😊 <span id="txtHappy">85%</span></div>
+    <div class="stat-chip" style="color:#f87171" title="治疗针">💉 <span id="txtStim">4</span></div>
+    <div class="stat-chip" style="color:#a3e635" title="消辐宁">☢ <span id="txtRadAway">3</span></div>
+    <div class="stat-chip clickable" id="btnMap" title="避难所楼层地图" style="color:#7dd3fc">🗺 地图</div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnRotate" title="切换横屏/竖屏">↻ 横屏</button>
+      <button class="icon-btn" id="btnSpeed" title="切换速度">1x</button>
+      <button class="icon-btn" id="btnMute" title="音效开关">🔊</button>
+      <button class="icon-btn" id="btnReset" title="重置">↺</button>
+    </div>
+  </div>
+
+  <!-- Stage -->
+  <div id="stage">
+    <canvas id="gameCanvas"></canvas>
+    <div class="crt-overlay"></div>
+    <div id="zoomControls" title="缩放与重置视角">
+      <button class="zoom-btn" id="btnZoomOut" title="缩小">−</button>
+      <span id="zoomPct">100%</span>
+      <button class="zoom-btn" id="btnZoomIn" title="放大">+</button>
+      <button class="zoom-btn" id="btnZoomReset" title="重置视角" style="font-size:13px">⌖</button>
+    </div>
+
+    <!-- Mini Quest Tracker -->
+    <div id="questMini">
+      <div class="qm-head" id="questToggle" style="margin-bottom:0;white-space:nowrap"><span>📋 目标</span><span id="qmArrow" style="margin-left:3px">▾</span></div>
+      <div id="qmList"></div>
+    </div>
+
+    <div class="hint-banner" id="hintBanner"></div>
+
+    <!-- Build Drawer -->
+    <div id="buildDrawer">
+      <div class="insp-head" style="margin-bottom:2px">
+        <div class="insp-title">🔨 左右滑动选择房间</div>
+        <button class="insp-close" id="btnCloseBuild">×</button>
+      </div>
+      <div class="build-grid" id="buildGrid"></div>
+    </div>
+
+    <!-- Inspector -->
+    <div id="inspector">
+      <div class="insp-head">
+        <div class="insp-title" id="inspTitle">房间</div>
+        <button class="insp-close" id="btnCloseInsp">×</button>
+      </div>
+      <div id="inspBody"></div>
+    </div>
+
+    <!-- Dwellers Modal -->
+    <div class="modal-backdrop" id="dwellerModal">
+      <div class="modal-card">
+        <div class="insp-head">
+          <div class="insp-title">👥 居民与装备管理</div>
+          <button class="insp-close" id="btnCloseDwellers">×</button>
+        </div>
+        <div style="font-size:12px;color:var(--muted)">可查看 S.P.E.C.I.A.L. 属性、切换武器/服装、使用治疗针或调派岗位。</div>
+        <div class="modal-list" id="dwellerList"></div>
+      </div>
+    </div>
+
+    <!-- Wasteland Modal -->
+    <div class="modal-backdrop" id="wasteModal">
+      <div class="modal-card">
+        <div class="insp-head">
+          <div class="insp-title">🏜 废土探险</div>
+          <button class="insp-close" id="btnCloseWaste">×</button>
+        </div>
+        <div id="wasteBody" style="overflow-y:auto;min-height:0;flex:1 1 auto;"></div>
+      </div>
+    </div>
+
+    <!-- Dweller Profile Card Modal (Fallout Shelter Style) -->
+    <div class="modal-backdrop" id="dwellerCardModal">
+      <div class="modal-card" style="max-width:680px;padding:8px 12px;">
+        <div class="insp-head" style="margin-bottom:4px">
+          <div class="insp-title" id="dcTitle">👤 居民档案</div>
+          <button class="insp-close" id="btnCloseDC">×</button>
+        </div>
+        <div id="dcBody" style="flex-shrink:0;"></div>
+      </div>
+    </div>
+
+    <!-- Gear Modal -->
+    <div class="modal-backdrop" id="gearModal">
+      <div class="modal-card" style="max-width:460px">
+        <div class="insp-head">
+          <div class="insp-title" id="gearTitle">🎒 选择装备</div>
+          <button class="insp-close" id="btnCloseGear">×</button>
+        </div>
+        <div class="modal-list" id="gearList"></div>
+      </div>
+    </div>
+
+    <!-- Lunchbox Reveal Modal -->
+    <div class="modal-backdrop" id="lunchboxModal">
+      <div class="modal-card" style="max-width:580px;text-align:center">
+        <div class="insp-head">
+          <div class="insp-title" style="margin:0 auto">🎁 避难所午餐盒</div>
+          <button class="insp-close" id="btnCloseLB">×</button>
+        </div>
+        <div class="insp-desc">开出稀有武器、工程服装、大量瓶盖，还有机会招募传说级居民！</div>
+        <div class="lb-grid" id="lbGrid"></div>
+        <button class="start-btn" id="btnLBAction" style="padding:10px;font-size:14px">✨ 打开午餐盒</button>
+      </div>
+    </div>
+
+    <!-- Confirm Reset Modal -->
+    <div class="modal-backdrop" id="confirmModal">
+      <div class="modal-card" style="max-width:360px">
+        <div class="insp-head">
+          <div class="insp-title">↺ 重新开始避难所？</div>
+          <button class="insp-close" id="btnCloseConfirm">×</button>
+        </div>
+        <div class="insp-desc">这会清空当前自动存档，重新生成一座新的 42 号避难所。</div>
+        <div class="insp-btns">
+          <button class="insp-btn" id="btnCancelReset">取消</button>
+          <button class="insp-btn danger" id="btnConfirmReset">确定重开</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Title Overlay -->
+    <div id="titleOverlay">
+      <div class="title-box">
+        <div class="vault-logo">42</div>
+        <h1>避难所 42 号</h1>
+        <p>完整升级版地下避难所经营游戏：精致剖面美术、实时电梯通行、掠夺者突袭枪战、装备掉落与午餐盒开箱。</p>
+        <div class="feat-pills">
+          <span>🎁 午餐盒开箱</span>
+          <span>🔫 掠夺者突袭</span>
+          <span>🛡️ 武器与服装</span>
+          <span>🏋️ 属性训练</span>
+          <span>📻 无线电招人</span>
+          <span>📋 任务目标</span>
+        </div>
+        <button class="start-btn" id="btnStart">▶ 进入避难所</button>
+        <button class="icon-btn" id="btnTitleRotate" style="margin-top:10px;width:100%;padding:8px">↻ 切换横屏 / 竖屏</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Bar -->
+  <div id="bottombar">
+    <div class="tool-group">
+      <button class="tool-btn amber" id="btnBuild">🔨 建造</button>
+      <button class="tool-btn" id="btnDwellers">👥 居民</button>
+      <button class="tool-btn" id="btnWaste">🏜 废土 <span id="wasteBadge" style="color:var(--amber)"></span></button>
+      <button class="tool-btn purple" id="btnOpenBox">🎁 午餐盒 <span id="boxBadge" style="color:var(--amber)"></span></button>
+      <button class="tool-btn" id="btnCollectAll">✨ 一键收菜</button>
+      <button class="tool-btn" id="btnCodex">📖 图鉴 <span id="codexBadge" style="color:var(--amber);font-size:10.5px"></span></button>
+      <button class="tool-btn" id="btnImportGLB" title="导入本地 .glb 3D 角色模型">📦 3D角色</button>
+      <button class="tool-btn" id="btnCamMode" title="切换正交 3D 剖面 / 透视 3D 视角">🎥 正交</button>
+      <button class="tool-btn" id="btnFPS" title="以第一人称视角走入 3D 房间">👁 第一人称</button>
+    </div>
+    <div class="tool-group">
+      <button class="tool-btn" id="btnCancelMode" style="display:none;border-color:var(--danger);color:#fca5a5">✕ 取消</button>
+      <span id="doorAlert" style="font-size:12px;color:var(--amber);font-weight:700;cursor:pointer;display:none"></span>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="elev3dModal">
+    <div class="modal-card">
+      <div id="elev3dModalHead">
+        <div id="elev3dTitleBadge">🧊 真 3D 避难所 · <span id="elev3dFloorLabel">全景</span></div>
+        <button id="elev3dCloseBtn" title="关闭">×</button>
+      </div>
+      <div id="elev3dViewport"></div>
+      <div id="elev3dTip">单指/鼠标拖动 360° 旋转 · 双指捏合/滚轮缩放</div>
+      <div id="elev3dHud"></div>
+    </div>
+  </div>
+
+
+  <div id="fpsOverlay">
+    <div id="fpsCanvasHost"></div>
+    <div id="fpsCrosshair"></div>
+    <div id="fpsTopHud">
+      <div id="fpsInfo"><b id="fpsRoomTitle">避难所房间</b><span class="fps-coords" id="fpsCoords">0.0, 0.0, 1.62m</span></div>
+      <div id="fpsTopBtns">
+        <button class="fps-pill-btn" id="fpsLampBtn" title="开关随身手电筒">🔦 头灯</button>
+        <button class="fps-pill-btn" id="fpsCrouchBtn" title="切换站立/蹲下视角">🧍 站立</button>
+        <button class="fps-pill-btn danger" id="fpsExitBtn">✕ 退出</button>
+      </div>
+    </div>
+    <div id="fpsMovePad">
+      <div></div>
+      <button class="fps-dir-btn" data-dir="f">▲</button>
+      <div></div>
+      <button class="fps-dir-btn" data-dir="l">◀</button>
+      <button class="fps-dir-btn" data-dir="b">▼</button>
+      <button class="fps-dir-btn" data-dir="r">▶</button>
+    </div>
+    <div id="fpsRoomStrip"></div>
+    <div id="fpsHint">拖动环顾 · WASD/方向键移动</div>
+  </div>
+
+
+  <div class="modal-backdrop" id="mapModal">
+    <div class="modal-card">
+      <div class="map-head">
+        <div>
+          <div class="map-title">🗺 区域地图</div>
+          <div class="map-sub" id="mapSummary">当前仅开放避难所 42 号，其他地区暂未开放</div>
+        </div>
+        <button class="icon-btn" id="mapCloseBtn" title="关闭" style="font-size:16px;padding:3px 10px">×</button>
+      </div>
+      <div class="world-map-board" id="worldMapBoard">
+        <canvas id="worldMapCanvas"></canvas>
+        <div class="map-zoom-hud">
+          <button type="button" class="map-z-btn" id="mapZoomOut" title="缩小">−</button>
+          <span id="mapZoomTxt">100%</span>
+          <button type="button" class="map-z-btn" id="mapZoomIn" title="放大">+</button>
+          <button type="button" class="map-z-btn" id="mapZoomReset" title="重置视角" style="font-size:11px">⌖</button>
+        </div>
+        <div class="map-canvas-hint">拖动平移 · 双指/滚轮缩放</div>
+      </div>
+      <div class="map-foot">
+        <span id="mapStatsText">已解锁地区：1</span>
+        <div class="map-foot-btns">
+          <button class="fps-pill-btn" id="mapCenterBtn">↩ 返回避难所</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="codexModal">
+    <div class="modal-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+        <span style="font-size:14px;font-weight:800;color:#facc15">📖 避难所图鉴</span>
+        <button class="e3d-btn" id="codexCloseBtn" style="padding:3px 10px">关闭</button>
+      </div>
+      <div class="codex-prog-wrap">
+        <div class="codex-prog-fill" id="codexProgFill" style="width:0%"></div>
+        <div class="codex-prog-txt" id="codexProgTxt">0 / 0</div>
+      </div>
+      <div class="codex-tabs" id="codexTabs"></div>
+      <div id="codexBodyWrap">
+        <div id="codexGrid"></div>
+        <div id="codexScrollRail" title="拖动滑动条浏览图鉴"><div id="codexScrollThumb"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toasts"></div>
+</div>
+
+
+  <script src="js/01-config.js"></script>
+  <script src="js/02-state-sim.js"></script>
+  <script src="js/03-render-2d.js"></script>
+  <script src="js/04-engine-3d.js"></script>
+  <script src="js/05-fps-camera.js"></script>
+  <script src="js/06-inline-3d-dwellers.js"></script>
+  <script src="js/07-ui-input.js"></script>
+  <script src="js/08-world-map.js"></script>
+  <script src="js/09-loop-codex.js"></script>
+  <script src="js/10-seele-character.js"></script>
+</body>
+</html>
