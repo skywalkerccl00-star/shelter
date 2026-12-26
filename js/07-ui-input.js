@@ -35,6 +35,19 @@
     document.getElementById('pillPower').classList.toggle('low', state.power < m.power * 0.15);
     document.getElementById('pillFood').classList.toggle('low',  state.food < m.food * 0.15);
     document.getElementById('pillWater').classList.toggle('low', state.water < m.water * 0.15);
+    if (typeof getNetResourceRates === 'function') {
+      const nr = getNetResourceRates();
+      const setRate = (id, val) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const r = Math.round(val * 10) / 10;
+        el.textContent = `${r > 0 ? '+' : ''}${r.toFixed(1)}/s`;
+        el.className = 'res-rate ' + (r > 0.05 ? 'pos' : (r < -0.05 ? 'neg' : 'flat'));
+      };
+      setRate('ratePower', nr.power);
+      setRate('rateFood', nr.food);
+      setRate('rateWater', nr.water);
+    }
 
     document.getElementById('txtCaps').textContent = state.caps;
     document.getElementById('txtPop').textContent = `${curPop}/${m.pop}`;
@@ -505,10 +518,82 @@
     else if (e.key === ' ') { e.preventDefault(); collectAll(); }
   });
 
+  function formatOfflineDur(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (h > 0 && m > 0) return `${h} 小时 ${m} 分钟`;
+    if (h > 0) return `${h} 小时`;
+    return `${Math.max(1, m)} 分钟`;
+  }
+
+  function closeOfflineModal() {
+    const el = document.getElementById('offlineModal');
+    if (el) el.classList.remove('show');
+    pendingOfflineReport = null;
+    saveGame();
+  }
+
+  function showOfflineReportModal(report) {
+    if (!report) return;
+    const modal = document.getElementById('offlineModal');
+    const title = document.getElementById('offlineTitle');
+    const body = document.getElementById('offlineBody');
+    if (!modal || !body) return;
+    const durStr = formatOfflineDur(report.elapsedSec) + (report.capped ? '（已达 8 小时上限）' : '');
+    if (title) title.textContent = `⏱ 欢迎回来 · 离线 ${durStr}`;
+
+    const g = report.gains;
+    const pills = [];
+    if (g.power > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">⚡ +${g.power}</span>`);
+    if (g.food > 0) pills.push(`<span class="stat-chip" style="color:var(--food)">🍖 +${g.food}</span>`);
+    if (g.water > 0) pills.push(`<span class="stat-chip" style="color:var(--water)">💧 +${g.water}</span>`);
+    if (g.stim > 0) pills.push(`<span class="stat-chip" style="color:#f87171">💉 +${g.stim}</span>`);
+    if (g.radaway > 0) pills.push(`<span class="stat-chip" style="color:#a3e635">☢ +${g.radaway}</span>`);
+    if (g.caps > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">💰 +${g.caps}</span>`);
+
+    const w = report.wasteSummary;
+    const parts = [];
+    if (pills.length) {
+      parts.push(`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px">${pills.join('')}</div>`);
+    } else {
+      parts.push(`<div style="margin:6px 0 10px;color:var(--muted)">避难所仓库已满，未产生额外资源增量。</div>`);
+    }
+
+    const wLines = [];
+    if (w.returned.length) wLines.push(`🏠 平安归来：${w.returned.join('、')}`);
+    if (w.distanceKm > 0.05) wLines.push(`🏜 废土推进 +${w.distanceKm.toFixed(1)} km（触发 ${w.events} 次事件${w.caps > 0 ? `，探索暂存 +${w.caps} 💰` : ''}）`);
+    if (w.gearDrops.length) wLines.push(`🎒 发现装备：${w.gearDrops.slice(0, 6).join('、')}${w.gearDrops.length > 6 ? ` 等 ${w.gearDrops.length} 件` : ''}`);
+    if (wLines.length) {
+      parts.push(`<div style="border-top:1px solid rgba(148,163,184,0.22);padding-top:8px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:#e2e8f0">${wLines.map(x => `<div>${x}</div>`).join('')}</div>`);
+    }
+    parts.push(`<div style="margin-top:8px;font-size:11px;color:var(--muted)">离线期间不会发生突袭、饥饿或掉血，物资已安全入库。</div>`);
+    body.innerHTML = parts.join('');
+    modal.classList.add('show');
+
+    const toastBits = [];
+    if (g.power > 0) toastBits.push(`⚡+${g.power}`);
+    if (g.food > 0) toastBits.push(`🍖+${g.food}`);
+    if (g.water > 0) toastBits.push(`💧+${g.water}`);
+    if (g.stim > 0) toastBits.push(`💉+${g.stim}`);
+    if (g.radaway > 0) toastBits.push(`☢+${g.radaway}`);
+    if (g.caps > 0) toastBits.push(`💰+${g.caps}`);
+    if (w.distanceKm > 0.05) toastBits.push(`废土+${w.distanceKm.toFixed(1)}km`);
+    toast(`⏱ 离线 ${formatOfflineDur(report.elapsedSec)} 结算：${toastBits.join(' ') || '已同步'}`, 'ok');
+  }
+
+  const _btnCloseOffline = document.getElementById('btnCloseOffline');
+  if (_btnCloseOffline) _btnCloseOffline.addEventListener('click', () => { sfx.click(); closeOfflineModal(); });
+  const _btnClaimOffline = document.getElementById('btnClaimOffline');
+  if (_btnClaimOffline) _btnClaimOffline.addEventListener('click', () => { sfx.collect(); closeOfflineModal(); });
+
   document.getElementById('btnStart').addEventListener('click', () => {
     sfx.unlock(); sfx.upgrade(); started = true;
     document.getElementById('titleOverlay').style.display = 'none';
-    toast('🎁 右上角还有 1 个免费「午餐盒」等你开启！', 'warn');
+    if (pendingOfflineReport) {
+      showOfflineReportModal(pendingOfflineReport);
+    } else if (state.lunchboxes > 0) {
+      toast(`🎁 还有 ${state.lunchboxes} 个免费「午餐盒」等你开启！`, 'warn');
+    }
   });
   document.getElementById('questToggle').addEventListener('click', () => {
     questCollapsed = !questCollapsed;
@@ -529,4 +614,43 @@
   document.getElementById('btnCloseWaste').addEventListener('click', () => document.getElementById('wasteModal').classList.remove('show'));
   document.getElementById('btnCloseDC').addEventListener('click', () => document.getElementById('dwellerCardModal').classList.remove('show'));
   document.getElementById('btnCloseGear').addEventListener('click', () => { document.getElementById('gearModal').classList.remove('show'); if (document.getElementById('dwellerCardModal').classList.contains('show') && gearTargetDwellerId) openDwellerCard(gearTargetDwellerId); });
+
+  const _btnViewMenu = document.getElementById('btnViewMenu');
+  const _viewMenu = document.getElementById('viewMenu');
+  if (_btnViewMenu && _viewMenu) {
+    _btnViewMenu.addEventListener('click', e => {
+      e.stopPropagation();
+      sfx.click();
+      const open = _viewMenu.classList.toggle('show');
+      _btnViewMenu.classList.toggle('active', open);
+      _btnViewMenu.textContent = open ? '⚙ 视角 ▾' : '⚙ 视角 ▴';
+      if (open) {
+        const bRect = _btnViewMenu.getBoundingClientRect();
+        const barRect = document.getElementById('bottombar').getBoundingClientRect();
+        if (!isRotated) {
+          const menuW = _viewMenu.offsetWidth || 140;
+          const maxLeft = Math.max(8, Math.round(barRect.width - menuW - 8));
+          const rawLeft = Math.max(8, Math.round(bRect.left - barRect.left));
+          _viewMenu.style.left = `${Math.min(rawLeft, maxLeft)}px`;
+        } else {
+          _viewMenu.style.left = '';
+        }
+      }
+    });
+    _viewMenu.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.id === 'btnCamMode') return; // allow rapid toggle inside menu
+        _viewMenu.classList.remove('show');
+        _btnViewMenu.classList.remove('active');
+        _btnViewMenu.textContent = '⚙ 视角 ▴';
+      });
+    });
+    document.addEventListener('click', e => {
+      if (_viewMenu.classList.contains('show') && !_viewMenu.contains(e.target) && e.target !== _btnViewMenu) {
+        _viewMenu.classList.remove('show');
+        _btnViewMenu.classList.remove('active');
+        _btnViewMenu.textContent = '⚙ 视角 ▴';
+      }
+    });
+  }
 

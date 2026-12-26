@@ -9,6 +9,11 @@
   let visitorTimer = 34;
   let saveTimer = 0;
   let questCollapsed = false;
+  let powerOnline = true;
+  let pendingOfflineReport = null;
+  let loadedFromSave = false;
+  const OFFLINE_MAX_SEC = 8 * 3600;
+  const OFFLINE_MIN_SEC = 60;
 
   // UI Interaction
   let buildType = null;
@@ -103,6 +108,57 @@
     return { atk, atkType, pdef, mdef, critRate, critDmg };
   }
 
+  function getTypeCounterMult(atkType, incidentType) {
+    if (incidentType === 'raider') {
+      if (atkType === '量子') return 1.35;
+      if (atkType === '能量') return 1.25;
+      return 1.0;
+    }
+    if (incidentType === 'roach') {
+      if (atkType === '量子') return 1.25;
+      if (atkType === '物理') return 1.2;
+      return 1.05;
+    }
+    // fire
+    if (atkType === '量子') return 1.3;
+    if (atkType === '能量') return 1.15;
+    return 0.9;
+  }
+
+  const WASTELAND_OUTPOSTS = [
+    { id: 'shop',   name: '废弃便利店',   dist: 0.8, icon: '🏪', loot: '瓶盖与基础物资' },
+    { id: 'gas',    name: '红火箭加油站', dist: 1.8, icon: '⛽', loot: '宠物与补给线索' },
+    { id: 'relay',  name: '核能中继站',   dist: 3.2, icon: '📡', loot: '稀有能量武器' },
+    { id: 'armory', name: '旧城军火库',   dist: 5.0, icon: '🪖', loot: '传说级装备掉落' }
+  ];
+
+  function checkUnlockOutposts(distKm, notify = true) {
+    if (!state.unlockedOutposts) state.unlockedOutposts = [];
+    const newly = [];
+    for (const op of WASTELAND_OUTPOSTS) {
+      if (distKm >= op.dist && !state.unlockedOutposts.includes(op.id)) {
+        state.unlockedOutposts.push(op.id);
+        newly.push(op);
+      }
+    }
+    if (notify && newly.length) {
+      newly.forEach(op => toast(`🗺 区域地图已解锁新据点：${op.icon} ${op.name}（${op.dist}km）`, 'warn'));
+    }
+    return newly;
+  }
+
+  function downDweller(d, reason) {
+    if (!d || d.downed) return;
+    d.downed = true;
+    d.hp = 0;
+    d.downedTimer = 0;
+    d.happy = Math.max(12, d.happy - 12);
+    d.say = '需要急救…';
+    d.sayTimer = 4;
+    if (d.x) addFloater(d.x, d.y - 30, '🚑 昏迷!', '#f87171');
+    toast(`🚑 ${d.name} 因${reason}陷入昏迷！使用治疗针可立即救起`, 'danger');
+  }
+
     function effStat(d, key) {
     const outfit = getOutfit(d.outfit);
     return Math.min(10, (d.special[key] || 1) + (outfit.bonus[key] || 0));
@@ -133,7 +189,8 @@
       walkPhase: Math.random() * 6,
       moodTick: Math.random() * 4,
       say: '', sayTimer: 0,
-      breedProg: 0, trainProg: 0,
+      trainProg: 0,
+      downed: false, downedTimer: 0,
       waste: null,
       legend: !!opts.legend
     };
@@ -233,16 +290,24 @@
       invOutfits: ['eng'],
       invPets: ['cat', 'parrot'],
       invOthers: ['coin', 'watch'],
+      unlockedOutposts: [],
       quests: makeQuests(),
       rooms, dwellers, nextId,
       day: 1, dayTime: 0, elevatorY: 1,
       raidersActive: false
     };
     computeCaps();
+    powerOnline = state.power > 0.5;
+    loadedFromSave = false;
+    pendingOfflineReport = null;
   }
 
   function saveGame() {
-    try { state.nextId = nextId; localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (e) {}
+    try {
+      state.nextId = nextId;
+      state.lastSaveTime = Date.now();
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    } catch (e) {}
   }
 
   function loadGame() {
@@ -257,14 +322,183 @@
         state.invOutfits = state.invOutfits || [];
         state.invPets = state.invPets || ['dog', 'cat'];
         state.invOthers = state.invOthers || ['coin', 'watch'];
+        state.unlockedOutposts = state.unlockedOutposts || [];
         state.quests = state.quests || makeQuests();
+        if (typeof state.radaway !== 'number') state.radaway = 3;
         nextId = data.nextId || (Math.max(10, ...data.rooms.map(r => r.id), ...data.dwellers.map(d => d.id)) + 1);
         computeCaps();
+        powerOnline = state.power > 0.5;
+        loadedFromSave = true;
         return true;
       }
     } catch (e) {}
     return false;
   }
+
+  function isPowerOnline() {
+    if (!state) return false;
+    if (powerOnline && state.power <= 0.5) powerOnline = false;
+    else if (!powerOnline && state.power >= 5) powerOnline = true;
+    return powerOnline;
+  }
+
+  function runOfflineProgressIfNeeded() {
+    if (!loadedFromSave || !state || !state.lastSaveTime) return null;
+    const rawElapsed = (Date.now() - state.lastSaveTime) / 1000;
+    if (!Number.isFinite(rawElapsed) || rawElapsed < OFFLINE_MIN_SEC) return null;
+    const elapsed = Math.min(OFFLINE_MAX_SEC, rawElapsed);
+    const maxR = getMaxResources();
+    const gains = { power: 0, food: 0, water: 0, stim: 0, radaway: 0, caps: 0 };
+    const wasteSummary = { distanceKm: 0, events: 0, caps: 0, returned: [], gearDrops: [] };
+
+    // 1. Safe offline resource production (no negative raids, starvation, or HP loss)
+    for (const r of state.rooms) {
+      const cfg = ROOM_TYPES[r.type];
+      if (!cfg || !cfg.produces) continue;
+      const rate = getRoomRate(r);
+      if (rate <= 0) continue;
+      const yieldPerCycle = getRoomYield(r);
+      const totalProgress = (r.progress || 0) + rate * elapsed;
+      const cycles = Math.floor(totalProgress / cfg.baseTime);
+      r.progress = Math.min(cfg.baseTime, totalProgress - cycles * cfg.baseTime);
+      if (cycles <= 0) {
+        if (r.progress >= cfg.baseTime) r.ready = true;
+        continue;
+      }
+      const produced = cycles * yieldPerCycle;
+      if (cfg.produces === 'power') {
+        const prev = state.power;
+        state.power = Math.min(maxR.power, state.power + produced);
+        gains.power += Math.round(state.power - prev);
+      } else if (cfg.produces === 'food') {
+        const prev = state.food;
+        state.food = Math.min(maxR.food, state.food + produced);
+        gains.food += Math.round(state.food - prev);
+      } else if (cfg.produces === 'water') {
+        const prev = state.water;
+        state.water = Math.min(maxR.water, state.water + produced);
+        gains.water += Math.round(state.water - prev);
+      } else if (cfg.produces === 'stim') {
+        const prev = state.stim;
+        state.stim = Math.min(maxR.stim, state.stim + produced);
+        gains.stim += Math.round(state.stim - prev);
+      } else if (cfg.produces === 'radaway') {
+        const prev = state.radaway || 0;
+        state.radaway = Math.min(maxR.radaway, prev + produced);
+        gains.radaway += Math.round(state.radaway - prev);
+      }
+      // Keep one batch ready only if cap wasn't filled and progress reached completion
+      if (r.progress >= cfg.baseTime) r.ready = true;
+    }
+
+    // 2. Safe wasteland progression (finish returning explorers + advance active explorers)
+    for (const d of state.dwellers) {
+      if (d.status !== 'wasteland' || !d.waste) continue;
+      if (d.waste.returning) {
+        d.waste.returnTime -= elapsed;
+        if (d.waste.returnTime <= 0) {
+          const c = d.waste.caps || 0;
+          const st = d.waste.stim || 0;
+          const ra = d.waste.radaway || 0;
+          state.caps += c;
+          gains.caps += c;
+          const prevSt = state.stim;
+          state.stim = Math.min(maxR.stim, state.stim + st);
+          gains.stim += Math.round(state.stim - prevSt);
+          const prevRa = state.radaway || 0;
+          state.radaway = Math.min(maxR.radaway, prevRa + ra);
+          gains.radaway += Math.round(state.radaway - prevRa);
+          d.status = 'vault';
+          const home = state.rooms.find(r => r.type === 'quarters') || state.rooms.find(r => r.type === 'power');
+          d.roomId = home ? home.id : null;
+          d.waste = null;
+          wasteSummary.returned.push(d.name);
+        }
+        continue;
+      }
+
+      const prevDist = d.waste.dist || 0;
+      const distGain = elapsed * (0.04 + effStat(d, 'A') * 0.004);
+      d.waste.time = (d.waste.time || 0) + elapsed;
+      d.waste.dist = prevDist + distGain;
+      wasteSummary.distanceKm += distGain;
+      checkUnlockOutposts(d.waste.dist, false);
+      d.waste.gear = d.waste.gear || [];
+      d.waste.logs = d.waste.logs || [];
+
+      // Cap simulated offline events so huge offline spans stay balanced and snappy
+      const eventCount = Math.min(24, Math.floor(elapsed / 120));
+      if (eventCount > 0) {
+        for (let i = 0; i < eventCount; i++) {
+          const ev = pick(WASTE_EVENTS);
+          const evDist = prevDist + distGain * ((i + 1) / eventCount);
+          const c = randInt(ev.caps[0], ev.caps[1]) + Math.round(evDist * 4);
+          d.waste.caps = (d.waste.caps || 0) + c;
+          wasteSummary.caps += c;
+          if (ev.stim) d.waste.stim = (d.waste.stim || 0) + ev.stim;
+          let gotRad = 0;
+          if (Math.random() < 0.28) { gotRad = 1; d.waste.radaway = (d.waste.radaway || 0) + 1; }
+          let dropTxt = '';
+          if (ev.gearChance && Math.random() < ev.gearChance) {
+            const rRoll = Math.random();
+            if (evDist >= 1.5 && rRoll < 0.22) {
+              const pt = pick(PETS.filter(x => x.id !== 'none'));
+              if (!state.invPets) state.invPets = [];
+              state.invPets.push(pt.id);
+              d.waste.gear.push(pt.icon + pt.name);
+              wasteSummary.gearDrops.push(pt.icon + pt.name);
+              dropTxt = ` +${pt.name}`;
+            } else if (rRoll < 0.50) {
+              const w = pick(WEAPONS.filter(x => x.id !== 'fist' && x.id !== 'ellen_shears' && x.id !== 'seele_scythe'));
+              state.invWeapons.push(w.id);
+              d.waste.gear.push(w.icon + w.name);
+              wasteSummary.gearDrops.push(w.icon + w.name);
+              dropTxt = ` +${w.name}`;
+            } else if (rRoll < 0.80) {
+              const o = pick(OUTFITS.slice(1));
+              state.invOutfits.push(o.id);
+              d.waste.gear.push(o.icon + o.name);
+              wasteSummary.gearDrops.push(o.icon + o.name);
+              dropTxt = ` +${o.name}`;
+            } else {
+              const ot = pick(OTHERS.filter(x => x.id !== 'none'));
+              if (!state.invOthers) state.invOthers = [];
+              state.invOthers.push(ot.id);
+              d.waste.gear.push(ot.icon + ot.name);
+              wasteSummary.gearDrops.push(ot.icon + ot.name);
+              dropTxt = ` +${ot.name}`;
+            }
+          }
+          d.waste.logs.unshift(`[离线 ${evDist.toFixed(1)}km] ${ev.txt} (+${c}💰${ev.stim ? ` +${ev.stim}💉` : ''}${gotRad ? ' +1☢' : ''}${dropTxt})`);
+          if (d.waste.logs.length > 30) d.waste.logs.pop();
+          wasteSummary.events++;
+        }
+      }
+      d.waste.eventTimer = rand(4.5, 7.5);
+    }
+
+    powerOnline = state.power > 0.5;
+    if (typeof ensureCodex === 'function') ensureCodex();
+    // Advance timestamp immediately so refreshing again won't double-claim
+    state.lastSaveTime = Date.now();
+    saveGame();
+
+    const hasAnyGain = gains.power > 0 || gains.food > 0 || gains.water > 0 || gains.stim > 0 || gains.radaway > 0 || gains.caps > 0 || wasteSummary.events > 0 || wasteSummary.returned.length > 0 || wasteSummary.distanceKm > 0.05;
+    if (!hasAnyGain) return null;
+
+    pendingOfflineReport = {
+      elapsedSec: Math.round(elapsed),
+      capped: rawElapsed > OFFLINE_MAX_SEC,
+      gains,
+      wasteSummary
+    };
+    return pendingOfflineReport;
+  }
+
+  window.addEventListener('pagehide', () => { if (state && started) saveGame(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && state && started) saveGame();
+  });
 
   // ==================== DERIVED ====================
   function getMaxResources() {
@@ -317,11 +551,36 @@
   function getRoomRate(room) {
     const cfg = ROOM_TYPES[room.type];
     if (!cfg || !cfg.baseTime) return 0;
-    const workers = getDwellersInRoom(room.id);
+    const workers = getDwellersInRoom(room.id).filter(w => !w.downed);
     if (!workers.length) return 0;
     const statSum = workers.reduce((s, d) => s + effStat(d, cfg.stat), 0);
     const petBonus = workers.reduce((s, d) => s + (getPet(d.pet).prod || 0) + (getOther(d.other).prod || 0), 0);
     return (0.55 + statSum * 0.14 + (room.level - 1) * 0.2) * (1 + petBonus);
+  }
+
+  function getNetResourceRates() {
+    const activePop = state.dwellers.filter(d => d.status === 'vault').length;
+    const hasPower = isPowerOnline();
+    const drainPower = state.rooms.reduce((s, r) => s + (ROOM_TYPES[r.type].powerUse || 0) * r.width, 0) * 0.34;
+    const drainFood = activePop * 0.22;
+    const drainWater = activePop * 0.22;
+    let prodPower = 0, prodFood = 0, prodWater = 0;
+    for (const r of state.rooms) {
+      const cfg = ROOM_TYPES[r.type];
+      if (!cfg || !cfg.produces || !cfg.baseTime || r.incident) continue;
+      if (!hasPower && r.type !== 'power') continue;
+      const rate = getRoomRate(r);
+      if (rate <= 0) continue;
+      const perSec = (getRoomYield(r) * rate) / cfg.baseTime;
+      if (cfg.produces === 'power') prodPower += perSec;
+      else if (cfg.produces === 'food') prodFood += perSec;
+      else if (cfg.produces === 'water') prodWater += perSec;
+    }
+    return {
+      power: prodPower - drainPower,
+      food: prodFood - drainFood,
+      water: prodWater - drainWater
+    };
   }
 
   function getBuildCost(typeId) {
@@ -468,20 +727,38 @@
   }
 
   function triggerIncident(room, kind) {
-    const t = kind || (Math.random() < 0.45 ? 'fire' : Math.random() < 0.7 ? 'roach' : 'raider');
+    const day = Math.max(1, state.day || 1);
+    let t = kind;
+    if (!t) {
+      // Weighted incident table scaling raid frequency gently with vault day
+      const wRaider = Math.min(38, 18 + (day - 1) * 2.5);
+      const wFire = 38;
+      const wRoach = Math.max(24, 100 - wRaider - wFire);
+      const roll = Math.random() * (wRaider + wFire + wRoach);
+      t = roll < wRaider ? 'raider' : (roll < wRaider + wFire ? 'fire' : 'roach');
+    }
     const targetRoom = t === 'raider' ? (state.rooms.find(r => r.type === 'door') || room) : room;
     if (targetRoom.incident) return;
+
+    const vaultDs = state.dwellers.filter(d => d.status === 'vault');
+    const avgAtk = vaultDs.length ? vaultDs.reduce((s, d) => s + getCombatStats(d).atk, 0) / vaultDs.length : 8;
+    const scaleFactor = 1 + (day - 1) * 0.08 + Math.max(0, vaultDs.length - 6) * 0.04 + Math.max(0, avgAtk - 10) * 0.018;
+    const elite = t === 'raider' && day >= 4 && Math.random() < 0.30;
+    const baseHp = t === 'raider' ? (95 * (elite ? 1.55 : 1)) : (70 + targetRoom.width * 25 + targetRoom.level * 15);
+    const maxHp = Math.round(baseHp * scaleFactor);
+
     targetRoom.incident = {
       type: t,
-      hp: t === 'raider' ? 95 : (70 + targetRoom.width * 25 + targetRoom.level * 15),
-      maxHp: t === 'raider' ? 95 : (70 + targetRoom.width * 25 + targetRoom.level * 15),
+      elite,
+      hp: maxHp,
+      maxHp,
       shotT: 0.4
     };
     if (t === 'raider') doorOpenAnim = 1;
-    cameraShake = 9;
+    cameraShake = elite ? 12 : 9;
     sfx.alarm();
-    const label = t === 'fire' ? '🔥 火灾' : t === 'roach' ? '🪳 辐射蟑螂' : '🔫 废土掠夺者突袭';
-    toast(`警报！${ROOM_TYPES[targetRoom.type].name}发生${label}！`, 'danger');
+    const label = t === 'fire' ? '🔥 火灾' : (t === 'roach' ? '🪳 辐射蟑螂' : (elite ? '☠️ 精英掠夺者突袭' : '🔫 废土掠夺者突袭'));
+    toast(`警报！${ROOM_TYPES[targetRoom.type].name}发生${label}（HP ${maxHp}）！`, 'danger');
   }
 
   function rushRoom(room) {
@@ -510,7 +787,7 @@
 
   function destroyRoom(room) {
     if (!room || room.type === 'door') return;
-    if (room.type === 'elevator' && room.row <= 2 && state.rooms.some(r => r.row === room.row && r.id !== room.id)) {
+    if (room.type === 'elevator' && state.rooms.some(r => r.row === room.row && r.id !== room.id)) {
       toast('该楼层仍有其他房间，无法拆除电梯', 'warn'); return;
     }
     const refund = Math.round(ROOM_TYPES[room.type].cost * room.width * 0.4);
@@ -576,10 +853,15 @@
 
   function healDweller(d) {
     if (state.stim <= 0) { sfx.error(); toast('没有治疗针了！建造医务室可生产', 'danger'); return; }
-    if (d.hp >= d.maxHp) { toast(`${d.name} 生命值已满`); return; }
-    state.stim--; d.hp = d.maxHp; d.happy = Math.min(100, d.happy + 10);
+    if (!d.downed && d.hp >= d.maxHp) { toast(`${d.name} 生命值已满`); return; }
+    const wasDowned = !!d.downed;
+    state.stim--;
+    d.downed = false;
+    d.downedTimer = 0;
+    d.hp = d.maxHp;
+    d.happy = Math.min(100, d.happy + (wasDowned ? 14 : 10));
     sfx.collect();
-    toast(`💉 ${d.name} 已恢复满血！`);
+    toast(wasDowned ? `🚑 ${d.name} 已成功急救并满血恢复！` : `💉 ${d.name} 已恢复满血！`);
     renderInspector(); updateUI(); saveGame();
   }
 
@@ -1111,7 +1393,7 @@
       </div>
 
       <div class="insp-btns">
-        <button class="insp-btn" id="dcBtnHeal" ${state.stim <= 0 || d.hp >= d.maxHp ? 'disabled' : ''}>💉 治疗针 (${state.stim})</button>
+        <button class="insp-btn" id="dcBtnHeal" ${state.stim <= 0 || (!d.downed && d.hp >= d.maxHp) ? 'disabled' : ''} ${d.downed ? 'style="border-color:#ef4444;color:#fca5a5;"' : ''}>${d.downed ? '🚑 急救' : '💉 治疗针'} (${state.stim})</button>
         <button class="insp-btn" id="dcBtnRad" ${(state.radaway || 0) <= 0 || (d.rad || 0) <= 0 ? 'disabled' : ''} style="border-color:#a3e635;color:#bef264;">☢ 消辐宁 (${state.radaway || 0})</button>
         ${d.status === 'vault' ? `<button class="insp-btn warn" id="dcBtnAssign">🔄 调派岗位</button>` : ''}
         ${d.status === 'vault' ? `<button class="insp-btn" id="dcBtnWaste">🏜 派去废土</button>` : ''}
@@ -1346,7 +1628,7 @@
     state.food  = Math.max(0, state.food  - activePop * 0.22 * sdt);
     state.water = Math.max(0, state.water - activePop * 0.22 * sdt);
 
-    const hasPower = state.power > 0.5;
+    const hasPower = isPowerOnline();
     const hasRadio = state.rooms.some(r => r.type === 'radio' && getDwellersInRoom(r.id).length > 0 && hasPower);
 
     for (const r of state.rooms) {
@@ -1354,46 +1636,69 @@
       if (r.rushCool > 0) { r.rushCool -= sdt; if (r.rushCool <= 0) r.rushRisk = Math.max(16, r.rushRisk - 5); }
 
       if (r.incident) {
-        const workers = getDwellersInRoom(r.id);
-        const dps = workers.reduce((s, d) => s + getCombatStats(d).atk * 1.8, 0) || 4;
+        const workers = getDwellersInRoom(r.id).filter(d => !d.downed);
+        const dps = workers.reduce((s, d) => {
+          const cs = getCombatStats(d);
+          return s + cs.atk * getTypeCounterMult(cs.atkType, r.incident.type) * 1.8;
+        }, 0) || 4;
         r.incident.hp -= dps * sdt;
         r.incident.shotT -= sdt;
         if (r.incident.shotT <= 0 && workers.length > 0) {
           r.incident.shotT = rand(0.28, 0.55);
           const shooter = pick(workers);
           const scs = getCombatStats(shooter);
+          const counter = getTypeCounterMult(scs.atkType, r.incident.type);
           const isCrit = Math.random() * 100 < scs.critRate;
           const c = roomCenterWorld(r);
           if (isCrit) {
-            const bonusDmg = scs.atk * (scs.critDmg / 100 - 1) * 1.2;
+            const bonusDmg = scs.atk * counter * (scs.critDmg / 100 - 1) * 1.2;
             r.incident.hp -= bonusDmg;
-            addFloater(c.x + rand(-14, 14), c.y - 24, `暴击! -${Math.round(scs.atk * scs.critDmg / 100)}`, '#facc15');
+            addFloater(c.x + rand(-14, 14), c.y - 24, `暴击! -${Math.round(scs.atk * counter * scs.critDmg / 100)}`, '#facc15');
+          } else if (counter >= 1.2) {
+            addFloater(c.x + rand(-14, 14), c.y - 22, `克制 ×${counter.toFixed(2)}`, '#38bdf8');
           }
-          addTracer(shooter.x, shooter.y - 14, c.x + rand(-18, 18), c.y + rand(-8, 10), isCrit ? '#facc15' : (shooter.weapon === 'laser' ? '#38bdf8' : shooter.weapon === 'plasma' ? '#4ade80' : '#fde047'));
+          addTracer(shooter.x, shooter.y - 14, c.x + rand(-18, 18), c.y + rand(-8, 10), isCrit ? '#facc15' : (scs.atkType === '量子' ? '#a855f7' : scs.atkType === '能量' ? '#38bdf8' : '#fde047'));
           if (r.incident.type === 'raider' || shooter.weapon !== 'fist') sfx.shot();
         }
+        const rawBase = r.incident.type === 'raider' ? (r.incident.elite ? 4.4 : 3.2) : 2.1;
+        const incScale = 1 + Math.max(0, (state.day || 1) - 1) * 0.05;
         for (const d of workers) {
           const cs = getCombatStats(d);
-          const raw = r.incident.type === 'raider' ? 3.2 : 2.1;
+          const raw = rawBase * incScale;
           const defVal = r.incident.type === 'raider' ? cs.pdef : cs.mdef;
-          d.hp = Math.max(8, d.hp - Math.max(0.5, raw * 100 / (100 + defVal * 4)) * sdt);
+          d.hp = Math.max(0, d.hp - Math.max(0.5, raw * 100 / (100 + defVal * 4)) * sdt);
           d.happy = Math.max(15, d.happy - 1.2 * sdt);
+          if (d.hp <= 0) downDweller(d, r.incident.type === 'raider' ? '掠夺者袭击' : '危机');
         }
         if (r.incident.hp <= 0) {
           const c = roomCenterWorld(r);
           const isRaider = r.incident.type === 'raider';
-          addBurst(c.x, c.y, '#4ade80', 18);
-          const reward = isRaider ? 80 : 30;
+          const isElite = !!r.incident.elite;
+          addBurst(c.x, c.y, isElite ? '#a855f7' : '#4ade80', isElite ? 26 : 18);
+          const dayMult = 1 + Math.max(0, (state.day || 1) - 1) * 0.08;
+          const reward = Math.round((isRaider ? (isElite ? 160 : 80) : 30) * dayMult);
           state.caps += reward;
           let extra = '';
-          if (isRaider && Math.random() < 0.7) {
-            const drop = pick(WEAPONS.slice(1, 4));
+          if (isElite) {
+            if (Math.random() < 0.5) {
+              const rareW = pick(WEAPONS.filter(x => x.rarity === 'rare' || x.rarity === 'legend').filter(x => x.id !== 'ellen_shears' && x.id !== 'seele_scythe'));
+              state.invWeapons.push(rareW.id);
+              extra = ` + ${rareW.icon}${rareW.name}`;
+            } else {
+              const rareP = pick(PETS.filter(x => x.rarity !== 'common' && x.id !== 'none'));
+              if (!state.invPets) state.invPets = [];
+              state.invPets.push(rareP.id);
+              extra = ` + ${rareP.icon}${rareP.name}`;
+            }
+          } else if (isRaider && Math.random() < 0.7) {
+            const drop = pick(WEAPONS.slice(1, 5));
             state.invWeapons.push(drop.id);
             extra = ` + ${drop.name}`;
           }
-          addFloater(c.x, c.y - 14, `危机解除 +${reward}💰${extra}`, '#4ade80');
+          if (typeof ensureCodex === 'function') ensureCodex();
+          addFloater(c.x, c.y - 14, `${isElite ? '精英击破' : '危机解除'} +${reward}💰${extra}`, isElite ? '#c084fc' : '#4ade80');
           r.incident = null; sfx.upgrade();
-          toast(`✅ ${cfg.name} 的危机已解除！${extra ? '缴获了 ' + extra : ''}`, 'warn');
+          toast(`✅ ${cfg.name} 的危机已解除！+${reward}💰${extra ? '，缴获 ' + extra : ''}`, 'warn');
         }
         continue;
       }
@@ -1423,74 +1728,75 @@
           }
         }
       }
-
-      // Quarters breeding
-      if (r.type === 'quarters' && activePop < maxR.pop) {
-        const ws = getDwellersInRoom(r.id);
-        if (ws.some(d => d.gender === 'M') && ws.some(d => d.gender === 'F')) {
-          ws[0].breedProg += sdt;
-          if (ws[0].breedProg >= 34) {
-            ws[0].breedProg = 0;
-            const baby = makeDweller({ roomId: r.id, level: 1 });
-            state.dwellers.push(baby);
-            const c = roomCenterWorld(r);
-            addFloater(c.x, c.y - 18, `👶 ${baby.name} 诞生!`, '#f472b6');
-            addBurst(c.x, c.y, '#f472b6', 16);
-            progressQuest('pop', 1);
-            sfx.upgrade();
-            toast(`🎉 新居民 ${baby.name} 诞生了！`, 'warn');
-          }
-        }
-      }
     }
 
     // Dwellers
     for (const d of state.dwellers) {
       if (d.sayTimer > 0) d.sayTimer -= dt;
       if (d.status === 'vault') {
-        if (state.food <= 0.1) d.hp = Math.max(10, d.hp - 1.4 * sdt);
-        if (state.water <= 0.1) d.rad = Math.min(50, d.rad + 1.1 * sdt);
-        else if (d.rad > 0) d.rad = Math.max(0, d.rad - 0.5 * sdt);
-        const targetH = (state.food > 8 && state.water > 8 && hasPower) ? (hasRadio ? 99 : 92) : 42;
-        d.happy += (targetH - d.happy) * Math.min(1, sdt * 0.06);
-        d.walkPhase += sdt * 2.3;
+        if (d.downed) {
+          const rCur = getRoomById(d.roomId);
+          if ((!rCur || !rCur.incident) && state.food > 5 && state.water > 5) {
+            d.downedTimer = (d.downedTimer || 0) + sdt;
+            if (d.downedTimer >= 35) {
+              d.downed = false;
+              d.downedTimer = 0;
+              d.hp = Math.round(d.maxHp * 0.35);
+              toast(`🩺 ${d.name} 已自主苏醒（生命 35%）`, 'ok');
+            }
+          }
+        } else {
+          if (state.food <= 0.1) {
+            d.hp = Math.max(0, d.hp - 1.4 * sdt);
+            if (d.hp <= 0) downDweller(d, '饥饿');
+          }
+          if (state.water <= 0.1) d.rad = Math.min(50, d.rad + 1.1 * sdt);
+          else if (d.rad > 0) d.rad = Math.max(0, d.rad - 0.5 * sdt);
+          const targetH = (state.food > 8 && state.water > 8 && hasPower) ? (hasRadio ? 99 : 92) : 42;
+          d.happy += (targetH - d.happy) * Math.min(1, sdt * 0.06);
+          d.walkPhase += sdt * 2.3;
+        }
 
         const r = getRoomById(d.roomId);
         if (r) {
           const rx = layout.x0 + r.col * layout.cellW + 18;
           const rw = Math.max(10, r.width * layout.cellW - 36);
           const ty = r.row === 0 ? layout.groundY - 6 : layout.groundY + r.row * layout.cellH - 6;
-          d.moodTick -= sdt;
-          if (d.moodTick <= 0) {
-            d.moodTick = rand(4.5, 9.5);
-            d.targetX = rx + Math.random() * rw;
-            if (Math.random() < 0.14 && !d.sayTimer) {
-              d.say = pick(r.incident ? SPEECH_LINES.incident : (SPEECH_LINES[r.type] || ['真不错']));
-              d.sayTimer = 2.8;
+          if (!d.downed) {
+            d.moodTick -= sdt;
+            if (d.moodTick <= 0) {
+              d.moodTick = rand(4.5, 9.5);
+              d.targetX = rx + Math.random() * rw;
+              if (Math.random() < 0.14 && !d.sayTimer) {
+                d.say = pick(r.incident ? SPEECH_LINES.incident : (SPEECH_LINES[r.type] || ['真不错']));
+                d.sayTimer = 2.8;
+              }
             }
           }
           if (!d.x) { d.x = d.targetX || rx + rw * 0.5; d.y = ty; }
-          d.x += (d.targetX - d.x) * Math.min(1, sdt * 0.85);
+          if (!d.downed) d.x += (d.targetX - d.x) * Math.min(1, sdt * 0.85);
           d.y += (ty - d.y) * Math.min(1, sdt * 2.0);
         }
       } else if (d.status === 'wasteland' && d.waste) {
         if (d.waste.returning) {
           d.waste.returnTime -= sdt;
           if (d.waste.returnTime <= 0) {
-            const c = d.waste.caps, st = d.waste.stim;
+            const c = d.waste.caps || 0, st = d.waste.stim || 0, ra = d.waste.radaway || 0;
             state.caps += c;
             state.stim = Math.min(maxR.stim, state.stim + st);
+            state.radaway = Math.min(maxR.radaway, (state.radaway || 0) + ra);
             d.status = 'vault';
             const home = state.rooms.find(r => r.type === 'quarters') || state.rooms.find(r => r.type === 'power');
             d.roomId = home ? home.id : null;
             d.waste = null; doorOpenAnim = 1;
             sfx.upgrade();
-            toast(`🏠 ${d.name} 平安归来！带回 ${c} 💰${st ? `、${st} 💉` : ''}`, 'warn');
+            toast(`🏠 ${d.name} 平安归来！带回 ${c} 💰${st ? `、${st} 💉` : ''}${ra ? `、${ra} ☢` : ''}`, 'warn');
             if (document.getElementById('wasteModal').classList.contains('show')) renderWasteModal();
           }
         } else {
           d.waste.time += sdt;
           d.waste.dist = (d.waste.dist || 0) + sdt * (0.04 + effStat(d, 'A') * 0.004);
+          checkUnlockOutposts(d.waste.dist, true);
           d.waste.eventTimer -= sdt;
           if (d.waste.eventTimer <= 0) {
             d.waste.eventTimer = rand(4.5, 7.5);
@@ -1509,7 +1815,13 @@
             let dropTxt = '';
             if (ev.gearChance && Math.random() < ev.gearChance) {
               const rRoll = Math.random();
-              if (rRoll < 0.42) {
+              if ((d.waste.dist || 0) >= 1.5 && rRoll < 0.22) {
+                const pt = pick(PETS.filter(x => x.id !== 'none'));
+                if (!state.invPets) state.invPets = [];
+                state.invPets.push(pt.id);
+                d.waste.gear.push(pt.icon + pt.name);
+                dropTxt = ` +${pt.name}`;
+              } else if (rRoll < 0.50) {
                 const w = pick(WEAPONS.filter(x => x.id !== 'fist' && x.id !== 'ellen_shears' && x.id !== 'seele_scythe'));
                 state.invWeapons.push(w.id);
                 d.waste.gear.push(w.icon + w.name);

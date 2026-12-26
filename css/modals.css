@@ -436,6 +436,16 @@
     overflow: hidden;
     flex-shrink: 0;
   }
+  .cdx-portrait-img {
+    width: 38px;
+    height: 38px;
+    border-radius: 7px;
+    object-fit: contain;
+    background: radial-gradient(circle at 50% 40%, rgba(56,189,248,0.18), rgba(15,23,42,0.92));
+    border: 1px solid rgba(148,163,184,0.4);
+    flex-shrink: 0;
+    display: block;
+  }
 
   #wasteModal .modal-card {
     width: min(94%, 640px);

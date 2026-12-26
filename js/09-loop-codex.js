@@ -32,6 +32,10 @@
       add('pet', d.pet);
       add('other', d.other);
     });
+    (state.invWeapons || []).forEach(id => add('weapon', id));
+    (state.invOutfits || []).forEach(id => add('outfit', id));
+    (state.invPets || []).forEach(id => add('pet', id));
+    (state.invOthers || []).forEach(id => add('other', id));
     if (state.inventory) {
       (state.inventory.weapons || []).forEach(id => add('weapon', id));
       (state.inventory.outfits || []).forEach(id => add('outfit', id));

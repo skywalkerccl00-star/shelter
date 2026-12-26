@@ -201,6 +201,13 @@
     if (elev3d.renderer && elev3d.renderer.domElement.parentNode) {
       elev3d.renderer.domElement.parentNode.removeChild(elev3d.renderer.domElement);
     }
+    const inlineHost = document.getElementById('inline3dLayer');
+    if (elev3d.renderer && inlineHost) {
+      elev3d.renderer.domElement.style.width = '100%';
+      elev3d.renderer.domElement.style.height = '100%';
+      elev3d.renderer.domElement.style.display = 'block';
+      inlineHost.appendChild(elev3d.renderer.domElement);
+    }
     elev3d.inlineW = 0; elev3d.inlineH = 0;
   }
 
@@ -241,7 +248,8 @@
     }
 
     const eyeH = fpsState.crouch ? 1.05 : 1.62;
-    const eyeY = clamp(b.yFloor + eyeH, b.yFloor + 0.5, b.yCeil - 0.18);
+    const bobOffset = len > 0.01 ? Math.sin(fpsState.bobT) * (fpsState.crouch ? 0.022 : 0.036) : 0;
+    const eyeY = clamp(b.yFloor + eyeH + bobOffset, b.yFloor + 0.5, b.yCeil - 0.18);
 
     fpsState.cam.rotation.order = 'YXZ';
     fpsState.cam.position.set(fpsState.x, eyeY, fpsState.z);

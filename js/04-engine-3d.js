@@ -63,6 +63,13 @@
     animRefs: [],
     elevRig: null,
     roomSig: '',
+    roomEntries: new Map(),
+    surfaceEntry: null,
+    shaftEntry: null,
+    shaftSig: '',
+    occGroup: null,
+    occMat: null,
+    occSig: '',
     minRow: 0,
     maxRow: 2,
     UNIT_W: 4.5,
@@ -96,7 +103,7 @@
   function initElev3D() {
     if (typeof THREE === 'undefined') return;
     try {
-      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: false });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -182,10 +189,76 @@
       elev3d.roomsGroup = roomsGroup;
       elev3d.available = true;
 
+      const inlineHost = document.getElementById('inline3dLayer');
+      if (inlineHost) {
+        renderer.domElement.style.width = '100%';
+        renderer.domElement.style.height = '100%';
+        renderer.domElement.style.display = 'block';
+        inlineHost.appendChild(renderer.domElement);
+      }
+
       syncElev3DModalControls();
     } catch (err) {
       elev3d.available = false;
     }
+  }
+
+  function getProtected3DAssets() {
+    const protectedMats = new Set();
+    const protectedTex = new Set();
+    const collect = obj => {
+      if (!obj || typeof obj !== 'object') return;
+      if (obj.isMaterial) {
+        protectedMats.add(obj);
+        ['map','bumpMap','roughnessMap','metalnessMap','normalMap','emissiveMap','alphaMap'].forEach(k => {
+          if (obj[k] && obj[k].isTexture) protectedTex.add(obj[k]);
+        });
+      } else if (obj.isTexture) {
+        protectedTex.add(obj);
+      }
+    };
+    if (elev3d.mats) Object.values(elev3d.mats).forEach(collect);
+    if (elev3d.occMat) protectedMats.add(elev3d.occMat);
+    for (const k of Object.keys(elev3d)) {
+      if (!/Tex$/i.test(k)) continue;
+      const pack = elev3d[k];
+      if (!pack || typeof pack !== 'object') continue;
+      Object.values(pack).forEach(v => {
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+          collect(v);
+          if (!v.isMaterial && !v.isTexture) Object.values(v).forEach(collect);
+        }
+      });
+    }
+    return { protectedMats, protectedTex };
+  }
+
+  function disposeObject3D(root) {
+    if (!root) return;
+    const { protectedMats, protectedTex } = getProtected3DAssets();
+    const seenGeo = new Set();
+    const seenMat = new Set();
+    const seenTex = new Set();
+    root.traverse(node => {
+      if (node.geometry && !seenGeo.has(node.geometry) && typeof node.geometry.dispose === 'function') {
+        seenGeo.add(node.geometry);
+        node.geometry.dispose();
+      }
+      if (!node.material) return;
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats) {
+        if (!mat || seenMat.has(mat) || protectedMats.has(mat)) continue;
+        seenMat.add(mat);
+        ['map','bumpMap','roughnessMap','metalnessMap','normalMap','emissiveMap','alphaMap'].forEach(k => {
+          const t = mat[k];
+          if (t && t.isTexture && !protectedTex.has(t) && !seenTex.has(t) && typeof t.dispose === 'function') {
+            seenTex.add(t);
+            t.dispose();
+          }
+        });
+        if (typeof mat.dispose === 'function') mat.dispose();
+      }
+    });
   }
 
   function makeVaultShell(w, h, d, backMat) {
@@ -3760,7 +3833,7 @@
       const wantCustom = !!(elev3d.customGLBTemplate && d.id === heroId);
       let entry = elev3d.dwellerMeshes.get(d.id);
       if (!entry || entry.wantCustom !== wantCustom || (!wantCustom && entry.outfitKey !== (d.outfit || 'vault'))) {
-        if (entry) dg.remove(entry.obj);
+        if (entry) { dg.remove(entry.obj); disposeObject3D(entry.obj); }
         const obj = wantCustom ? makeCustomGLBDweller3D(elev3d.customGLBTemplate) : makeProceduralDweller3D(d);
         dg.add(obj);
         entry = { obj, wantCustom, outfitKey: d.outfit || 'vault' };
@@ -3795,73 +3868,144 @@
     for (const [id, entry] of elev3d.dwellerMeshes) {
       if (!activeIds.has(id)) {
         dg.remove(entry.obj);
+        disposeObject3D(entry.obj);
         elev3d.dwellerMeshes.delete(id);
       }
     }
   }
 
+  function buildRoomMeshByType3D(room, UNIT_W, UNIT_D) {
+    const { h, yMid } = roomCellBounds3D(room.row);
+    const w = room.width * UNIT_W;
+    let g = null;
+    if (room.type === 'door') g = buildRoomDoor3D(room, w, h, UNIT_D);
+    else if (room.type === 'power') g = buildRoomPower3D(room, w, h, UNIT_D);
+    else if (room.type === 'water') g = buildRoomWater3D(room, w, h, UNIT_D);
+    else if (room.type === 'diner') g = buildRoomDiner3D(room, w, h, UNIT_D);
+    else if (room.type === 'quarters') g = buildRoomQuarters3D(room, w, h, UNIT_D);
+    else if (room.type === 'medbay') g = buildRoomMedbay3D(room, w, h, UNIT_D);
+    else if (room.type === 'science') g = buildRoomScience3D(room, w, h, UNIT_D);
+    else if (room.type === 'gym') g = buildRoomGym3D(room, w, h, UNIT_D);
+    else if (room.type === 'radio') g = buildRoomRadio3D(room, w, h, UNIT_D);
+    else if (room.type === 'storage') g = buildRoomStorage3D(room, w, h, UNIT_D);
+    else g = makeVaultShell(w, h, UNIT_D, elev3d.mats.concrete);
+    const cx = (room.col + room.width * 0.5 - COLS * 0.5) * UNIT_W;
+    g.position.set(cx, yMid, 0);
+    return g;
+  }
+
+  function rebuildAnimRefsCache() {
+    const refs = [];
+    if (elev3d.surfaceEntry && elev3d.surfaceEntry.anims) refs.push(...elev3d.surfaceEntry.anims);
+    if (elev3d.shaftEntry && elev3d.shaftEntry.anims) refs.push(...elev3d.shaftEntry.anims);
+    for (const entry of elev3d.roomEntries.values()) {
+      if (entry.anims && entry.anims.length) refs.push(...entry.anims);
+    }
+    elev3d.animRefs = refs;
+  }
+
+  function captureAnims(buildFn) {
+    const prev = elev3d.animRefs;
+    const local = [];
+    elev3d.animRefs = local;
+    let obj = null;
+    try { obj = buildFn(); }
+    finally { elev3d.animRefs = prev; }
+    return { obj, anims: local };
+  }
+
   function syncVault3DRooms() {
     if (!elev3dReady()) return;
-    const sig = state.rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident || ''}`).join('|');
+    const adjFlag = r => `${hasAdjacentRoom(r, 'left') ? 1 : 0}${hasAdjacentRoom(r, 'right') ? 1 : 0}`;
+    const sig = state.rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${adjFlag(r)}`).join('|');
     if (sig === elev3d.roomSig) return;
     elev3d.roomSig = sig;
 
     const rg = elev3d.roomsGroup;
-    while (rg.children.length) rg.remove(rg.children[0]);
-    if (elev3d.dwellersGroup) rg.add(elev3d.dwellersGroup);
-    elev3d.animRefs = [];
-    elev3d.elevRig = null;
-
-    // Real 3D surface highway road, desert, billboard & pushed-back mesas!
-    rg.add(buildSurfaceWorld3D());
-
-    const shaftRooms = state.rooms.filter(r => r.type === 'elevator');
-    if (shaftRooms.length) rg.add(buildElevatorShaftGroup3D(shaftRooms));
-
     const { UNIT_W, UNIT_D } = elev3d;
-    for (const room of state.rooms) {
-      if (room.type === 'elevator') continue;
-      const { h, yMid } = roomCellBounds3D(room.row);
-      const w = room.width * UNIT_W;
-      let g = null;
-      if (room.type === 'door') g = buildRoomDoor3D(room, w, h, UNIT_D);
-      else if (room.type === 'power') g = buildRoomPower3D(room, w, h, UNIT_D);
-      else if (room.type === 'water') g = buildRoomWater3D(room, w, h, UNIT_D);
-      else if (room.type === 'diner') g = buildRoomDiner3D(room, w, h, UNIT_D);
-      else if (room.type === 'quarters') g = buildRoomQuarters3D(room, w, h, UNIT_D);
-      else if (room.type === 'medbay') g = buildRoomMedbay3D(room, w, h, UNIT_D);
-      else if (room.type === 'science') g = buildRoomScience3D(room, w, h, UNIT_D);
-      else if (room.type === 'gym') g = buildRoomGym3D(room, w, h, UNIT_D);
-      else if (room.type === 'radio') g = buildRoomRadio3D(room, w, h, UNIT_D);
-      else if (room.type === 'storage') g = buildRoomStorage3D(room, w, h, UNIT_D);
-      else g = makeVaultShell(w, h, UNIT_D, elev3d.mats.concrete);
+    if (elev3d.dwellersGroup && elev3d.dwellersGroup.parent !== rg) rg.add(elev3d.dwellersGroup);
 
-      const cx = (room.col + room.width * 0.5 - COLS * 0.5) * UNIT_W;
-      g.position.set(cx, yMid, 0);
-      rg.add(g);
+    // 1. Surface world (built once and kept permanently!)
+    if (!elev3d.surfaceEntry) {
+      elev3d.surfaceEntry = captureAnims(() => buildSurfaceWorld3D());
+      rg.add(elev3d.surfaceEntry.obj);
     }
 
-    // Z-buffer-only occluder planes on empty/unexcavated cells at z = zFront
-    // Prevents ANY deep 3D room from bleeding out behind rock, road, or adjacent empty cells!
-    const occMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true });
+    // 2. Elevator shaft group (rebuilt & disposed only if shaft layout changes)
+    const shaftRooms = state.rooms.filter(r => r.type === 'elevator');
+    const shaftSig = shaftRooms.map(r => `${r.id}:${r.col}:${r.row}:${r.width}`).join('|');
+    if (shaftSig !== elev3d.shaftSig) {
+      if (elev3d.shaftEntry) {
+        rg.remove(elev3d.shaftEntry.obj);
+        disposeObject3D(elev3d.shaftEntry.obj);
+        elev3d.shaftEntry = null;
+      }
+      elev3d.elevRig = null;
+      elev3d.shaftSig = shaftSig;
+      if (shaftRooms.length) {
+        elev3d.shaftEntry = captureAnims(() => buildElevatorShaftGroup3D(shaftRooms));
+        rg.add(elev3d.shaftEntry.obj);
+      }
+    }
+
+    // 3. Incremental per-room diff: only dispose & rebuild rooms whose key changed!
+    const activeIds = new Set();
+    for (const room of state.rooms) {
+      if (room.type === 'elevator') continue;
+      activeIds.add(room.id);
+      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${adjFlag(room)}`;
+      const existing = elev3d.roomEntries.get(room.id);
+      if (existing && existing.key === rKey) continue;
+      if (existing) {
+        rg.remove(existing.obj);
+        disposeObject3D(existing.obj);
+      }
+      const built = captureAnims(() => buildRoomMeshByType3D(room, UNIT_W, UNIT_D));
+      built.key = rKey;
+      rg.add(built.obj);
+      elev3d.roomEntries.set(room.id, built);
+    }
+    for (const [id, entry] of elev3d.roomEntries) {
+      if (!activeIds.has(id)) {
+        rg.remove(entry.obj);
+        disposeObject3D(entry.obj);
+        elev3d.roomEntries.delete(id);
+      }
+    }
+
+    // 4. Z-buffer-only occluder planes (shared material, rebuilt only if grid occupancy changes)
     const occRows = Math.max(ROWS, Math.max(...state.rooms.map(r => r.row)) + 2);
     const occupied = new Set();
     for (const r of state.rooms) {
       for (let c = r.col; c < r.col + r.width; c++) occupied.add(`${r.row},${c}`);
     }
-    const zFront = UNIT_D * 0.5 + 0.02;
-    // Only place invisible Z-buffer occluders on UNDERGROUND empty rock cells (rr >= 1)
-    // so the real 3D highway road, desert, billboard & mesas above y=0 stay 100% visible!
-    for (let rr = 1; rr < occRows; rr++) {
-      const { h, yMid } = roomCellBounds3D(rr);
-      for (let cc = 0; cc < COLS; cc++) {
-        if (occupied.has(`${rr},${cc}`)) continue;
-        const plane = new THREE.Mesh(new THREE.PlaneGeometry(UNIT_W, h), occMat);
-        plane.position.set((cc + 0.5 - COLS * 0.5) * UNIT_W, yMid, zFront);
-        plane.renderOrder = -10;
-        rg.add(plane);
+    const occSig = `${occRows}|${[...occupied].sort().join(';')}`;
+    if (occSig !== elev3d.occSig) {
+      if (elev3d.occGroup) {
+        rg.remove(elev3d.occGroup);
+        disposeObject3D(elev3d.occGroup);
       }
+      if (!elev3d.occMat) {
+        elev3d.occMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true });
+      }
+      const og = new THREE.Group();
+      const zFront = UNIT_D * 0.5 + 0.02;
+      for (let rr = 1; rr < occRows; rr++) {
+        const { h, yMid } = roomCellBounds3D(rr);
+        for (let cc = 0; cc < COLS; cc++) {
+          if (occupied.has(`${rr},${cc}`)) continue;
+          const plane = new THREE.Mesh(new THREE.PlaneGeometry(UNIT_W, h), elev3d.occMat);
+          plane.position.set((cc + 0.5 - COLS * 0.5) * UNIT_W, yMid, zFront);
+          plane.renderOrder = -10;
+          og.add(plane);
+        }
+      }
+      rg.add(og);
+      elev3d.occGroup = og;
+      elev3d.occSig = occSig;
     }
+
+    rebuildAnimRefsCache();
     refreshElev3DModalButtons();
   }
 

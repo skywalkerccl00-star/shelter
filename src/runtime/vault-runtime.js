@@ -1,0 +1,5377 @@
+// Vault 42 Modular Runtime Entry (bundled by Vite, backed by typed src/core & src/render3d)
+import { createVault3DEngine } from "../render3d/engine.js";
+import { afterDraw } from "../render3d/quality";
+
+export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, initialQualityTier, initialCharacterStyle }) {
+// ==================== CONFIG ====================
+  const COLS = 8;
+  const ROWS = 4;
+  const SAVE_KEY = 'vault42_landscape_v3';
+
+  const ROOM_TYPES = {
+    door:     { id:'door', name:'避难所大门', icon:'🚪', color:'#64748b', cost:0, powerUse:0, stat:'E', buildable:false, desc:'抵御掠夺者入侵的第一道防线，新幸存者在此等候。' },
+    elevator: { id:'elevator', name:'电梯井', icon:'🛗', color:'#64748b', cost:40, powerUse:0.2, stat:null, buildable:true, desc:'连接上下楼层，让居民快速通行并向更深地层扩建。' },
+    power:    { id:'power', name:'发电厂', icon:'⚡', color:'#eab308', cost:100, powerUse:0, stat:'S', buildable:true, desc:'产出电力（主属性：力量 S）。缺电会使房间停摆。', produces:'power', baseYield:20, baseTime:9.5 },
+    water:    { id:'water', name:'净水站', icon:'💧', color:'#0ea5e9', cost:100, powerUse:0.9, stat:'P', buildable:true, desc:'产出水源（主属性：感知 P）。缺水会导致居民受辐射。', produces:'water', baseYield:18, baseTime:10 },
+    diner:    { id:'diner', name:'餐厅', icon:'🍖', color:'#f97316', cost:100, powerUse:0.9, stat:'A', buildable:true, desc:'产出食物（主属性：敏捷 A）。缺粮会导致居民掉血。', produces:'food', baseYield:18, baseTime:10 },
+    quarters: { id:'quarters', name:'宿舍', icon:'🛏️', color:'#a855f7', cost:120, powerUse:0.7, stat:'C', buildable:true, desc:'提升人口上限 +4/格，为居民提供休息空间与舒适度。', popBonus:4 },
+    medbay:   { id:'medbay', name:'医务室', icon:'💉', color:'#10b981', cost:160, powerUse:1.0, stat:'I', buildable:true, desc:'合成治疗针（主属性：智力 I），快速恢复受伤居民。', produces:'stim', baseYield:1, baseTime:20 },
+    science:  { id:'science', name:'科学实验室', icon:'☢', color:'#60a5fa', cost:175, powerUse:1.0, stat:'I', buildable:true, desc:'合成消辐宁（主属性：智力 I），清除居民体内辐射。', produces:'radaway', baseYield:1, baseTime:22 },
+    gym:      { id:'gym', name:'健身房', icon:'🏋️', color:'#ec4899', cost:180, powerUse:0.8, stat:'S', buildable:true, desc:'居民进驻后自动锻炼并永久提升力量 S / 耐力 E 等级！' },
+    radio:    { id:'radio', name:'无线电室', icon:'📻', color:'#06b6d4', cost:200, powerUse:1.1, stat:'C', buildable:true, desc:'提升全避难所幸福度，并持续吸引新幸存者上门！' },
+    storage:  { id:'storage', name:'仓库', icon:'📦', color:'#b45309', cost:130, powerUse:0.4, stat:'E', buildable:true, desc:'每格提升电力/食物/水源存储上限 +50。', capBonus:50 }
+  };
+
+  const WEAPONS = [
+    { id:'ellen_shears', name:'巨型剪刀刃', dmg:22, atkType:'物理', crit:22, cdmg:65, icon:'✂️', rarity:'legend' },
+    { id:'seele_scythe', name:'蓝蝴蝶镰刀', dmg:24, atkType:'量子', crit:24, cdmg:70, icon:'🦋', rarity:'legend' },
+    { id:'fist',    name:'徒手',       dmg:3,  atkType:'物理', crit:0,  cdmg:0,  icon:'👊', rarity:'common' },
+    { id:'pistol',  name:'10mm手枪',   dmg:6,  atkType:'物理', crit:5,  cdmg:10, icon:'🔫', rarity:'common' },
+    { id:'shotgun', name:'霰弹枪',     dmg:10, atkType:'物理', crit:8,  cdmg:25, icon:'💥', rarity:'rare' },
+    { id:'laser',   name:'激光步枪',   dmg:14, atkType:'能量', crit:12, cdmg:20, icon:'🔦', rarity:'rare' },
+    { id:'plasma',  name:'等离子炮',   dmg:20, atkType:'能量', crit:16, cdmg:40, icon:'⚡', rarity:'legend' },
+    { id:'hammer',  name:'动力重锤',   dmg:17, atkType:'物理', crit:10, cdmg:45, icon:'🔨', rarity:'legend' }
+  ];
+
+  const OUTFITS = [
+    { id:'vault',   name:'42号连体衣', bonus:{},        pdef:2,  mdef:2,  color:'#1d4ed8', stripe:'#facc15', icon:'👕', rarity:'common' },
+    { id:'eng',     name:'重型工程服', bonus:{ S:2, E:1 }, pdef:8,  mdef:4,  color:'#b45309', stripe:'#fef08a', icon:'🦺', rarity:'rare' },
+    { id:'lab',     name:'科研白大褂', bonus:{ I:2, P:1 }, pdef:3,  mdef:10, color:'#cbd5e1', stripe:'#38bdf8', icon:'🥼', rarity:'rare' },
+    { id:'chef',    name:'复古厨师装', bonus:{ A:2, C:1 }, pdef:4,  mdef:5,  color:'#e2e8f0', stripe:'#fb923c', icon:'🧑‍🍳', rarity:'rare' },
+    { id:'ranger',  name:'废土游骑甲', bonus:{ E:2, A:2, P:1 }, pdef:12, mdef:9,  color:'#44403c', stripe:'#ef4444', icon:'🧥', rarity:'legend' },
+    { id:'power',   name:'T-45动力甲', bonus:{ S:3, E:3 }, pdef:18, mdef:14, color:'#64748b', stripe:'#facc15', icon:'🤖', rarity:'legend' }
+  ];
+
+  const PETS = [
+    { id:'none',    name:'无宠物',       icon:'🐾', desc:'尚未携带宠物',       rarity:'common', dmg:0, happy:0, hp:0, prod:0 },
+    { id:'dog',     name:'废土牧羊犬',   icon:'🐕', desc:'战斗伤害 +4',        rarity:'common', dmg:4, happy:0, hp:0, prod:0 },
+    { id:'cat',     name:'避难所三花猫', icon:'🐈', desc:'幸福度 +10%',        rarity:'common', dmg:0, happy:10, hp:0, prod:0 },
+    { id:'parrot',  name:'辐射鹦鹉',     icon:'🦜', desc:'产出/瓶盖 +18%',     rarity:'rare',   dmg:0, happy:5, hp:0, prod:0.18 },
+    { id:'golden',  name:'金毛救援犬',   icon:'🦮', desc:'生命上限 +25',       rarity:'rare',   dmg:2, happy:4, hp:25, prod:0 },
+    { id:'wolf',    name:'雪原冰狼',     icon:'🐺', desc:'伤害 +8 · 生命 +20', rarity:'legend', dmg:8, happy:0, hp:20, prod:0 },
+    { id:'bcat',    name:'暗影黑猫',     icon:'🐈‍⬛', desc:'生产 +25% · 幸+8%', rarity:'legend', dmg:2, happy:8, hp:10, prod:0.25 }
+  ];
+
+    const OTHERS = [
+    { id:'none',      name:'无饰品',     icon:'🎒', desc:'尚未佩戴其他饰品',   rarity:'common', dmg:0, happy:0, hp:0, prod:0 },
+    { id:'coin',      name:'幸运硬币',   icon:'🪙', desc:'产出/瓶盖 +10%',     rarity:'common', dmg:0, happy:3, hp:0, prod:0.10 },
+    { id:'goggles',   name:'战术护目镜', icon:'🥽', desc:'战斗伤害 +3',        rarity:'rare',   dmg:3, happy:0, hp:0, prod:0 },
+    { id:'watch',     name:'复古怀表',   icon:'⌚', desc:'生产速度 +15%',      rarity:'rare',   dmg:0, happy:4, hp:0, prod:0.15 },
+    { id:'charm',     name:'核子护符',   icon:'☢️', desc:'生命 +20 · 幸+6%',   rarity:'legend', dmg:2, happy:6, hp:20, prod:0.08 },
+    { id:'harmonica', name:'老式口琴',   icon:'🎵', desc:'幸福度 +12%',        rarity:'rare',   dmg:0, happy:12, hp:0, prod:0.06 }
+  ];
+
+    const MALE_NAMES = ['林默','陈昊','赵凯','周铭','张毅','王烁','陆远','吴越','孙浩','郑航','马俊','许诺','沈舟','叶凡'];
+  const FEMALE_NAMES = ['苏晴','林溪','顾瑶','沈薇','唐欣','白露','叶知','程夏','许安','宋琪','安然','温宁','楚灵'];
+  const LEGEND_NAMES = ['艾莲','希儿','核爆老兵·凯撒','蓝衣博士·艾琳','废土传奇·零号','辐射猎手·诺拉'];
+  const HAIR_COLORS = ['#2b1b12','#5a3a22','#a8763e','#d4b46a','#1f2937','#7c2d12','#4c1d95'];
+  const SKIN_COLORS = ['#f6d5b8','#e8bc96','#d6a17a','#f0cfb0','#c88e65'];
+
+  const SPEECH_LINES = {
+    power: ['齿轮转得很顺！','电力拉满！','今天没跳闸～','再来点力量！'],
+    water: ['过滤系统正常','喝一口纯净水','这水没辐射！','注意水压阀'],
+    diner: ['烤蟑螂肉出炉啦','香喷喷的晚餐','谁偷吃了面包？','再来份合成肉'],
+    quarters: ['床铺真软和','终于能歇会儿','这里的灯光好暖','要不要聊聊人生？'],
+    medbay: ['治疗针快造好了','保持卫生！','别碰辐射水！','这管药剂纯度很高'],
+    science: ['消辐宁配方稳定了','校准显微镜中…','别摇晃反应瓶！','辐射指标下降中'],
+    gym: ['再来十组俯卧撑！','力量 +1！','流汗真爽！','目标 S10！'],
+    radio: ['这里是 42 号避难所','有人收到信号吗？','放首老唱片吧～','欢迎加入我们！'],
+    storage: ['箱子堆得整整齐齐','清点战前物资','这里真凉快'],
+    incident: ['快拿灭火器！','开火！开火！','顶住！','别让它们跑了！']
+  };
+
+  const WASTE_EVENTS = [
+    { txt:'在废弃便利店撬开收银机！', caps:[30,70], dmg:[0,0] },
+    { txt:'搜刮旧加油站，捡到瓶盖和罐头。', caps:[22,50], dmg:[2,6] },
+    { txt:'击退野生发光尸鬼，收获满满！', caps:[48,105], dmg:[7,14], gearChance:0.35 },
+    { txt:'在废墟诊所找到一支完好的治疗针！', caps:[12,28], dmg:[0,3], stim:1 },
+    { txt:'遇见废土神秘商人，低价淘到好东西！', caps:[25,55], dmg:[0,0], gearChance:0.45 },
+    { txt:'误入辐射风暴，赶紧躲进报废公交。', caps:[8,20], dmg:[9,16] },
+    { txt:'端掉小型掠夺者营地！', caps:[65,130], dmg:[10,18], gearChance:0.6 }
+  ];
+
+  // ==================== AUDIO ====================
+  class SoundEngine {
+    constructor() { this.ctx = null; this.muted = false; }
+    unlock() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    }
+    tone(freq, dur=0.08, type='sine', vol=0.07, slide=0) {
+      if (this.muted || !this.ctx) return;
+      try {
+        const now = this.ctx.currentTime;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = type; o.frequency.setValueAtTime(freq, now);
+        if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), now + dur);
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        o.connect(g); g.connect(this.ctx.destination);
+        o.start(now); o.stop(now + dur + 0.01);
+      } catch (e) {}
+    }
+    click() { this.tone(540, 0.045, 'triangle', 0.055, -140); }
+    collect() { this.tone(660, 0.07, 'sine', 0.075, 220); setTimeout(() => this.tone(990, 0.11, 'sine', 0.065), 50); }
+    build() { this.tone(170, 0.12, 'sawtooth', 0.07, -50); setTimeout(() => this.tone(380, 0.11, 'triangle', 0.075, 140), 65); }
+    upgrade() { [523,659,784,1046].forEach((f,i) => setTimeout(() => this.tone(f, 0.11, 'triangle', 0.065), i*55)); }
+    shot() { this.tone(240 + Math.random()*80, 0.06, 'sawtooth', 0.05, -180); }
+    alarm() { this.tone(420, 0.16, 'sawtooth', 0.065, 200); setTimeout(() => this.tone(640, 0.16, 'sawtooth', 0.065, -200), 170); }
+    boxOpen() { [392,523,659,784,1046].forEach((f,i) => setTimeout(() => this.tone(f, 0.18, 'triangle', 0.075), i*70)); }
+    error() { this.tone(180, 0.14, 'square', 0.055, -50); }
+  }
+  const sfx = new SoundEngine();
+
+
+
+  // Forward SoundEngine triggers cleanly through EventBus too
+  bus.on("sfx", ({ name }) => {
+    if (sfx && typeof sfx[name] === "function") sfx[name]();
+  });
+
+  // ==================== STATE ====================
+  let state = null;
+  let nextId = 1;
+  let started = false;
+  let speed = 1;
+  let timeAcc = 0;
+  let globalT = 0;
+  let incidentTimer = 50;
+  let visitorTimer = 34;
+  let saveTimer = 0;
+  let questCollapsed = false;
+  let powerOnline = true;
+  let pendingOfflineReport = null;
+  let loadedFromSave = false;
+  const OFFLINE_MAX_SEC = 8 * 3600;
+  const OFFLINE_MIN_SEC = 60;
+
+  // UI Interaction
+  let buildType = null;
+  let selectedRoomId = null;
+  let selectedDwellerId = null;
+  let draggingDwellerId = null;
+  let gearTargetDwellerId = null;
+  let pointerX = 0, pointerY = 0;
+  let hoverCell = null;
+  let dragStartPos = { x: 0, y: 0 };
+
+  // VFX
+  let floaters = [];
+  let particles = [];
+  let tracers = []; // bullet laser lines
+  let dust = [];
+  let cameraShake = 0;
+  const cam = { x: 0, y: 0, zoom: 1, minZ: 0.55, maxZ: 2.5 };
+
+  function clampCam() {
+    const maxPanX = Math.max(layout.canvasW * 0.65, layout.cellW * COLS * 0.65);
+    const maxR = (typeof state !== 'undefined' && state.rooms && state.rooms.length) ? Math.max(ROWS - 1, ...state.rooms.map(r => r.row)) : ROWS - 1;
+    const maxPanY = Math.max(layout.canvasH * 0.55, layout.cellH * (maxR + 1.5) * 0.85);
+    cam.x = clamp(cam.x, -maxPanX, maxPanX);
+    cam.y = clamp(cam.y, -maxPanY, maxPanY);
+  }
+
+  function setZoom(nextZ, anchorSX = layout.canvasW * 0.5, anchorSY = layout.canvasH * 0.5) {
+    const prevZ = cam.zoom;
+    const z = clamp(nextZ, cam.minZ, cam.maxZ);
+    if (Math.abs(z - prevZ) < 0.0001) return;
+    // Keep world point under (anchorSX, anchorSY) stationary
+    const wx = (anchorSX - layout.canvasW * 0.5) / prevZ + layout.canvasW * 0.5 + cam.x;
+    const wy = (anchorSY - layout.canvasH * 0.5) / prevZ + layout.canvasH * 0.5 + cam.y;
+    cam.zoom = z;
+    cam.x = wx - layout.canvasW * 0.5 - (anchorSX - layout.canvasW * 0.5) / z;
+    cam.y = wy - layout.canvasH * 0.5 - (anchorSY - layout.canvasH * 0.5) / z;
+    clampCam();
+    const el = document.getElementById('zoomPct');
+    if (el) el.textContent = Math.round(cam.zoom * 100) + '%';
+  }
+
+  function resetCamera() {
+    cam.x = 0; cam.y = 0; cam.zoom = 1;
+    const el = document.getElementById('zoomPct');
+    if (el) el.textContent = '100%';
+  }
+
+  function screenToWorld(sx, sy) {
+    return {
+      x: (sx - layout.canvasW * 0.5) / cam.zoom + layout.canvasW * 0.5 + cam.x,
+      y: (sy - layout.canvasH * 0.5) / cam.zoom + layout.canvasH * 0.5 + cam.y
+    };
+  }
+  let doorOpenAnim = 0; // 0 closed -> 1 open
+  let mergeShockwaves = []; // { x, y, r, maxR, life }
+
+  let layout = { x0:0, y0:0, cellW:110, cellH:76, groundY:110, canvasW:800, canvasH:600 };
+
+  // ==================== HELPERS ====================
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const randInt = (a, b) => Math.floor(rand(a, b + 1));
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const getWeapon = id => WEAPONS.find(w => w.id === id) || WEAPONS[0];
+  const getOutfit = id => OUTFITS.find(o => o.id === id) || OUTFITS[0];
+  const getPet = id => PETS.find(p => p.id === id) || PETS[0];
+  const getOther = id => OTHERS.find(x => x.id === id) || OTHERS[0];
+
+  function toast(msg, kind = '') {
+    bus.emit('toast', { text: msg, kind: kind === 'warn' ? 'warn' : kind === 'danger' ? 'danger' : 'info' });
+  }
+
+  function getCombatStats(d) {
+    const w = getWeapon(d.weapon);
+    const o = getOutfit(d.outfit);
+    const pt = getPet(d.pet);
+    const ot = getOther(d.other);
+    const atkType = w.atkType || '物理';
+    const atkStat = atkType === '能量' ? effStat(d, 'I') : effStat(d, 'S');
+    const atk = Math.round((w.dmg || 3) + (pt.dmg || 0) + (ot.dmg || 0) + atkStat * 1.2 + (d.level - 1));
+    const pdef = Math.round(effStat(d, 'E') * 2 + (d.level - 1) * 1.5 + (o.pdef || 0));
+    const mdef = Math.round(effStat(d, 'I') * 2 + (d.level - 1) * 1.5 + (o.mdef || 0));
+    const critRate = Math.min(75, Math.round(5 + effStat(d, 'L') * 3 + (w.crit || 0)));
+    const critDmg = Math.round(150 + effStat(d, 'A') * 5 + effStat(d, 'L') * 3 + (w.cdmg || 0));
+    return { atk, atkType, pdef, mdef, critRate, critDmg };
+  }
+
+  function getTypeCounterMult(atkType, incidentType) {
+    return coreRules.getTypeCounterMult(atkType, incidentType);
+  }
+
+  const WASTELAND_OUTPOSTS = [
+    { id: 'shop',   name: '废弃便利店',   dist: 0.8, icon: '🏪', loot: '瓶盖与基础物资' },
+    { id: 'gas',    name: '红火箭加油站', dist: 1.8, icon: '⛽', loot: '宠物与补给线索' },
+    { id: 'relay',  name: '核能中继站',   dist: 3.2, icon: '📡', loot: '稀有能量武器' },
+    { id: 'armory', name: '旧城军火库',   dist: 5.0, icon: '🪖', loot: '传说级装备掉落' }
+  ];
+
+  function checkUnlockOutposts(distKm, notify = true) {
+    if (!state.unlockedOutposts) state.unlockedOutposts = [];
+    const newly = [];
+    for (const op of WASTELAND_OUTPOSTS) {
+      if (distKm >= op.dist && !state.unlockedOutposts.includes(op.id)) {
+        state.unlockedOutposts.push(op.id);
+        newly.push(op);
+      }
+    }
+    if (notify && newly.length) {
+      newly.forEach(op => toast(`🗺 区域地图已解锁新据点：${op.icon} ${op.name}（${op.dist}km）`, 'warn'));
+    }
+    return newly;
+  }
+
+  function downDweller(d, reason) {
+    if (!d || d.downed) return;
+    d.downed = true;
+    d.hp = 0;
+    d.downedTimer = 0;
+    d.happy = Math.max(12, d.happy - 12);
+    bus.emit('dwellerDowned', { dwellerId: d.id, name: d.name });
+    d.say = '需要急救…';
+    d.sayTimer = 4;
+    if (d.x) addFloater(d.x, d.y - 30, '🚑 昏迷!', '#f87171');
+    toast(`🚑 ${d.name} 因${reason}陷入昏迷！使用治疗针可立即救起`, 'danger');
+  }
+
+    function effStat(d, key) {
+    const outfit = getOutfit(d.outfit);
+    return Math.min(10, (d.special[key] || 1) + (outfit.bonus[key] || 0));
+  }
+
+  function makeDweller(opts = {}) {
+    const gender = opts.gender || (Math.random() < 0.5 ? 'M' : 'F');
+    const name = opts.name || pick(gender === 'M' ? MALE_NAMES : FEMALE_NAMES);
+    const special = opts.special || {
+      S: randInt(1, 5), P: randInt(1, 5), E: randInt(1, 5),
+      C: randInt(1, 5), I: randInt(1, 5), A: randInt(1, 5), L: randInt(1, 5)
+    };
+    return {
+      id: nextId++, name, gender,
+      level: opts.level || 1, xp: 0,
+      hp: 100, maxHp: 100, rad: 0,
+      happy: randInt(74, 94),
+      hair: pick(HAIR_COLORS),
+      skin: pick(SKIN_COLORS),
+      special,
+      weapon: opts.weapon || 'fist',
+      outfit: opts.outfit || 'vault',
+      pet: opts.pet || 'none',
+      other: opts.other || 'none',
+      roomId: opts.roomId || null,
+      status: opts.status || 'vault',
+      x: 0, y: 0, targetX: 0,
+      walkPhase: Math.random() * 6,
+      moodTick: Math.random() * 4,
+      say: '', sayTimer: 0,
+      trainProg: 0,
+      downed: false, downedTimer: 0,
+      waste: null,
+      legend: !!opts.legend
+    };
+  }
+
+  function makeQuests() {
+    const pool = [
+      { id:'collect', text:'收集任意房间资源', target:4, prog:0, rewardCaps:120, rewardBox:1 },
+      { id:'build',   text:'建造或合并任意房间', target:2, prog:0, rewardCaps:150, rewardBox:1 },
+      { id:'upgrade', text:'升级任意房间至更高', target:1, prog:0, rewardCaps:140, rewardBox:0 },
+      { id:'rush',    text:'完成极速生产挑战', target:1, prog:0, rewardCaps:110, rewardBox:1 },
+      { id:'waste',   text:'派遣居民探索废土', target:1, prog:0, rewardCaps:100, rewardBox:0 },
+      { id:'pop',     text:'避难所居民达到目标', target:8, prog:0, rewardCaps:200, rewardBox:1 }
+    ];
+    return [
+      { ...pool[0], done:false },
+      { ...pool[1], done:false },
+      { ...pool[3], done:false }
+    ];
+  }
+
+  function progressQuest(kind, amount = 1) {
+    if (!state || !state.quests) return;
+    for (const q of state.quests) {
+      if (q.done) continue;
+      if (q.id === kind) {
+        if (kind === 'pop') q.prog = state.dwellers.filter(d => d.status !== 'door').length;
+        else q.prog += amount;
+        if (q.prog >= q.target) {
+          q.prog = q.target;
+          q.done = true;
+          toast(`🏆 目标完成：${q.text}！（点击左上角领奖）`, 'warn');
+          sfx.upgrade();
+        }
+      }
+    }
+    renderQuests();
+  }
+
+  function claimQuest(idx) {
+    const q = state.quests[idx];
+    if (!q || !q.done) return;
+    state.caps += q.rewardCaps;
+    if (q.rewardBox) state.lunchboxes += q.rewardBox;
+    sfx.boxOpen();
+    toast(`💰 获得 ${q.rewardCaps} 瓶盖${q.rewardBox ? ` + ${q.rewardBox} 个午餐盒！` : ''}`, 'warn');
+
+    // Roll replacement quest
+    const templates = [
+      { id:'collect', text:'收集 6 次房间资源', target:6, prog:0, rewardCaps:150, rewardBox:0 },
+      { id:'rush',    text:'成功极速生产 2 次', target:2, prog:0, rewardCaps:160, rewardBox:1 },
+      { id:'build',   text:'扩建 1 间新房间', target:1, prog:0, rewardCaps:120, rewardBox:0 },
+      { id:'upgrade', text:'升级 1 间房间', target:1, prog:0, rewardCaps:180, rewardBox:1 },
+      { id:'waste',   text:'派遣 1 人探索废土', target:1, prog:0, rewardCaps:140, rewardBox:0 },
+      { id:'pop',     text:`居民达到 ${Math.min(24, state.dwellers.filter(d=>d.status!=='door').length + 2)} 人`, target:Math.min(24, state.dwellers.filter(d=>d.status!=='door').length + 2), prog:state.dwellers.filter(d=>d.status!=='door').length, rewardCaps:220, rewardBox:1 }
+    ];
+    const next = { ...pick(templates), done:false };
+    state.quests[idx] = next;
+    renderQuests();
+    updateUI();
+    saveGame();
+  }
+
+  function createInitialState() {
+    nextId = 1;
+    const rooms = [
+      { id:nextId++, type:'door',     row:0, col:0, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:16, rushCool:0 },
+      { id:nextId++, type:'elevator', row:0, col:1, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
+      { id:nextId++, type:'elevator', row:1, col:1, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
+      { id:nextId++, type:'power',    row:1, col:2, width:2, level:1, progress:5, ready:false, incident:null, rushRisk:18, rushCool:0 },
+      { id:nextId++, type:'water',    row:1, col:4, width:1, level:1, progress:4, ready:false, incident:null, rushRisk:20, rushCool:0 },
+      { id:nextId++, type:'diner',    row:1, col:5, width:1, level:1, progress:6, ready:false, incident:null, rushRisk:20, rushCool:0 },
+      { id:nextId++, type:'elevator', row:2, col:1, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
+      { id:nextId++, type:'quarters', row:2, col:2, width:2, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
+      { id:nextId++, type:'medbay',   row:2, col:4, width:1, level:1, progress:7, ready:false, incident:null, rushRisk:22, rushCool:0 },
+      { id:nextId++, type:'radio',    row:2, col:5, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 }
+    ];
+    const powerR = rooms.find(r => r.type === 'power');
+    const waterR = rooms.find(r => r.type === 'water');
+    const dinerR = rooms.find(r => r.type === 'diner');
+    const qR = rooms.find(r => r.type === 'quarters');
+
+    const dwellers = [
+      makeDweller({ name:'林默', gender:'M', roomId:powerR.id, weapon:'pistol', outfit:'eng', pet:'dog', special:{ S:5,P:2,E:3,C:2,I:2,A:2,L:3 } }),
+      makeDweller({ name:'赵凯', gender:'M', roomId:powerR.id, weapon:'fist', outfit:'vault', special:{ S:4,P:2,E:4,C:1,I:2,A:2,L:2 } }),
+      makeDweller({ name:'苏晴', gender:'F', roomId:waterR.id, weapon:'pistol', outfit:'lab', special:{ S:2,P:5,E:2,C:3,I:3,A:2,L:2 } }),
+      makeDweller({ name:'顾瑶', gender:'F', roomId:dinerR.id, weapon:'fist', outfit:'chef', special:{ S:2,P:3,E:2,C:2,I:2,A:5,L:3 } }),
+      makeDweller({ name:'陆远', gender:'M', roomId:qR.id, weapon:'fist', outfit:'vault', special:{ S:2,P:2,E:3,C:5,I:3,A:2,L:3 } }),
+      makeDweller({ name:'白露', gender:'F', roomId:qR.id, weapon:'fist', outfit:'vault', special:{ S:2,P:2,E:2,C:5,I:3,A:3,L:2 } }),
+      makeDweller({ name:'周铭', gender:'M', status:'door', roomId:null, weapon:'shotgun', special:{ S:4,P:4,E:4,C:2,I:3,A:3,L:3 } })
+    ];
+
+    state = {
+      power: 88, food: 78, water: 78, caps: 480, stim: 4, radaway: 3,
+      lunchboxes: 1,
+      invWeapons: ['pistol'],
+      invOutfits: ['eng'],
+      invPets: ['cat', 'parrot'],
+      invOthers: ['coin', 'watch'],
+      unlockedOutposts: [],
+      quests: makeQuests(),
+      rooms, dwellers, nextId,
+      day: 1, dayTime: 0, elevatorY: 1,
+      raidersActive: false
+    };
+    computeCaps();
+    powerOnline = state.power > 0.5;
+    loadedFromSave = false;
+    pendingOfflineReport = null;
+  }
+
+  function saveGame() {
+    if (!state) return;
+    state.nextId = nextId;
+    saveRepo.scheduleSave(state, 1500);
+  }
+  function saveGameNow(forceBackup = false) {
+    if (!state) return;
+    state.nextId = nextId;
+    saveRepo.saveImmediate(state, forceBackup);
+  }
+
+  function loadGame() {
+    const res = saveRepo.load();
+    if (!res) return false;
+    state = res.state;
+    state.lunchboxes = state.lunchboxes ?? 1;
+    state.invWeapons = state.invWeapons || [];
+    state.invOutfits = state.invOutfits || [];
+    state.invPets = state.invPets || ['dog', 'cat'];
+    state.invOthers = state.invOthers || ['coin', 'watch'];
+    state.unlockedOutposts = state.unlockedOutposts || [];
+    state.quests = state.quests || makeQuests();
+    if (typeof state.radaway !== 'number') state.radaway = 3;
+    nextId = state.nextId || (Math.max(10, ...state.rooms.map(r => r.id), ...state.dwellers.map(d => d.id)) + 1);
+    computeCaps();
+    powerOnline = state.power > 0.5;
+    loadedFromSave = true;
+    if (res.source !== 'primary' || res.migratedFrom) {
+      bus.emit('saveRecovered', { source: res.source, migratedFrom: res.migratedFrom });
+    }
+    return true;
+  }
+
+  function isPowerOnline() {
+    if (!state) return false;
+    powerOnline = coreRules.updatePowerOnline(powerOnline, state.power, getMaxResources().power);
+    return powerOnline;
+  }
+
+  function runOfflineProgressIfNeeded() {
+    if (!loadedFromSave || !state || !state.lastSaveTime) return null;
+    const report = coreRules.resolveOfflineProgress(state, Date.now());
+    powerOnline = state.power > 0.5;
+    saveGameNow(false);
+    if (!report) return null;
+    pendingOfflineReport = report;
+    return report;
+  }
+
+  window.addEventListener('pagehide', () => { if (state && started) saveGameNow(false); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && state && started) saveGameNow(false);
+  });
+
+  // ==================== DERIVED ====================
+  function getMaxResources() {
+    let power = 60, food = 50, water = 50, pop = 4, stim = 6, radaway = 6;
+    for (const r of state.rooms) {
+      const cfg = ROOM_TYPES[r.type];
+      if (!cfg) continue;
+      if (r.type === 'power')    power += 60 * r.width * (1 + 0.28 * (r.level - 1));
+      if (r.type === 'diner')    food  += 50 * r.width * (1 + 0.28 * (r.level - 1));
+      if (r.type === 'water')    water += 50 * r.width * (1 + 0.28 * (r.level - 1));
+      if (r.type === 'quarters') pop   += cfg.popBonus * r.width * (r.level === 1 ? 1 : r.level === 2 ? 1.5 : 2);
+      if (r.type === 'medbay')   stim  += 4 * r.width;
+      if (r.type === 'science')  radaway += 4 * r.width;
+      if (r.type === 'storage') {
+        power += cfg.capBonus * r.width;
+        food  += cfg.capBonus * r.width;
+        water += cfg.capBonus * r.width;
+      }
+    }
+    return { power:Math.round(power), food:Math.round(food), water:Math.round(water), pop:Math.round(pop), stim:Math.round(stim), radaway:Math.round(radaway) };
+  }
+
+  function computeCaps() {
+    const m = getMaxResources();
+    state.power = clamp(state.power, 0, m.power);
+    state.food  = clamp(state.food,  0, m.food);
+    state.water = clamp(state.water, 0, m.water);
+    state.stim  = clamp(state.stim,  0, m.stim);
+    state.radaway = clamp(state.radaway || 0, 0, m.radaway);
+    return m;
+  }
+
+  const getRoomById = id => state.rooms.find(r => r.id === id) || null;
+  const getRoomAt = (row, col) => state.rooms.find(r => r.row === row && col >= r.col && col < r.col + r.width) || null;
+  const getDwellersInRoom = roomId => state.dwellers.filter(d => d.status === 'vault' && d.roomId === roomId);
+  const getRoomMaxWorkers = room => (room.type === 'elevator' || room.type === 'door') ? 0 : room.width * 2;
+
+  function getRoomYield(room) {
+    const cfg = ROOM_TYPES[room.type];
+    if (!cfg || !cfg.baseYield) return 0;
+    const workers = getDwellersInRoom(room.id);
+    const statSum = workers.reduce((s, d) => s + effStat(d, cfg.stat), 0);
+    const widthMult = 1 + (room.width - 1) * 0.9;
+    const lvlMult = 1 + (room.level - 1) * 0.55;
+    if (room.type === 'medbay') return Math.max(1, Math.round(room.width * (room.level >= 2 ? 2 : 1)));
+    if (room.type === 'science') return Math.max(1, Math.round(room.width * (room.level >= 2 ? 2 : 1)));
+    return Math.round(cfg.baseYield * widthMult * lvlMult * (1 + statSum * 0.045));
+  }
+
+  function getRoomRate(room) {
+    const cfg = ROOM_TYPES[room.type];
+    if (!cfg || !cfg.baseTime) return 0;
+    const workers = getDwellersInRoom(room.id).filter(w => !w.downed);
+    if (!workers.length) return 0;
+    const statSum = workers.reduce((s, d) => s + effStat(d, cfg.stat), 0);
+    const petBonus = workers.reduce((s, d) => s + (getPet(d.pet).prod || 0) + (getOther(d.other).prod || 0), 0);
+    return (0.55 + statSum * 0.14 + (room.level - 1) * 0.2) * (1 + petBonus);
+  }
+
+  function getNetResourceRates() {
+    const activePop = state.dwellers.filter(d => d.status === 'vault').length;
+    const hasPower = isPowerOnline();
+    const drainPower = state.rooms.reduce((s, r) => s + (ROOM_TYPES[r.type].powerUse || 0) * r.width, 0) * 0.34;
+    const drainFood = activePop * 0.22;
+    const drainWater = activePop * 0.22;
+    let prodPower = 0, prodFood = 0, prodWater = 0;
+    for (const r of state.rooms) {
+      const cfg = ROOM_TYPES[r.type];
+      if (!cfg || !cfg.produces || !cfg.baseTime || r.incident) continue;
+      if (!hasPower && r.type !== 'power') continue;
+      const rate = getRoomRate(r);
+      if (rate <= 0) continue;
+      const perSec = (getRoomYield(r) * rate) / cfg.baseTime;
+      if (cfg.produces === 'power') prodPower += perSec;
+      else if (cfg.produces === 'food') prodFood += perSec;
+      else if (cfg.produces === 'water') prodWater += perSec;
+    }
+    return {
+      power: prodPower - drainPower,
+      food: prodFood - drainFood,
+      water: prodWater - drainWater
+    };
+  }
+
+  function getBuildCost(typeId) {
+    const cfg = ROOM_TYPES[typeId];
+    if (!cfg) return 9999;
+    const count = state.rooms.filter(r => r.type === typeId).length;
+    return Math.round(cfg.cost * (1 + Math.max(0, count - 1) * 0.2));
+  }
+
+  function canBuildAt(row, col, typeId) {
+    if (row < 1 || row > ROWS || col < 0 || col >= COLS) return false;
+    if (getRoomAt(row, col)) return false;
+    const left = getRoomAt(row, col - 1), right = getRoomAt(row, col + 1);
+    const up = getRoomAt(row - 1, col), down = getRoomAt(row + 1, col);
+    if (typeId === 'elevator') return (up && up.type === 'elevator') || (down && down.type === 'elevator') || !!left || !!right;
+    return !!left || !!right || (up && up.type === 'elevator') || (down && down.type === 'elevator');
+  }
+
+  function roomCenterWorld(room) {
+    return {
+      x: layout.x0 + (room.col + room.width * 0.5) * layout.cellW,
+      y: room.row === 0 ? layout.groundY - layout.cellH * 0.42 : layout.groundY + (room.row - 0.5) * layout.cellH
+    };
+  }
+
+  function mergeAdjacentRooms(row) {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const rowRooms = state.rooms.filter(r => r.row === row).sort((a, b) => a.col - b.col);
+      for (let i = 0; i < rowRooms.length - 1; i++) {
+        const a = rowRooms[i], b = rowRooms[i + 1];
+        if (a.type === b.type && a.type !== 'elevator' && a.type !== 'door' &&
+            a.col + a.width === b.col && a.width + b.width <= 3) {
+          a.width += b.width;
+          a.level = Math.max(a.level, b.level);
+          a.ready = a.ready || b.ready;
+          a.progress = Math.max(a.progress, b.progress);
+          for (const d of state.dwellers) if (d.roomId === b.id) d.roomId = a.id;
+          state.rooms = state.rooms.filter(r => r.id !== b.id);
+          if (selectedRoomId === b.id) selectedRoomId = a.id;
+          const c = roomCenterWorld(a);
+          mergeShockwaves.push({ x:c.x, y:c.y, r:12, maxR:a.width * layout.cellW * 0.65, life:0 });
+          addBurst(c.x, c.y, '#facc15', 22);
+          toast(`✨ ${ROOM_TYPES[a.type].name}已合并为 ${a.width} 格超级房间！`, 'warn');
+          cameraShake = 5;
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+
+  // ==================== VFX ====================
+  function addFloater(x, y, text, color = '#facc15') {
+    floaters.push({ x, y, text, color, life: 0, maxLife: 1.25 });
+  }
+  function addBurst(x, y, color = '#4ade80', n = 12) {
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * Math.PI * 2, spd = rand(35, 130);
+      particles.push({ x, y, vx:Math.cos(ang)*spd, vy:Math.sin(ang)*spd - 25, color, life:0, maxLife:rand(0.32,0.75), size:rand(2.5,5) });
+    }
+  }
+  function addTracer(x1, y1, x2, y2, color = '#fde047') {
+    tracers.push({ x1, y1, x2, y2, color, life: 0, maxLife: 0.14 });
+  }
+
+  // ==================== ACTIONS ====================
+  function collectRoom(room) {
+    if (!room || !room.ready) return false;
+    const cfg = ROOM_TYPES[room.type];
+    const amt = getRoomYield(room);
+    const maxR = computeCaps();
+    const c = roomCenterWorld(room);
+    if (cfg.produces === 'power') { state.power = Math.min(maxR.power, state.power + amt); addFloater(c.x, c.y - 16, `+${amt} ⚡`, '#facc15'); }
+    else if (cfg.produces === 'food') { state.food = Math.min(maxR.food, state.food + amt); addFloater(c.x, c.y - 16, `+${amt} 🍖`, '#fb923c'); }
+    else if (cfg.produces === 'water') { state.water = Math.min(maxR.water, state.water + amt); addFloater(c.x, c.y - 16, `+${amt} 💧`, '#38bdf8'); }
+    else if (cfg.produces === 'stim') { state.stim = Math.min(maxR.stim, state.stim + amt); addFloater(c.x, c.y - 16, `+${amt} 💉`, '#34d399'); }
+    else if (cfg.produces === 'radaway') { state.radaway = Math.min(maxR.radaway, (state.radaway || 0) + amt); addFloater(c.x, c.y - 16, `+${amt} ☢`, '#a3e635'); }
+
+    const bonusCaps = randInt(5, 12) * room.width * room.level;
+    state.caps += bonusCaps;
+    addFloater(c.x + 20, c.y - 2, `+${bonusCaps} 💰`, '#fde047');
+    addBurst(c.x, c.y, cfg.color, 14);
+
+    for (const d of getDwellersInRoom(room.id)) {
+      d.xp += 20;
+      if (d.xp >= d.level * 50) {
+        d.xp = 0; d.level++; d.maxHp += 10; d.hp = d.maxHp;
+        d.happy = Math.min(100, d.happy + 8);
+        addFloater(c.x, c.y - 30, `⬆ ${d.name} Lv.${d.level}`, '#4ade80');
+      }
+    }
+    room.ready = false; room.progress = 0;
+    sfx.collect();
+    progressQuest('collect', 1);
+    updateUI();
+    return true;
+  }
+
+  function collectAll() {
+    let n = 0;
+    for (const r of state.rooms) if (r.ready && collectRoom(r)) n++;
+    if (n === 0) toast('当前没有可收集的资源哦');
+    else toast(`✨ 一键收集了 ${n} 个房间`);
+  }
+
+  function tryBuildRoom(row, col, typeId) {
+    if (!canBuildAt(row, col, typeId)) { sfx.error(); toast('需紧邻已有房间或电梯建造', 'warn'); return; }
+    const cost = getBuildCost(typeId);
+    if (state.caps < cost) { sfx.error(); toast(`瓶盖不足！需要 ${cost} 💰`, 'danger'); return; }
+    state.caps -= cost;
+    const room = { id:nextId++, type:typeId, row, col, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:18, rushCool:0 };
+    state.rooms.push(room);
+    mergeAdjacentRooms(row);
+    const placed = getRoomAt(row, col);
+    const c = roomCenterWorld(placed);
+    addBurst(c.x, c.y, '#facc15', 16);
+    addFloater(c.x, c.y - 12, `-${cost} 💰`, '#fca5a5');
+    sfx.build();
+    computeCaps();
+    progressQuest('build', 1);
+    saveGame();
+    renderBuildGrid();
+    updateUI();
+  }
+
+  function upgradeRoom(room) {
+    if (!room || room.level >= 3 || room.type === 'elevator' || room.type === 'door') return;
+    const cost = Math.round(ROOM_TYPES[room.type].cost * room.width * (room.level === 1 ? 1.4 : 2.3));
+    if (state.caps < cost) { sfx.error(); toast(`升级需要 ${cost} 💰`, 'danger'); return; }
+    state.caps -= cost;
+    room.level++;
+    const c = roomCenterWorld(room);
+    mergeShockwaves.push({ x:c.x, y:c.y, r:10, maxR:room.width * layout.cellW * 0.55, life:0 });
+    addBurst(c.x, c.y, '#facc15', 20);
+    addFloater(c.x, c.y - 16, `Lv.${room.level}!`, '#facc15');
+    sfx.upgrade();
+    computeCaps();
+    progressQuest('upgrade', 1);
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
+  function triggerIncident(room, kind) {
+    const day = Math.max(1, state.day || 1);
+    let t = kind;
+    if (!t) {
+      // Weighted incident table scaling raid frequency gently with vault day
+      const wRaider = Math.min(38, 18 + (day - 1) * 2.5);
+      const wFire = 38;
+      const wRoach = Math.max(24, 100 - wRaider - wFire);
+      const roll = Math.random() * (wRaider + wFire + wRoach);
+      t = roll < wRaider ? 'raider' : (roll < wRaider + wFire ? 'fire' : 'roach');
+    }
+    const targetRoom = t === 'raider' ? (state.rooms.find(r => r.type === 'door') || room) : room;
+    if (targetRoom.incident) return;
+
+    const vaultDs = state.dwellers.filter(d => d.status === 'vault');
+    const avgAtk = vaultDs.length ? vaultDs.reduce((s, d) => s + getCombatStats(d).atk, 0) / vaultDs.length : 8;
+    const scaleFactor = 1 + (day - 1) * 0.08 + Math.max(0, vaultDs.length - 6) * 0.04 + Math.max(0, avgAtk - 10) * 0.018;
+    const elite = t === 'raider' && day >= 4 && Math.random() < 0.30;
+    const baseHp = t === 'raider' ? (95 * (elite ? 1.55 : 1)) : (70 + targetRoom.width * 25 + targetRoom.level * 15);
+    const maxHp = Math.round(baseHp * scaleFactor);
+
+    targetRoom.incident = {
+      type: t,
+      elite,
+      hp: maxHp,
+      maxHp,
+      shotT: 0.4
+    };
+    if (t === 'raider') doorOpenAnim = 1;
+    cameraShake = elite ? 12 : 9;
+    sfx.alarm();
+    const label = t === 'fire' ? '🔥 火灾' : (t === 'roach' ? '🪳 辐射蟑螂' : (elite ? '☠️ 精英掠夺者突袭' : '🔫 废土掠夺者突袭'));
+    bus.emit('incidentStarted', { roomId: targetRoom.id, type: t, elite });
+    toast(`警报！${ROOM_TYPES[targetRoom.type].name}发生${label}（HP ${maxHp}）！`, 'danger');
+  }
+
+  function rushRoom(room) {
+    const cfg = ROOM_TYPES[room.type];
+    if (!cfg || !cfg.produces) return;
+    if (room.incident) { toast('正在处理危机，无法极速生产', 'danger'); return; }
+    if (getDwellersInRoom(room.id).length === 0) { sfx.error(); toast('请先指派至少 1 名居民', 'warn'); return; }
+    if (Math.random() * 100 < room.rushRisk) {
+      triggerIncident(room, Math.random() < 0.5 ? 'fire' : 'roach');
+      room.rushRisk = Math.min(85, room.rushRisk + 12);
+    } else {
+      room.ready = true;
+      collectRoom(room);
+      const bonus = 18 * room.width * room.level;
+      state.caps += bonus;
+      const c = roomCenterWorld(room);
+      addFloater(c.x, c.y - 34, `极速成功 +${bonus}💰`, '#4ade80');
+      sfx.upgrade();
+      room.rushRisk = Math.min(85, room.rushRisk + 10);
+      room.rushCool = 22;
+      progressQuest('rush', 1);
+    }
+    renderInspector();
+    updateUI();
+  }
+
+  function destroyRoom(room) {
+    if (!room || room.type === 'door') return;
+    if (room.type === 'elevator' && state.rooms.some(r => r.row === room.row && r.id !== room.id)) {
+      toast('该楼层仍有其他房间，无法拆除电梯', 'warn'); return;
+    }
+    const refund = Math.round(ROOM_TYPES[room.type].cost * room.width * 0.4);
+    state.caps += refund;
+    const fb = state.rooms.find(r => r.type === 'quarters' && r.id !== room.id) || state.rooms.find(r => r.type === 'power' && r.id !== room.id);
+    for (const d of state.dwellers) if (d.roomId === room.id) d.roomId = fb ? fb.id : null;
+    state.rooms = state.rooms.filter(r => r.id !== room.id);
+    selectedRoomId = null; closeInspector();
+    toast(`已拆除房间，返还 ${refund} 💰`);
+    sfx.click(); computeCaps(); updateUI(); saveGame();
+  }
+
+  function assignDwellerToRoom(dwellerId, roomId) {
+    const d = state.dwellers.find(x => x.id === dwellerId);
+    const room = getRoomById(roomId);
+    if (!d || !room) return;
+    if (room.type === 'elevator') { toast('不能指派到电梯井', 'warn'); return; }
+    if (room.type === 'door') {
+      // Allow moving to vault door to guard against raiders!
+      d.roomId = room.id; d.status = 'vault';
+      toast(`🛡️ ${d.name} 前往避难所大门执勤警戒！`);
+      selectedDwellerId = null; draggingDwellerId = null; sfx.click(); updateUI(); return;
+    }
+    const workers = getDwellersInRoom(room.id);
+    const maxW = getRoomMaxWorkers(room);
+    if (d.roomId !== room.id && workers.length >= maxW) {
+      const old = d.roomId;
+      const swapped = workers[0];
+      swapped.roomId = old; d.roomId = room.id;
+      toast(`🔄 ${d.name} 与 ${swapped.name} 互换岗位`);
+    } else {
+      d.roomId = room.id;
+      toast(`✅ ${d.name} 已前往 ${ROOM_TYPES[room.type].name}`);
+    }
+    d.status = 'vault';
+    d.say = pick(SPEECH_LINES[room.type] || ['收到！']);
+    d.sayTimer = 2.6;
+    sfx.click();
+    selectedDwellerId = null; draggingDwellerId = null;
+    updateUI();
+    if (selectedRoomId) renderInspector();
+    saveGame();
+  }
+
+  function acceptVisitor(d) {
+    const maxR = getMaxResources();
+    const curPop = state.dwellers.filter(x => x.status !== 'door').length;
+    if (curPop >= maxR.pop) { sfx.error(); toast(`人口已满 (${curPop}/${maxR.pop})！请扩建宿舍`, 'danger'); return; }
+    const target = state.rooms.find(r => r.type !== 'door' && r.type !== 'elevator' && getDwellersInRoom(r.id).length < getRoomMaxWorkers(r))
+      || state.rooms.find(r => r.type === 'quarters') || state.rooms.find(r => r.type === 'power');
+    d.status = 'vault';
+    d.roomId = target ? target.id : null;
+    d.x = layout.x0 + 0.5 * layout.cellW;
+    d.y = layout.groundY - 6;
+    d.say = '太好了！这里好安全！';
+    d.sayTimer = 3.5;
+    doorOpenAnim = 1;
+    sfx.upgrade();
+    progressQuest('pop', 1);
+    toast(`🎉 欢迎 ${d.name} 加入避难所！`, 'warn');
+    updateUI(); saveGame();
+  }
+
+  function healDweller(d) {
+    if (state.stim <= 0) { sfx.error(); toast('没有治疗针了！建造医务室可生产', 'danger'); return; }
+    if (!d.downed && d.hp >= d.maxHp) { toast(`${d.name} 生命值已满`); return; }
+    const wasDowned = !!d.downed;
+    state.stim--;
+    d.downed = false;
+    d.downedTimer = 0;
+    d.hp = d.maxHp;
+    d.happy = Math.min(100, d.happy + (wasDowned ? 14 : 10));
+    sfx.collect();
+    toast(wasDowned ? `🚑 ${d.name} 已成功急救并满血恢复！` : `💉 ${d.name} 已恢复满血！`);
+    renderInspector(); updateUI(); saveGame();
+  }
+
+  function useRadAway(d) {
+    if ((state.radaway || 0) <= 0) { sfx.error(); toast('没有消辐宁了！收集科学实验室或废土可获得', 'danger'); return; }
+    if ((d.rad || 0) <= 0) { toast(`${d.name} 没有受到辐射`); return; }
+    state.radaway--; d.rad = 0; d.happy = Math.min(100, d.happy + 8);
+    sfx.collect();
+    toast(`☢ ${d.name} 的辐射已全部清除！`);
+    renderInspector(); updateUI(); saveGame();
+  }
+
+  function sendToWasteland(d, carryStim = 0, carryRad = 0) {
+    const cS = Math.min(state.stim || 0, Math.max(0, carryStim));
+    const cR = Math.min(state.radaway || 0, Math.max(0, carryRad));
+    state.stim -= cS;
+    state.radaway = (state.radaway || 0) - cR;
+    d.status = 'wasteland'; d.roomId = null; doorOpenAnim = 1;
+    d.waste = {
+      time: 0, dist: 0, eventTimer: 4, caps: 0, stim: 0, radaway: 0,
+      carryStim: cS, carryRad: cR, gear: [],
+      returning: false, returnTime: 0,
+      logs: [`${d.name} 推开大门踏入废土（携带 ${cS}💉 ${cR}☢）`]
+    };
+    sfx.build();
+    progressQuest('waste', 1);
+    toast(`🏜 ${d.name} 已出发探索废土！`);
+    renderWasteModal(); updateUI(); saveGame();
+  }
+
+  function recallFromWasteland(d) {
+    if (!d.waste || d.waste.returning) return;
+    d.waste.returning = true;
+    d.waste.returnTime = Math.max(4, Math.min(10, Math.round(d.waste.time * 0.2)));
+    d.waste.logs.unshift(`📡 收到召回信号，返程预计 ${d.waste.returnTime} 秒。`);
+    sfx.click(); renderWasteModal();
+  }
+
+  // ==================== LUNCHBOX ====================
+  function openLunchboxModal() {
+    const modal = document.getElementById('lunchboxModal');
+    const grid = document.getElementById('lbGrid');
+    const btn = document.getElementById('btnLBAction');
+    grid.innerHTML = '';
+    if (state.lunchboxes <= 0) {
+      grid.innerHTML = `<div style="grid-column:1/-1;padding:24px;color:var(--muted)">暂无午餐盒，完成左上角「避难所目标」即可免费获取！</div>`;
+      btn.textContent = '关闭';
+      btn.onclick = () => modal.classList.remove('show');
+    } else {
+      grid.innerHTML = `<div style="grid-column:1/-1;padding:26px 10px;font-size:48px">🎁</div>`;
+      btn.textContent = `✨ 打开午餐盒 (剩余 ${state.lunchboxes})`;
+      btn.onclick = crackLunchbox;
+    }
+    modal.classList.add('show');
+  }
+
+  function crackLunchbox() {
+    if (state.lunchboxes <= 0) return;
+    state.lunchboxes--;
+    sfx.boxOpen();
+    cameraShake = 6;
+    const maxR = getMaxResources();
+    const capsAmt = randInt(120, 260);
+    state.caps += capsAmt;
+    state.stim = Math.min(maxR.stim, state.stim + 2);
+    state.power = Math.min(maxR.power, state.power + 35);
+    state.food = Math.min(maxR.food, state.food + 30);
+
+    const cards = [
+      { icon:'💰', name:`+${capsAmt} 瓶盖`, sub:'战前硬通货', rarity:'rare' },
+      { icon:'💉', name:'+2 治疗针', sub:'紧急医疗补给', rarity:'common' }
+    ];
+
+    // Roll weapon or outfit
+    if (Math.random() < 0.7) {
+      const w = pick(WEAPONS.slice(2));
+      state.invWeapons.push(w.id);
+      cards.push({ icon:w.icon, name:w.name, sub:`武器 · 伤害 ${w.dmg}`, rarity:w.rarity });
+    } else {
+      const o = pick(OUTFITS.slice(1));
+      state.invOutfits.push(o.id);
+      cards.push({ icon:o.icon, name:o.name, sub:'属性加成服装', rarity:o.rarity });
+    }
+
+    // Roll pet or legend dweller
+    if (Math.random() < 0.55) {
+      const pet = pick(PETS.slice(1));
+      state.invPets.push(pet.id);
+      cards.push({ icon:pet.icon, name:pet.name, sub:`宠物 · ${pet.desc}`, rarity:pet.rarity });
+    } else if (Math.random() < 0.5 && state.dwellers.filter(d => d.status === 'door').length < 3) {
+      const hero = makeDweller({
+        name: pick(LEGEND_NAMES),
+        status: 'door', roomId: null, legend: true, level: 3,
+        weapon: 'laser', outfit: 'ranger',
+        special: { S:7, P:6, E:7, C:6, I:6, A:6, L:7 }
+      });
+      state.dwellers.push(hero);
+      cards.push({ icon:'⭐', name:hero.name, sub:'传说居民 · 已在门口等候', rarity:'legend' });
+    } else {
+      const o = pick(OUTFITS.slice(1));
+      state.invOutfits.push(o.id);
+      cards.push({ icon:o.icon, name:o.name, sub:'服装 · 放入背包', rarity:o.rarity });
+    }
+
+    const grid = document.getElementById('lbGrid');
+    grid.innerHTML = cards.map((c, i) => `
+      <div class="lb-card ${c.rarity}" style="animation-delay:${i * 90}ms">
+        <div class="lb-icon">${c.icon}</div>
+        <div class="lb-name">${c.name}</div>
+        <div class="lb-sub">${c.sub}</div>
+      </div>
+    `).join('');
+
+    const btn = document.getElementById('btnLBAction');
+    if (state.lunchboxes > 0) {
+      btn.textContent = `✨ 再开一个 (剩余 ${state.lunchboxes})`;
+      btn.onclick = crackLunchbox;
+    } else {
+      btn.textContent = '收下奖励';
+      btn.onclick = () => document.getElementById('lunchboxModal').classList.remove('show');
+    }
+    updateUI(); saveGame();
+  }
+
+  // ==================== DWELLER PROFILE CARD ====================
+  function renderSeeleFullBodySVG(d) {
+    return `<svg viewBox="0 0 110 135" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;display:block;overflow:visible">
+      <defs>
+        <linearGradient id="seHair" x1="0" y1="0" x2="0.4" y2="1">
+          <stop offset="0%" stop-color="#312e81"/>
+          <stop offset="55%" stop-color="#1e1b4b"/>
+          <stop offset="100%" stop-color="#0f172a"/>
+        </linearGradient>
+        <linearGradient id="seDress" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1e3a8a"/>
+          <stop offset="60%" stop-color="#172554"/>
+          <stop offset="100%" stop-color="#0f172a"/>
+        </linearGradient>
+        <linearGradient id="seBlade" x1="0" y1="0" x2="1" y2="0.6">
+          <stop offset="0%" stop-color="#e0f2fe"/>
+          <stop offset="45%" stop-color="#38bdf8"/>
+          <stop offset="100%" stop-color="#6366f1"/>
+        </linearGradient>
+        <radialGradient id="seGlow" cx="50%" cy="45%" r="50%">
+          <stop offset="0%" stop-color="rgba(56,189,248,0.45)"/>
+          <stop offset="100%" stop-color="rgba(56,189,248,0)"/>
+        </radialGradient>
+      </defs>
+      <!-- Ambient quantum glow -->
+      <circle cx="55" cy="64" r="46" fill="url(#seGlow)"/>
+      <!-- Iconic Blue Butterfly Scythe behind Seele -->
+      <g>
+        <line x1="22" y1="126" x2="88" y2="20" stroke="#475569" stroke-width="3.6" stroke-linecap="round"/>
+        <line x1="22" y1="126" x2="88" y2="20" stroke="#93c5fd" stroke-width="1" stroke-linecap="round" opacity="0.65"/>
+        <path d="M88 20 C68 6, 36 8, 18 28 C38 22, 60 22, 76 34 Z" fill="url(#seBlade)" stroke="#bae6fd" stroke-width="1.2"/>
+        <circle cx="88" cy="20" r="4" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="1.2"/>
+      </g>
+      <!-- Flowing back indigo hair -->
+      <path d="M31 44 C26 68, 22 92, 29 108 C35 96, 38 78, 40 66 Z" fill="url(#seHair)"/>
+      <path d="M79 44 C84 68, 88 92, 81 108 C75 96, 72 78, 70 66 Z" fill="url(#seHair)"/>
+      <!-- Boots & Legs -->
+      <rect x="44" y="96" width="8" height="24" rx="3" fill="#fde6d8"/>
+      <rect x="58" y="96" width="8" height="24" rx="3" fill="#fde6d8"/>
+      <path d="M43 108 h10 v17 c0 3 -2 4 -5 4 s-5 -1 -5 -4 z" fill="#1e293b"/>
+      <path d="M57 108 h10 v17 c0 3 -2 4 -5 4 s-5 -1 -5 -4 z" fill="#1e293b"/>
+      <rect x="43" y="109" width="10" height="2.4" fill="#38bdf8"/>
+      <rect x="57" y="109" width="10" height="2.4" fill="#38bdf8"/>
+      <!-- Navy & Cyan Layered Dress -->
+      <path d="M40 72 L70 72 L81 101 Q55 108 29 101 Z" fill="url(#seDress)" stroke="#60a5fa" stroke-width="1.1"/>
+      <path d="M36 97 Q55 105 74 97 L77 102 Q55 110 33 102 Z" fill="#e0f2fe" opacity="0.82"/>
+      <!-- Torso & Collar -->
+      <path d="M43 56 L67 56 L70 75 L40 75 Z" fill="#1e3a8a"/>
+      <path d="M47 56 L55 68 L63 56 Z" fill="#f8fafc"/>
+      <!-- Ribbon bow at chest -->
+      <path d="M55 63 L48 59 L48 67 Z M55 63 L62 59 L62 67 Z" fill="#38bdf8"/>
+      <circle cx="55" cy="63" r="2.2" fill="#e0f2fe"/>
+      <!-- Arms -->
+      <path d="M43 58 L33 76 L39 79 L46 65 Z" fill="#1e3a8a"/>
+      <path d="M67 58 L77 76 L71 79 L64 65 Z" fill="#1e3a8a"/>
+      <circle cx="35.5" cy="78" r="3.4" fill="#fde6d8"/>
+      <circle cx="74.5" cy="78" r="3.4" fill="#fde6d8"/>
+      <!-- Neck & Face -->
+      <rect x="51.5" y="48" width="7" height="10" fill="#fde6d8"/>
+      <ellipse cx="55" cy="39" rx="14.5" ry="15.5" fill="#fff0e6"/>
+      <!-- Soft blush -->
+      <ellipse cx="46" cy="43" rx="3" ry="1.6" fill="#fda4af" opacity="0.45"/>
+      <ellipse cx="64" cy="43" rx="3" ry="1.6" fill="#fda4af" opacity="0.45"/>
+      <!-- Luminous Cerulean Eyes -->
+      <ellipse cx="49" cy="40" rx="2.9" ry="3.7" fill="#0f172a"/>
+      <ellipse cx="61" cy="40" rx="2.9" ry="3.7" fill="#0f172a"/>
+      <ellipse cx="49" cy="41.2" rx="2.1" ry="2.2" fill="#38bdf8"/>
+      <ellipse cx="61" cy="41.2" rx="2.1" ry="2.2" fill="#38bdf8"/>
+      <circle cx="48" cy="38.2" r="1.2" fill="#ffffff"/>
+      <circle cx="60" cy="38.2" r="1.2" fill="#ffffff"/>
+      <!-- Subtle smile -->
+      <path d="M52.5 47 Q55 49 57.5 47" stroke="#9f1239" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+      <!-- Front bangs & bob hair -->
+      <path d="M36 42 C34 25, 44 17, 55 17 C66 17, 76 25, 74 42 C72 34, 67 28, 63 27 L61 36 L55 28 L49 36 L47 27 C42 29, 38 35, 36 42 Z" fill="url(#seHair)"/>
+      <path d="M40 24 Q55 18 70 24" stroke="#6366f1" stroke-width="1.4" fill="none" opacity="0.55"/>
+      <!-- Glowing Blue Butterfly Hairclip -->
+      <g transform="translate(69,24) rotate(18)">
+        <path d="M0 0 C-7 -7, -11 1, -2 2 Z M0 0 C7 -7, 11 1, 2 2 Z M0 1 C-6 3, -7 9, -1 5 Z M0 1 C6 3, 7 9, 1 5 Z" fill="#38bdf8" stroke="#e0f2fe" stroke-width="0.6"/>
+      </g>
+      <!-- Floating mini blue butterflies -->
+      <g transform="translate(22,48) rotate(-18) scale(0.75)" opacity="0.9">
+        <path d="M0 0 C-7 -6, -9 2, -1 2 Z M0 0 C7 -6, 9 2, 1 2 Z" fill="#7dd3fc"/>
+      </g>
+      <g transform="translate(88,68) rotate(22) scale(0.65)" opacity="0.85">
+        <path d="M0 0 C-7 -6, -9 2, -1 2 Z M0 0 C7 -6, 9 2, 1 2 Z" fill="#38bdf8"/>
+      </g>
+    </svg>`;
+  }
+
+  function renderEllenFullBodySVG(d) {
+    return `
+    <svg viewBox="0 0 112 138" width="100%" height="100%" style="overflow:visible;display:block;">
+      <defs>
+        <linearGradient id="elHair" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2c2f36"/><stop offset="100%" stop-color="#14161a"/>
+        </linearGradient>
+        <linearGradient id="elTailTop" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#45414b"/><stop offset="100%" stop-color="#26232a"/>
+        </linearGradient>
+        <linearGradient id="elSteel" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#94a3b8"/><stop offset="50%" stop-color="#e2e8f0"/><stop offset="100%" stop-color="#475569"/>
+        </linearGradient>
+        <linearGradient id="elDress" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2a2830"/><stop offset="100%" stop-color="#121116"/>
+        </linearGradient>
+        <radialGradient id="elAura" cx="50%" cy="62%" r="48%">
+          <stop offset="0%" stop-color="#ef4444" stop-opacity="0.28"/>
+          <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <ellipse cx="56" cy="84" rx="48" ry="48" fill="url(#elAura)"/>
+      <ellipse cx="54" cy="128" rx="28" ry="5.5" fill="rgba(0,0,0,0.48)"/>
+
+      <!-- Giant mechanical shears / polearm behind back -->
+      <g transform="translate(56,64) rotate(-32)">
+        <rect x="-3" y="-60" width="5.5" height="92" rx="2" fill="url(#elSteel)" stroke="#0f172a" stroke-width="0.9"/>
+        <rect x="4" y="-44" width="4.2" height="76" rx="1.6" fill="#64748b" stroke="#0f172a" stroke-width="0.8"/>
+        <path d="M-3,-46 L-9,-58 L2,-54 Z" fill="#dc2626" stroke="#7f1d1d" stroke-width="0.7"/>
+        <circle cx="1.5" cy="12" r="4.5" fill="#1e293b" stroke="#cbd5e1" stroke-width="1"/>
+        <path d="M-6,-22 L-1,-36 L1,-20 Z" fill="#e2e8f0" stroke="#334155" stroke-width="0.6"/>
+        <path d="M6,-12 L12,-28 L9,-10 Z" fill="#cbd5e1" stroke="#334155" stroke-width="0.6"/>
+      </g>
+
+      <!-- Big animated shark tail with belly, gill marks, fishbone patch & bandage -->
+      <g class="ellen-tail">
+        <path d="M52,92 C78,86 102,94 98,113 C95,124 79,126 67,120 C76,114 82,107 78,101 C72,96 60,99 50,101 Z"
+              fill="url(#elTailTop)" stroke="#0f172a" stroke-width="1.2"/>
+        <path d="M56,98 C74,94 91,100 90,111 C88,118 78,120 71,117 C79,112 83,106 78,101 C73,98 63,100 56,102 Z"
+              fill="#8b8891" opacity="0.75"/>
+        <!-- Gill stripes -->
+        <path d="M67,92 L65,97 M71,92 L69,97 M75,93 L73,98" stroke="#18181b" stroke-width="1.1" stroke-linecap="round"/>
+        <!-- Red fishbone sticker -->
+        <g transform="translate(76,104) rotate(18)">
+          <rect x="-7" y="-3.2" width="14" height="6.4" rx="1.2" fill="#dc2626" stroke="#fee2e2" stroke-width="0.5"/>
+          <line x1="-5" y1="0" x2="5" y2="0" stroke="#fff" stroke-width="0.8"/>
+          <line x1="-2.5" y1="-1.8" x2="-2.5" y2="1.8" stroke="#fff" stroke-width="0.7"/>
+          <line x1="0.5" y1="-1.8" x2="0.5" y2="1.8" stroke="#fff" stroke-width="0.7"/>
+          <circle cx="4" cy="0" r="1.2" fill="none" stroke="#fff" stroke-width="0.6"/>
+        </g>
+        <!-- White cross bandage -->
+        <g transform="translate(90,104) rotate(-25)">
+          <rect x="-3.4" y="-1.3" width="6.8" height="2.6" rx="0.6" fill="#f8fafc"/>
+          <rect x="-1.3" y="-3.4" width="2.6" height="6.8" rx="0.6" fill="#f8fafc"/>
+        </g>
+        <!-- Tail dorsal fin notch -->
+        <path d="M97,112 L106,106 L101,116 Z" fill="#27242c" stroke="#0f172a" stroke-width="0.9"/>
+      </g>
+
+      <g class="ellen-body">
+        <!-- Legs & dark diamond-edge tights + boots -->
+        <rect x="42" y="96" width="9" height="24" rx="4" fill="#26232c" stroke="#0f172a" stroke-width="0.9"/>
+        <rect x="55" y="96" width="9" height="24" rx="4" fill="#1e1b24" stroke="#0f172a" stroke-width="0.9"/>
+        <polygon points="42,96 46,101 51,96 51,102 46,107 42,102" fill="#0f0e13" opacity="0.7"/>
+        <path d="M40,118 L52,118 L52,126 C52,128 39,128 39,125 Z" fill="#111115" stroke="#475569" stroke-width="0.8"/>
+        <path d="M54,118 L66,118 L67,125 C67,128 54,128 54,126 Z" fill="#111115" stroke="#475569" stroke-width="0.8"/>
+        <rect x="40" y="121" width="11" height="2" fill="#dc2626" opacity="0.85"/>
+        <rect x="55" y="121" width="11" height="2" fill="#dc2626" opacity="0.85"/>
+
+        <!-- Layered gothic maid ruffled skirt -->
+        <path d="M35,76 L72,76 L83,103 Q73,108 64,104 Q54,110 44,104 Q34,108 26,102 Z" fill="url(#elDress)" stroke="#0f172a" stroke-width="1.2"/>
+        <!-- White pleated ruffle underhem -->
+        <path d="M27,100 Q32,107 37,101 Q43,108 49,102 Q55,109 61,102 Q67,108 73,101 Q78,107 82,100 L80,106 Q72,112 64,107 Q54,113 44,107 Q35,112 28,105 Z"
+              fill="#e2e8f0" stroke="#475569" stroke-width="0.7"/>
+        <!-- White maid front apron & waist belt + chain -->
+        <path d="M45,74 L63,74 L65,94 Q54,98 43,94 Z" fill="#f1f5f9" stroke="#64748b" stroke-width="0.8"/>
+        <rect x="37" y="72" width="33" height="6" rx="1.8" fill="#18181b" stroke="#cbd5e1" stroke-width="0.8"/>
+        <rect x="50" y="71.5" width="7" height="7" rx="1" fill="#94a3b8" stroke="#0f172a" stroke-width="0.6"/>
+        <path d="M39,78 Q53,86 67,78" fill="none" stroke="#cbd5e1" stroke-width="1.1" stroke-dasharray="2.2,1.6"/>
+        <!-- Red waist bow accent -->
+        <path d="M66,73 L74,70 L72,77 Z" fill="#dc2626"/>
+
+        <!-- Torso & gothic maid bodice + puffed sleeves -->
+        <path d="M40,51 Q54,48 67,51 L68,74 L39,74 Z" fill="url(#elDress)" stroke="#0f172a" stroke-width="1"/>
+        <!-- White frilled shoulder collar -->
+        <path d="M38,50 Q45,58 53,53 Q61,58 69,50 L66,46 Q53,48 41,46 Z" fill="#f8fafc" stroke="#64748b" stroke-width="0.8"/>
+        <!-- Black choker collar with silver spikes -->
+        <rect x="47" y="45" width="13" height="4.5" rx="1.5" fill="#111827" stroke="#94a3b8" stroke-width="0.6"/>
+        <polygon points="48,45 50,42 52,45" fill="#cbd5e1"/>
+        <polygon points="55,45 57,42 59,45" fill="#cbd5e1"/>
+        <!-- Puffed short sleeves with red ribbon trim -->
+        <ellipse cx="37" cy="57" rx="7" ry="8" fill="#25232b" stroke="#0f172a" stroke-width="0.9"/>
+        <ellipse cx="70" cy="57" rx="7" ry="8" fill="#25232b" stroke="#0f172a" stroke-width="0.9"/>
+        <rect x="31.5" y="61" width="10.5" height="2.4" fill="#dc2626"/>
+        <rect x="65" y="61" width="10.5" height="2.4" fill="#dc2626"/>
+        <!-- Arms -->
+        <path d="M33,62 L29,76 L35,78 L39,65 Z" fill="#fde2c8" stroke="#c2957a" stroke-width="0.7"/>
+        <path d="M72,62 L76,77 L68,81 L65,67 Z" fill="#fde2c8" stroke="#c2957a" stroke-width="0.7"/>
+        <!-- Black spiked wrist cuffs -->
+        <rect x="28" y="74" width="7" height="3.2" rx="1" fill="#18181b" stroke="#cbd5e1" stroke-width="0.6"/>
+        <rect x="68" y="75" width="7.5" height="3.2" rx="1" fill="#18181b" stroke="#cbd5e1" stroke-width="0.6"/>
+
+        <!-- Head & crimson inner-highlight bob hair -->
+        <!-- Back dark bob hair -->
+        <path d="M33,31 C30,17 44,10 55,10 C67,10 78,19 75,34 C74,43 69,48 63,49 L41,49 C35,47 32,40 33,31 Z"
+              fill="url(#elHair)" stroke="#09090b" stroke-width="1"/>
+        <!-- Crimson inner hair highlights peeking out -->
+        <path d="M34,34 L30,45 L39,46 L40,36 Z" fill="#dc2626"/>
+        <path d="M72,34 L77,45 L67,46 L67,36 Z" fill="#b91c1c"/>
+
+        <!-- White ruffled spiked maid headband -->
+        <path d="M34,25 Q39,14 45,19 Q53,9 61,19 Q68,14 73,25 L69,28 Q53,21 38,28 Z"
+              fill="#f8fafc" stroke="#475569" stroke-width="0.9"/>
+        <!-- Silver shark-tooth spikes on headband -->
+        <polygon points="39,23 41,15 44,21" fill="#94a3b8" stroke="#0f172a" stroke-width="0.6"/>
+        <polygon points="50,19 53,10 56,19" fill="#cbd5e1" stroke="#0f172a" stroke-width="0.6"/>
+        <polygon points="62,21 65,15 68,23" fill="#94a3b8" stroke="#0f172a" stroke-width="0.6"/>
+        <path d="M40,24 Q53,18 67,24" fill="none" stroke="#dc2626" stroke-width="1.3"/>
+
+        <!-- Face -->
+        <path d="M39,28 C39,21 68,21 68,28 C68,40 62,46 53.5,46 C45,46 39,40 39,28 Z"
+              fill="#fde6d2" stroke="#c89e82" stroke-width="0.7"/>
+        <!-- Subtle cheek blush -->
+        <ellipse cx="44" cy="38.5" rx="3" ry="1.4" fill="#fca5a5" opacity="0.45"/>
+        <ellipse cx="63" cy="38.5" rx="3" ry="1.4" fill="#fca5a5" opacity="0.45"/>
+        <!-- Sharp ruby-red eyes -->
+        <g>
+          <path d="M42.5,33.2 Q46.5,30.6 50.2,33.4 Q46.5,36.8 42.5,33.2 Z" fill="#fff"/>
+          <ellipse cx="46.7" cy="33.8" rx="2.4" ry="2.5" fill="#dc2626"/>
+          <circle cx="46.7" cy="34.1" r="1.15" fill="#18181b"/>
+          <circle cx="45.8" cy="32.9" r="0.8" fill="#fff"/>
+          <path d="M42,32.8 Q46.5,30.1 50.8,33.2" fill="none" stroke="#18181b" stroke-width="1.6" stroke-linecap="round"/>
+
+          <path d="M56.8,33.4 Q60.5,30.6 64.5,33.2 Q60.5,36.8 56.8,33.4 Z" fill="#fff"/>
+          <ellipse cx="60.3" cy="33.8" rx="2.4" ry="2.5" fill="#dc2626"/>
+          <circle cx="60.3" cy="34.1" r="1.15" fill="#18181b"/>
+          <circle cx="59.4" cy="32.9" r="0.8" fill="#fff"/>
+          <path d="M56.2,33.2 Q60.5,30.1 65,32.8" fill="none" stroke="#18181b" stroke-width="1.6" stroke-linecap="round"/>
+        </g>
+        <!-- Cool neutral slight smirk -->
+        <path d="M51,41.2 Q54,42.3 56.6,41.0" fill="none" stroke="#7f1d1d" stroke-width="1" stroke-linecap="round"/>
+
+        <!-- Front choppy bob bangs & crossed hairpins -->
+        <path d="M36,27 C39,19 67,19 71,28 L68,35 L64,28 L60,33 L56,26 L51,34 L46,27 L41,34 L38,29 Z"
+              fill="url(#elHair)" stroke="#09090b" stroke-width="0.8"/>
+        <path d="M64,31 L71,36 M70,31 L63,36" stroke="#94a3b8" stroke-width="1.1" stroke-linecap="round"/>
+      </g>
+    </svg>`;
+  }
+
+  function renderDwellerFullBodySVG(d) {
+    if (d && (d.uniqueLook === 'seele' || d.name === '希儿')) return renderSeeleFullBodySVG(d);
+    if (d && (d.uniqueLook === 'ellen' || d.name === '艾莲')) return renderEllenFullBodySVG(d);
+    const o = getOutfit(d.outfit);
+    const pt = getPet(d.pet);
+    const ot = getOther(d.other);
+    const wColor = d.weapon === 'laser' ? '#38bdf8' : d.weapon === 'plasma' ? '#4ade80' : d.weapon === 'hammer' ? '#f59e0b' : '#cbd5e1';
+    const hasGun = d.weapon && d.weapon !== 'fist';
+    const petSvg = (d.pet && d.pet !== 'none')
+      ? `<text x="18" y="96" font-size="20" text-anchor="middle">${pt.icon}</text>`
+      : '';
+    const otherBadge = (d.other && d.other !== 'none')
+      ? `<g><circle cx="76" cy="20" r="10" fill="rgba(12,22,14,0.88)" stroke="#38bdf8" stroke-width="1.2"/><text x="76" y="24" font-size="11" text-anchor="middle">${ot.icon}</text></g>`
+      : '';
+    const weaponSvg = hasGun
+      ? (d.weapon === 'hammer'
+          ? `<g transform="translate(64,52)"><rect x="0" y="-14" width="4.5" height="34" rx="2" fill="#78350f"/><rect x="-6" y="-19" width="16" height="10" rx="2" fill="#94a3b8" stroke="#334155" stroke-width="1"/></g>`
+          : `<g transform="translate(60,59)"><rect x="0" y="0" width="22" height="7" rx="2" fill="${wColor}" stroke="#0f172a" stroke-width="0.8"/><rect x="2" y="6" width="5.5" height="8" rx="1.5" fill="#1e293b"/>${d.weapon==='laser'||d.weapon==='plasma'?'<circle cx="21" cy="3.5" r="2.6" fill="#ffffff"/>':''}</g>`)
+      : '';
+    const starSvg = d.legend ? `<text x="45" y="13" font-size="12" fill="#facc15" text-anchor="middle">★</text>` : '';
+    const isFemale = d.gender === 'F';
+    const hairBack = isFemale
+      ? `<path d="M29,28 Q26,45 33,49 L57,49 Q64,45 61,28 Z" fill="${d.hair}"/>`
+      : '';
+    return `<svg class="dc-portrait-svg" viewBox="0 0 92 110" aria-label="${d.name}">
+      ${starSvg}
+      <!-- Subtle pedestal ring -->
+      <ellipse cx="46" cy="99" rx="26" ry="5" fill="rgba(74,222,128,0.12)" stroke="rgba(74,222,128,0.35)" stroke-width="1"/>
+      ${hairBack}
+      <!-- Legs -->
+      <rect x="34" y="72" width="10" height="22" rx="3.5" fill="#172554"/>
+      <rect x="48" y="72" width="10" height="22" rx="3.5" fill="#172554"/>
+      <!-- Boots -->
+      <rect x="31" y="90" width="13" height="7" rx="2.5" fill="#0f172a"/>
+      <rect x="48" y="90" width="13" height="7" rx="2.5" fill="#0f172a"/>
+      <rect x="33" y="92" width="5" height="1.8" rx="1" fill="#334155"/>
+      <rect x="54" y="92" width="5" height="1.8" rx="1" fill="#334155"/>
+      <!-- Left & Right Arms -->
+      <rect x="23" y="44" width="9" height="24" rx="4.5" fill="${o.color}"/>
+      <rect x="60" y="44" width="9" height="22" rx="4.5" fill="${o.color}"/>
+      <circle cx="27.5" cy="69" r="4.5" fill="${d.skin}"/>
+      <circle cx="64.5" cy="67" r="4.5" fill="${d.skin}"/>
+      <!-- Torso / Equipped Outfit -->
+      <rect x="30" y="42" width="32" height="33" rx="7" fill="${o.color}"/>
+      <rect x="42.5" y="42" width="7" height="33" fill="${o.stripe}"/>
+      <!-- Collar / Subtle shading -->
+      <path d="M36,42 L46,49 L56,42" fill="none" stroke="${o.stripe}" stroke-width="2" stroke-linejoin="round"/>
+      <rect x="52" y="42" width="10" height="33" rx="5" fill="rgba(0,0,0,0.14)"/>
+      <!-- Belt & Buckle -->
+      <rect x="30" y="65" width="32" height="4.5" fill="#0f172a"/>
+      <rect x="41.5" y="64" width="9" height="6.5" rx="1.5" fill="#eab308"/>
+      <!-- Head -->
+      <circle cx="46" cy="28" r="15" fill="${d.skin}"/>
+      <!-- Rosy cheeks -->
+      <ellipse cx="37.5" cy="31.5" rx="2.6" ry="1.5" fill="rgba(244,114,182,0.28)"/>
+      <ellipse cx="54.5" cy="31.5" rx="2.6" ry="1.5" fill="rgba(244,114,182,0.28)"/>
+      <!-- Hair bangs -->
+      <path d="M30.5,27 A15.5,15.5 0 0,1 61.5,27 L61.5,21 Q46,9 30.5,21 Z" fill="${d.hair}"/>
+      <!-- Eyes & Smile -->
+      <circle cx="41" cy="28.5" r="2.1" fill="#0f172a"/>
+      <circle cx="51" cy="28.5" r="2.1" fill="#0f172a"/>
+      <circle cx="41.7" cy="27.8" r="0.7" fill="#ffffff"/>
+      <circle cx="51.7" cy="27.8" r="0.7" fill="#ffffff"/>
+      <path d="M42,35.5 Q46,38.8 50,35.5" stroke="#7c2d12" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+      ${weaponSvg}
+      ${petSvg}
+      ${otherBadge}
+    </svg>`;
+  }
+
+  function openDwellerCard(dwellerId) {
+    const d = state.dwellers.find(x => x.id === dwellerId);
+    if (!d) return;
+    const room = getRoomById(d.roomId);
+    const w = getWeapon(d.weapon), o = getOutfit(d.outfit), pt = getPet(d.pet), ot = getOther(d.other);
+    const loc = d.status === 'door' ? '🚪 避难所门口' : d.status === 'wasteland' ? '🏜 废土探险中' : (room ? `${ROOM_TYPES[room.type].icon} ${ROOM_TYPES[room.type].name}` : '闲置');
+    const xpPct = clamp((d.xp / (d.level * 50)) * 100, 0, 100);
+    const hpPct = clamp((d.hp / d.maxHp) * 100, 0, 100);
+    const radPct = clamp(d.rad, 0, 75);
+    const spKeys = ['S','P','E','C','I','A','L'];
+    const spNames = { S:'力量', P:'感知', E:'耐力', C:'魅力', I:'智力', A:'敏捷', L:'幸运' };
+
+    document.getElementById('dcTitle').textContent = `${d.legend ? '⭐ ' : ''}${d.name} · 居民档案`;
+    const body = document.getElementById('dcBody');
+    body.innerHTML = `
+      <div class="dc-split-row">
+        <div class="dc-top" style="flex-direction:row;align-items:stretch;gap:8px;padding:7px 8px;">
+          <div class="dc-portrait-stage" style="flex:0 0 112px;height:100%;border-color:${d.legend ? '#facc15' : (d.gender==='M' ? '#60a5fa' : '#f472b6')}">
+            ${renderDwellerFullBodySVG(d)}
+          </div>
+          <div class="dc-meta" style="display:flex;flex-direction:column;justify-content:center;gap:5px;min-width:0;overflow:hidden;">
+            <div class="dc-name-row" style="flex-wrap:nowrap;">
+              <span class="dc-name" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${d.name}</span>
+              <span style="font-size:11px;font-weight:800;color:var(--pip);flex-shrink:0;">😊${Math.round(d.happy)}%</span>
+            </div>
+              <div style="font-size:11px;color:var(--muted)">${d.gender==='M'?'♂':'♀'} Lv.${d.level} · ${loc}</div>
+              <div class="dc-hp-bar">
+                <div class="dc-hp-fill" style="width:${hpPct}%"></div>
+                ${radPct > 0 ? `<div class="dc-rad-fill" style="width:${radPct}%"></div>` : ''}
+              </div>
+              <div class="dc-xp-bar" title="升级经验进度">
+                <div class="dc-xp-fill" style="width:${xpPct}%"></div>
+              </div>
+              <div style="font-size:10px;color:#b7d7bc;">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · 辐${Math.round(d.rad)}%` : ''}</div>
+            <div style="font-size:10px;color:var(--amber);">EXP ${Math.round(d.xp)}/${d.level * 50}</div>
+            ${(() => {
+              const cs = getCombatStats(d);
+              const tColor = cs.atkType === '能量' ? '#38bdf8' : '#fbbf24';
+              return `<div class="dc-combat-grid">
+                <div class="dc-cbox"><span>⚔️ 攻击</span><b style="color:var(--amber)">${cs.atk}</b></div>
+                <div class="dc-cbox"><span>✨ 属性</span><b style="color:${tColor}">${cs.atkType}</b></div>
+                <div class="dc-cbox"><span>🛡️ 物防</span><b style="color:#86efac">${cs.pdef}</b></div>
+                <div class="dc-cbox"><span>🔮 魔防</span><b style="color:#93c5fd">${cs.mdef}</b></div>
+                <div class="dc-cbox"><span>🎯 暴击</span><b style="color:#f472b6">${cs.critRate}%</b></div>
+                <div class="dc-cbox"><span>💥 暴伤</span><b style="color:#fb923c">${cs.critDmg}%</b></div>
+              </div>`;
+            })()}
+          </div>
+        </div>
+
+        <div class="dc-right-col">
+          <div class="dc-special" style="align-items:center;">
+            ${spKeys.map(k => {
+              const base = d.special[k] || 1;
+              const eff = effStat(d, k);
+              const boosted = eff > base;
+              return `<div class="dc-sp-col" title="${spNames[k]}：基础 ${base} / 含装备 ${eff}">
+                <div class="dc-sp-track"><div class="dc-sp-fill ${boosted ? 'boosted' : ''}" style="height:${eff * 10}%"></div></div>
+                <div class="dc-sp-lbl">${k}</div>
+                <div class="dc-sp-val" style="color:${boosted ? 'var(--amber)' : 'var(--pip)'}">${eff}</div>
+              </div>`;
+            }).join('')}
+          </div>
+
+          <div class="dc-gear-row">
+            <div class="dc-gear-slot" id="dcGearW">
+              <span style="font-size:18px;flex-shrink:0">${w.icon}</span>
+              <div style="min-width:0">
+                <div style="font-size:9.5px;color:var(--muted)">武器</div>
+                <div style="font-size:11px;font-weight:800;color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${w.name}</div>
+              </div>
+            </div>
+            <div class="dc-gear-slot" id="dcGearO">
+              <span style="font-size:18px;flex-shrink:0">${o.icon}</span>
+              <div style="min-width:0">
+                <div style="font-size:9.5px;color:var(--muted)">服装</div>
+                <div style="font-size:11px;font-weight:800;color:var(--pip);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${o.name}</div>
+              </div>
+            </div>
+            <div class="dc-gear-slot" id="dcGearP">
+              <span style="font-size:18px;flex-shrink:0">${pt.icon}</span>
+              <div style="min-width:0">
+                <div style="font-size:9.5px;color:var(--muted)">宠物</div>
+                <div style="font-size:11px;font-weight:800;color:#f472b6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pt.name}</div>
+              </div>
+            </div>
+            <div class="dc-gear-slot" id="dcGearX">
+              <span style="font-size:18px;flex-shrink:0">${ot.icon}</span>
+              <div style="min-width:0">
+                <div style="font-size:9.5px;color:var(--muted)">其他</div>
+                <div style="font-size:11px;font-weight:800;color:#38bdf8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ot.name}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="insp-btns">
+        <button class="insp-btn" id="dcBtnHeal" ${state.stim <= 0 || (!d.downed && d.hp >= d.maxHp) ? 'disabled' : ''} ${d.downed ? 'style="border-color:#ef4444;color:#fca5a5;"' : ''}>${d.downed ? '🚑 急救' : '💉 治疗针'} (${state.stim})</button>
+        <button class="insp-btn" id="dcBtnRad" ${(state.radaway || 0) <= 0 || (d.rad || 0) <= 0 ? 'disabled' : ''} style="border-color:#a3e635;color:#bef264;">☢ 消辐宁 (${state.radaway || 0})</button>
+        ${d.status === 'vault' ? `<button class="insp-btn warn" id="dcBtnAssign">🔄 调派岗位</button>` : ''}
+        ${d.status === 'vault' ? `<button class="insp-btn" id="dcBtnWaste">🏜 派去废土</button>` : ''}
+        ${d.status === 'door' ? `<button class="insp-btn" id="dcBtnAccept">✅ 接收居民</button>` : ''}
+      </div>
+    `;
+
+    document.getElementById('dcGearW').onclick = () => openGearModal(d.id, 'weapon');
+    document.getElementById('dcGearO').onclick = () => openGearModal(d.id, 'outfit');
+    document.getElementById('dcGearP').onclick = () => openGearModal(d.id, 'pet');
+    document.getElementById('dcGearX').onclick = () => openGearModal(d.id, 'other');
+    document.getElementById('dcBtnHeal').onclick = () => { healDweller(d); openDwellerCard(d.id); };
+    const bRad = document.getElementById('dcBtnRad');
+    if (bRad) bRad.onclick = () => { useRadAway(d); openDwellerCard(d.id); };
+    const bAs = document.getElementById('dcBtnAssign');
+    if (bAs) bAs.onclick = () => {
+      selectedDwellerId = d.id; buildType = null;
+      document.getElementById('dwellerCardModal').classList.remove('show');
+      document.getElementById('buildDrawer').classList.remove('show');
+      closeInspector(); toast(`已选中 ${d.name}，点击任意房间调派`); updateUI();
+    };
+    const bWs = document.getElementById('dcBtnWaste');
+    if (bWs) bWs.onclick = () => {
+      document.getElementById('dwellerCardModal').classList.remove('show');
+      sendToWasteland(d);
+    };
+    const bAc = document.getElementById('dcBtnAccept');
+    if (bAc) bAc.onclick = () => {
+      acceptVisitor(d);
+      document.getElementById('dwellerCardModal').classList.remove('show');
+    };
+
+    document.getElementById('dwellerCardModal').classList.add('show');
+  }
+
+  // ==================== GEAR MODAL ====================
+  let gearTargetCategory = 'weapon';
+  function openGearModal(dwellerId, category = 'weapon') {
+    gearTargetDwellerId = dwellerId;
+    gearTargetCategory = category;
+    const d = state.dwellers.find(x => x.id === dwellerId);
+    if (!d) return;
+    const list = document.getElementById('gearList');
+    let html = '';
+
+    if (category === 'weapon') {
+      const cur = getWeapon(d.weapon);
+      document.getElementById('gearTitle').textContent = `🔫 ${d.name} · 选择武器`;
+      html += `<div class="list-row" style="border-color:var(--amber)">
+        <span>${cur.icon} <b>当前：${cur.name}</b> <span style="color:var(--muted)">伤害 ${cur.dmg}</span></span>
+        ${d.weapon !== 'fist' ? `<button class="insp-btn danger" style="flex:0 0 auto" data-unw="1">卸下</button>` : `<span style="font-size:11px;color:var(--muted)">默认</span>`}
+      </div>`;
+      const uniqueW = [...new Set(state.invWeapons)];
+      for (const wid of uniqueW) {
+        const w = getWeapon(wid);
+        const cnt = state.invWeapons.filter(x => x === wid).length;
+        html += `<div class="list-row"><span>${w.icon} <b>${w.name}</b> <span style="color:var(--muted)">${w.atkType} · 攻${w.dmg} 暴+${w.crit}% 暴伤+${w.cdmg}% · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqw="${wid}">装备</button></div>`;
+      }
+      if (!uniqueW.length) {
+        html += `<div class="insp-desc" style="padding:14px 0;text-align:center">背包里暂时没有其他武器，开启「午餐盒」或派居民去「废土」可掉落新武器！</div>`;
+      }
+    } else if (category === 'outfit') {
+      const cur = getOutfit(d.outfit);
+      const curB = Object.entries(cur.bonus).map(([k,v])=>`${k}+${v}`).join(' ') || '无加成';
+      document.getElementById('gearTitle').textContent = `👕 ${d.name} · 选择服装`;
+      html += `<div class="list-row" style="border-color:var(--pip)">
+        <span>${cur.icon} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${curB}</span></span>
+        ${d.outfit !== 'vault' ? `<button class="insp-btn danger" style="flex:0 0 auto" data-uno="1">卸下</button>` : `<span style="font-size:11px;color:var(--muted)">默认</span>`}
+      </div>`;
+      const uniqueO = [...new Set(state.invOutfits)];
+      for (const oid of uniqueO) {
+        const o = getOutfit(oid);
+        const cnt = state.invOutfits.filter(x => x === oid).length;
+        const bstr = Object.entries(o.bonus).map(([k,v])=>`${k}+${v}`).join(' ') || '无加成';
+        html += `<div class="list-row"><span>${o.icon} <b>${o.name}</b> <span style="color:var(--muted)">${bstr} · 物防+${o.pdef} 魔防+${o.mdef} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqo="${oid}">穿戴</button></div>`;
+      }
+      if (!uniqueO.length) {
+        html += `<div class="insp-desc" style="padding:14px 0;text-align:center">背包里暂时没有其他服装，开启「午餐盒」或派居民去「废土」可掉落新服装！</div>`;
+      }
+    } else if (category === 'pet') {
+      const cur = getPet(d.pet);
+      document.getElementById('gearTitle').textContent = `🐾 ${d.name} · 选择宠物`;
+      html += `<div class="list-row" style="border-color:#f472b6">
+        <span>${cur.icon} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${cur.desc}</span></span>
+        ${d.pet && d.pet !== 'none' ? `<button class="insp-btn danger" style="flex:0 0 auto" data-unp="1">放回背包</button>` : `<span style="font-size:11px;color:var(--muted)">未携带</span>`}
+      </div>`;
+      const uniqueP = [...new Set(state.invPets || [])];
+      for (const pid of uniqueP) {
+        const pt = getPet(pid);
+        const cnt = state.invPets.filter(x => x === pid).length;
+        html += `<div class="list-row"><span>${pt.icon} <b>${pt.name}</b> <span style="color:var(--muted)">${pt.desc} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqp="${pid}">携带</button></div>`;
+      }
+      if (!uniqueP.length) {
+        html += `<div class="insp-desc" style="padding:14px 0;text-align:center">背包里暂时没有其他宠物，开启「午餐盒」有机会抽出稀有与传说宠物！</div>`;
+      }
+    } else if (category === 'other') {
+      const cur = getOther(d.other);
+      document.getElementById('gearTitle').textContent = `🎒 ${d.name} · 选择其他饰品`;
+      html += `<div class="list-row" style="border-color:#38bdf8">
+        <span>${cur.icon} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${cur.desc}</span></span>
+        ${d.other && d.other !== 'none' ? `<button class="insp-btn danger" style="flex:0 0 auto" data-unx="1">卸下</button>` : `<span style="font-size:11px;color:var(--muted)">未佩戴</span>`}
+      </div>`;
+      const uniqueX = [...new Set(state.invOthers || [])];
+      for (const xid of uniqueX) {
+        const ox = getOther(xid);
+        const cnt = state.invOthers.filter(x => x === xid).length;
+        html += `<div class="list-row"><span>${ox.icon} <b>${ox.name}</b> <span style="color:var(--muted)">${ox.desc} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqx="${xid}">佩戴</button></div>`;
+      }
+      if (!uniqueX.length) {
+        html += `<div class="insp-desc" style="padding:14px 0;text-align:center">背包里暂时没有其他饰品，开启「午餐盒」或探索「废土」可获取！</div>`;
+      }
+    }
+
+    list.innerHTML = html;
+
+    const unw = list.querySelector('[data-unw]');
+    if (unw) unw.addEventListener('click', () => {
+      state.invWeapons.push(d.weapon); d.weapon = 'fist';
+      sfx.click(); toast('已卸下武器并放回背包'); openGearModal(dwellerId, 'weapon'); saveGame();
+    });
+    const uno = list.querySelector('[data-uno]');
+    if (uno) uno.addEventListener('click', () => {
+      state.invOutfits.push(d.outfit); d.outfit = 'vault';
+      sfx.click(); toast('已卸下服装并放回背包'); openGearModal(dwellerId, 'outfit'); saveGame();
+    });
+    const unp = list.querySelector('[data-unp]');
+    if (unp) unp.addEventListener('click', () => {
+      state.invPets.push(d.pet); d.pet = 'none';
+      d.maxHp = 100 + (d.level - 1) * 10; d.hp = Math.min(d.maxHp, d.hp);
+      sfx.click(); toast('已将宠物放回背包'); openGearModal(dwellerId, 'pet'); saveGame();
+    });
+
+    list.querySelectorAll('[data-eqw]').forEach(b => b.addEventListener('click', () => {
+      const wid = b.dataset.eqw;
+      const idx = state.invWeapons.indexOf(wid);
+      if (idx === -1) return;
+      state.invWeapons.splice(idx, 1);
+      if (d.weapon && d.weapon !== 'fist') state.invWeapons.push(d.weapon);
+      d.weapon = wid; sfx.click(); toast(`已装备 ${getWeapon(wid).name}`);
+      openGearModal(dwellerId, 'weapon'); saveGame();
+    }));
+    list.querySelectorAll('[data-eqo]').forEach(b => b.addEventListener('click', () => {
+      const oid = b.dataset.eqo;
+      const idx = state.invOutfits.indexOf(oid);
+      if (idx === -1) return;
+      state.invOutfits.splice(idx, 1);
+      if (d.outfit && d.outfit !== 'vault') state.invOutfits.push(d.outfit);
+      d.outfit = oid; sfx.click(); toast(`已穿戴 ${getOutfit(oid).name}`);
+      openGearModal(dwellerId, 'outfit'); saveGame();
+    }));
+    list.querySelectorAll('[data-eqp]').forEach(b => b.addEventListener('click', () => {
+      const pid = b.dataset.eqp;
+      const idx = state.invPets.indexOf(pid);
+      if (idx === -1) return;
+      state.invPets.splice(idx, 1);
+      if (d.pet && d.pet !== 'none') state.invPets.push(d.pet);
+      d.pet = pid;
+      const np = getPet(pid);
+      d.maxHp = 100 + (d.level - 1) * 10 + (np.hp || 0);
+      d.hp = Math.min(d.maxHp, d.hp + (np.hp || 0));
+      d.happy = Math.min(100, d.happy + (np.happy || 0));
+      sfx.collect(); toast(`🐾 ${d.name} 已携带 ${np.name}！`);
+      openGearModal(dwellerId, 'pet'); saveGame();
+    }));
+
+    const unx = list.querySelector('[data-unx]');
+    if (unx) unx.addEventListener('click', () => {
+      state.invOthers.push(d.other); d.other = 'none';
+      sfx.click(); toast('已卸下饰品并放回背包'); openGearModal(dwellerId, 'other'); saveGame();
+    });
+    list.querySelectorAll('[data-eqx]').forEach(b => b.addEventListener('click', () => {
+      const xid = b.dataset.eqx;
+      const idx = state.invOthers.indexOf(xid);
+      if (idx === -1) return;
+      state.invOthers.splice(idx, 1);
+      if (d.other && d.other !== 'none') state.invOthers.push(d.other);
+      d.other = xid;
+      const no = getOther(xid);
+      d.maxHp = 100 + (d.level - 1) * 10 + (getPet(d.pet).hp || 0) + (no.hp || 0);
+      d.hp = Math.min(d.maxHp, d.hp + (no.hp || 0));
+      d.happy = Math.min(100, d.happy + (no.happy || 0));
+      sfx.collect(); toast(`🎒 ${d.name} 已佩戴 ${no.name}！`);
+      openGearModal(dwellerId, 'other'); saveGame();
+    }));
+    document.getElementById('gearModal').classList.add('show');
+  }
+
+  // ==================== SIM ====================
+  function stepSim(dt) {
+    globalT += dt;
+    if (cameraShake > 0) cameraShake = Math.max(0, cameraShake - dt * 26);
+    if (doorOpenAnim > 0) doorOpenAnim = Math.max(0, doorOpenAnim - dt * 0.45);
+
+    // ambient desert dust
+    if (dust.length < 28) {
+      dust.push({ x: rand(0, layout.canvasW), y: rand(12, layout.groundY - 4), vx: rand(14, 34), s: rand(1, 2.6), a: rand(0.2, 0.55) });
+    }
+    for (const d of dust) {
+      d.x += d.vx * dt;
+      if (d.x > layout.canvasW + 10) { d.x = -10; d.y = rand(12, layout.groundY - 4); }
+    }
+
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const f = floaters[i]; f.life += dt; f.y -= dt * 28;
+      if (f.life >= f.maxLife) floaters.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i]; p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 190 * dt;
+      if (p.life >= p.maxLife) particles.splice(i, 1);
+    }
+    for (let i = tracers.length - 1; i >= 0; i--) {
+      tracers[i].life += dt;
+      if (tracers[i].life >= tracers[i].maxLife) tracers.splice(i, 1);
+    }
+    for (let i = mergeShockwaves.length - 1; i >= 0; i--) {
+      const s = mergeShockwaves[i]; s.life += dt; s.r += (s.maxR - s.r) * dt * 8;
+      if (s.life >= 0.45) mergeShockwaves.splice(i, 1);
+    }
+
+    if (!started || speed === 0) return;
+    const sdt = dt * speed;
+    timeAcc += sdt;
+
+    state.dayTime += sdt;
+    if (state.dayTime >= 95) { state.dayTime = 0; state.day++; toast(`🌅 第 ${state.day} 天到来`); }
+
+    const activePop = state.dwellers.filter(d => d.status === 'vault').length;
+    const maxR = getMaxResources();
+
+    const powerDrain = state.rooms.reduce((s, r) => s + (ROOM_TYPES[r.type].powerUse || 0) * r.width, 0) * 0.34;
+    state.power = Math.max(0, state.power - powerDrain * sdt);
+    state.food  = Math.max(0, state.food  - activePop * 0.22 * sdt);
+    state.water = Math.max(0, state.water - activePop * 0.22 * sdt);
+
+    const hasPower = isPowerOnline();
+    const hasRadio = state.rooms.some(r => r.type === 'radio' && getDwellersInRoom(r.id).length > 0 && hasPower);
+
+    for (const r of state.rooms) {
+      const cfg = ROOM_TYPES[r.type];
+      if (r.rushCool > 0) { r.rushCool -= sdt; if (r.rushCool <= 0) r.rushRisk = Math.max(16, r.rushRisk - 5); }
+
+      if (r.incident) {
+        const workers = getDwellersInRoom(r.id).filter(d => !d.downed);
+        const dps = workers.reduce((s, d) => {
+          const cs = getCombatStats(d);
+          return s + cs.atk * getTypeCounterMult(cs.atkType, r.incident.type) * 1.8;
+        }, 0) || 4;
+        r.incident.hp -= dps * sdt;
+        r.incident.shotT -= sdt;
+        if (r.incident.shotT <= 0 && workers.length > 0) {
+          r.incident.shotT = rand(0.28, 0.55);
+          const shooter = pick(workers);
+          const scs = getCombatStats(shooter);
+          const counter = getTypeCounterMult(scs.atkType, r.incident.type);
+          const isCrit = Math.random() * 100 < scs.critRate;
+          const c = roomCenterWorld(r);
+          if (isCrit) {
+            const bonusDmg = scs.atk * counter * (scs.critDmg / 100 - 1) * 1.2;
+            r.incident.hp -= bonusDmg;
+            addFloater(c.x + rand(-14, 14), c.y - 24, `暴击! -${Math.round(scs.atk * counter * scs.critDmg / 100)}`, '#facc15');
+          } else if (counter >= 1.2) {
+            addFloater(c.x + rand(-14, 14), c.y - 22, `克制 ×${counter.toFixed(2)}`, '#38bdf8');
+          }
+          addTracer(shooter.x, shooter.y - 14, c.x + rand(-18, 18), c.y + rand(-8, 10), isCrit ? '#facc15' : (scs.atkType === '量子' ? '#a855f7' : scs.atkType === '能量' ? '#38bdf8' : '#fde047'));
+          if (r.incident.type === 'raider' || shooter.weapon !== 'fist') sfx.shot();
+        }
+        const rawBase = r.incident.type === 'raider' ? (r.incident.elite ? 4.4 : 3.2) : 2.1;
+        const incScale = 1 + Math.max(0, (state.day || 1) - 1) * 0.05;
+        for (const d of workers) {
+          const cs = getCombatStats(d);
+          const raw = rawBase * incScale;
+          const defVal = r.incident.type === 'raider' ? cs.pdef : cs.mdef;
+          d.hp = Math.max(0, d.hp - Math.max(0.5, raw * 100 / (100 + defVal * 4)) * sdt);
+          d.happy = Math.max(15, d.happy - 1.2 * sdt);
+          if (d.hp <= 0) downDweller(d, r.incident.type === 'raider' ? '掠夺者袭击' : '危机');
+        }
+        if (r.incident.hp <= 0) {
+          const c = roomCenterWorld(r);
+          const isRaider = r.incident.type === 'raider';
+          const isElite = !!r.incident.elite;
+          addBurst(c.x, c.y, isElite ? '#a855f7' : '#4ade80', isElite ? 26 : 18);
+          const dayMult = 1 + Math.max(0, (state.day || 1) - 1) * 0.08;
+          const reward = Math.round((isRaider ? (isElite ? 160 : 80) : 30) * dayMult);
+          state.caps += reward;
+          let extra = '';
+          if (isElite) {
+            if (Math.random() < 0.5) {
+              const rareW = pick(WEAPONS.filter(x => x.rarity === 'rare' || x.rarity === 'legend').filter(x => x.id !== 'ellen_shears' && x.id !== 'seele_scythe'));
+              state.invWeapons.push(rareW.id);
+              extra = ` + ${rareW.icon}${rareW.name}`;
+            } else {
+              const rareP = pick(PETS.filter(x => x.rarity !== 'common' && x.id !== 'none'));
+              if (!state.invPets) state.invPets = [];
+              state.invPets.push(rareP.id);
+              extra = ` + ${rareP.icon}${rareP.name}`;
+            }
+          } else if (isRaider && Math.random() < 0.7) {
+            const drop = pick(WEAPONS.slice(1, 5));
+            state.invWeapons.push(drop.id);
+            extra = ` + ${drop.name}`;
+          }
+          if (typeof ensureCodex === 'function') ensureCodex();
+          addFloater(c.x, c.y - 14, `${isElite ? '精英击破' : '危机解除'} +${reward}💰${extra}`, isElite ? '#c084fc' : '#4ade80');
+          r.incident = null; sfx.upgrade();
+          toast(`✅ ${cfg.name} 的危机已解除！+${reward}💰${extra ? '，缴获 ' + extra : ''}`, 'warn');
+        }
+        continue;
+      }
+
+      if (cfg.produces && !r.ready && (hasPower || r.type === 'power')) {
+        const rate = getRoomRate(r);
+        if (rate > 0) {
+          r.progress += rate * sdt;
+          if (r.progress >= cfg.baseTime) { r.progress = cfg.baseTime; r.ready = true; }
+        }
+      }
+
+      // Gym stat training
+      if (r.type === 'gym' && hasPower) {
+        for (const d of getDwellersInRoom(r.id)) {
+          d.trainProg += sdt;
+          if (d.trainProg >= 22) {
+            d.trainProg = 0;
+            const stat = Math.random() < 0.6 ? 'S' : 'E';
+            if ((d.special[stat] || 1) < 10) {
+              d.special[stat] = (d.special[stat] || 1) + 1;
+              d.say = `${stat} 提升到 ${d.special[stat]}!`;
+              d.sayTimer = 2.8;
+              addFloater(d.x, d.y - 30, `💪 ${d.name} ${stat}+1`, '#f472b6');
+              sfx.collect();
+            }
+          }
+        }
+      }
+    }
+
+    // Dwellers
+    for (const d of state.dwellers) {
+      if (d.sayTimer > 0) d.sayTimer -= dt;
+      if (d.status === 'vault') {
+        if (d.downed) {
+          const rCur = getRoomById(d.roomId);
+          if ((!rCur || !rCur.incident) && state.food > 5 && state.water > 5) {
+            d.downedTimer = (d.downedTimer || 0) + sdt;
+            if (d.downedTimer >= 35) {
+              d.downed = false;
+              d.downedTimer = 0;
+              d.hp = Math.round(d.maxHp * 0.35);
+              toast(`🩺 ${d.name} 已自主苏醒（生命 35%）`, 'ok');
+            }
+          }
+        } else {
+          if (state.food <= 0.1) {
+            d.hp = Math.max(0, d.hp - 1.4 * sdt);
+            if (d.hp <= 0) downDweller(d, '饥饿');
+          }
+          if (state.water <= 0.1) d.rad = Math.min(50, d.rad + 1.1 * sdt);
+          else if (d.rad > 0) d.rad = Math.max(0, d.rad - 0.5 * sdt);
+          const targetH = (state.food > 8 && state.water > 8 && hasPower) ? (hasRadio ? 99 : 92) : 42;
+          d.happy += (targetH - d.happy) * Math.min(1, sdt * 0.06);
+          d.walkPhase += sdt * 2.3;
+        }
+
+        const r = getRoomById(d.roomId);
+        if (r) {
+          const rx = layout.x0 + r.col * layout.cellW + 18;
+          const rw = Math.max(10, r.width * layout.cellW - 36);
+          const ty = r.row === 0 ? layout.groundY - 6 : layout.groundY + r.row * layout.cellH - 6;
+          if (!d.downed) {
+            d.moodTick -= sdt;
+            if (d.moodTick <= 0) {
+              d.moodTick = rand(4.5, 9.5);
+              d.targetX = rx + Math.random() * rw;
+              if (Math.random() < 0.14 && !d.sayTimer) {
+                d.say = pick(r.incident ? SPEECH_LINES.incident : (SPEECH_LINES[r.type] || ['真不错']));
+                d.sayTimer = 2.8;
+              }
+            }
+          }
+          if (!d.x) { d.x = d.targetX || rx + rw * 0.5; d.y = ty; }
+          if (!d.downed) d.x += (d.targetX - d.x) * Math.min(1, sdt * 0.85);
+          d.y += (ty - d.y) * Math.min(1, sdt * 2.0);
+        }
+      } else if (d.status === 'wasteland' && d.waste) {
+        if (d.waste.returning) {
+          d.waste.returnTime -= sdt;
+          if (d.waste.returnTime <= 0) {
+            const c = d.waste.caps || 0, st = d.waste.stim || 0, ra = d.waste.radaway || 0;
+            state.caps += c;
+            state.stim = Math.min(maxR.stim, state.stim + st);
+            state.radaway = Math.min(maxR.radaway, (state.radaway || 0) + ra);
+            d.status = 'vault';
+            const home = state.rooms.find(r => r.type === 'quarters') || state.rooms.find(r => r.type === 'power');
+            d.roomId = home ? home.id : null;
+            d.waste = null; doorOpenAnim = 1;
+            sfx.upgrade();
+            toast(`🏠 ${d.name} 平安归来！带回 ${c} 💰${st ? `、${st} 💉` : ''}${ra ? `、${ra} ☢` : ''}`, 'warn');
+            if (document.getElementById('wasteModal').classList.contains('show')) renderWasteModal();
+          }
+        } else {
+          d.waste.time += sdt;
+          d.waste.dist = (d.waste.dist || 0) + sdt * (0.04 + effStat(d, 'A') * 0.004);
+          checkUnlockOutposts(d.waste.dist, true);
+          d.waste.eventTimer -= sdt;
+          if (d.waste.eventTimer <= 0) {
+            d.waste.eventTimer = rand(4.5, 7.5);
+            const ev = pick(WASTE_EVENTS);
+            const c = randInt(ev.caps[0], ev.caps[1]) + Math.round((d.waste.dist || 0) * 4);
+            const cs = getCombatStats(d);
+            const rawD = randInt(ev.dmg[0], ev.dmg[1]);
+            const defAvg = (cs.pdef + cs.mdef) * 0.5;
+            const dmg = Math.max(0, Math.round(rawD * 100 / (100 + defAvg * 3.5)));
+            const radGain = Math.max(2, Math.round(rand(4, 11) * Math.max(0.35, 1.15 - effStat(d, 'E') * 0.08)));
+            d.waste.caps += c;
+            d.waste.gear = d.waste.gear || [];
+            if (ev.stim) d.waste.stim = (d.waste.stim || 0) + ev.stim;
+            let gotRad = 0;
+            if (Math.random() < 0.28) { gotRad = 1; d.waste.radaway = (d.waste.radaway || 0) + 1; }
+            let dropTxt = '';
+            if (ev.gearChance && Math.random() < ev.gearChance) {
+              const rRoll = Math.random();
+              if ((d.waste.dist || 0) >= 1.5 && rRoll < 0.22) {
+                const pt = pick(PETS.filter(x => x.id !== 'none'));
+                if (!state.invPets) state.invPets = [];
+                state.invPets.push(pt.id);
+                d.waste.gear.push(pt.icon + pt.name);
+                dropTxt = ` +${pt.name}`;
+              } else if (rRoll < 0.50) {
+                const w = pick(WEAPONS.filter(x => x.id !== 'fist' && x.id !== 'ellen_shears' && x.id !== 'seele_scythe'));
+                state.invWeapons.push(w.id);
+                d.waste.gear.push(w.icon + w.name);
+                dropTxt = ` +${w.name}`;
+              } else if (rRoll < 0.80) {
+                const o = pick(OUTFITS.slice(1));
+                state.invOutfits.push(o.id);
+                d.waste.gear.push(o.icon + o.name);
+                dropTxt = ` +${o.name}`;
+              } else {
+                const ot = pick(OTHERS.filter(x => x.id !== 'none'));
+                if (!state.invOthers) state.invOthers = [];
+                state.invOthers.push(ot.id);
+                d.waste.gear.push(ot.icon + ot.name);
+                dropTxt = ` +${ot.name}`;
+              }
+            }
+            d.hp = Math.max(10, d.hp - dmg);
+            d.rad = clamp((d.rad || 0) + radGain, 0, 75);
+            let autoTxt = '';
+            if (d.hp < d.maxHp * 0.4 && (d.waste.carryStim || 0) > 0) {
+              d.waste.carryStim--; d.hp = d.maxHp; autoTxt += ' · 自动注射💉';
+            }
+            if (d.rad >= 35 && (d.waste.carryRad || 0) > 0) {
+              d.waste.carryRad--; d.rad = 0; autoTxt += ' · 自动清除辐射☢';
+            }
+            d.waste.logs.unshift(`[${d.waste.dist.toFixed(1)}km] ${ev.txt} (+${c}💰${ev.stim ? ` +${ev.stim}💉` : ''}${gotRad ? ' +1☢' : ''}${dropTxt}${dmg ? ` -${dmg}HP` : ''} +${radGain}辐射${autoTxt})`);
+            if (d.waste.logs.length > 30) d.waste.logs.pop();
+            if (typeof ensureCodex === 'function') ensureCodex();
+            if (document.getElementById('wasteModal').classList.contains('show')) renderWasteModal();
+          }
+        }
+      }
+    }
+
+    // Elevator movement (honors manual floor selection from 3D inspector!)
+    const maxElevRow = Math.max(1, ...state.rooms.filter(r => r.type === 'elevator').map(r => r.row));
+    const targetE = 1 + (Math.sin(globalT * 0.45) * 0.5 + 0.5) * (maxElevRow - 0.5);
+    const desiredE = (state.elevatorTargetRow != null) ? state.elevatorTargetRow : targetE;
+    state.elevatorY += (desiredE - state.elevatorY) * Math.min(1, sdt * 1.85);
+
+    // Random incidents (including raiders!)
+    incidentTimer -= sdt;
+    if (incidentTimer <= 0) {
+      incidentTimer = rand(52, 92);
+      const candidates = state.rooms.filter(r => r.type !== 'elevator' && !r.incident);
+      if (candidates.length) triggerIncident(pick(candidates));
+    }
+
+    // Visitors (boosted by Radio Studio!)
+    visitorTimer -= sdt * (hasRadio ? 1.85 : 1);
+    if (visitorTimer <= 0) {
+      visitorTimer = rand(42, 70);
+      if (state.dwellers.filter(d => d.status === 'door').length < 3) {
+        const v = makeDweller({ status:'door', roomId:null });
+        state.dwellers.push(v);
+        sfx.tone(480, 0.14, 'triangle', 0.08, 120);
+        toast(`🚪 新幸存者 ${v.name} 在门口敲门！`, 'warn');
+      }
+    }
+
+    if (Math.floor(timeAcc * 4) !== Math.floor((timeAcc - sdt) * 4)) updateUI();
+    saveTimer += dt;
+    if (saveTimer >= 12) { saveTimer = 0; saveGame(); }
+  }
+
+
+
+  const vault3d = createVault3DEngine(THREE, {
+    COLS,
+    ROWS,
+    ROOM_TYPES,
+    getState: () => state,
+    getRoomById,
+    getOutfit,
+    getLayout: () => layout,
+    getSelectedDwellerId: () => selectedDwellerId,
+    getGlobalT: () => globalT,
+    getDoorOpenAnim: () => doorOpenAnim,
+    onSyncModalControls: () => syncElev3DModalControls(),
+    onRefreshModalButtons: () => refreshElev3DModalButtons(),
+    isFpsOpen: () => Boolean(fpsState && fpsState.open),
+    toast,
+    sfx,
+    initialQualityTier,
+    initialCharacterStyle,
+  });
+  const {
+    elev3d,
+    elev3dReady,
+    initElev3D,
+    applyQualityTier,
+    setCharacterStyle,
+    getCharacterStyle,
+    captureDwellerPortrait,
+    clearPortraitCache,
+    disposeObject3D,
+    roomCellBounds3D,
+    getRoomDepth3D,
+    hasAdjacentRoom,
+    getDwellerVisualHeight,
+    getDwellerHeightScale,
+    syncVault3DRooms,
+    syncVault3DDwellers,
+    stepElev3DRig,
+    triggerGLBFilePicker,
+    loadCustomGLBFromFile,
+    VAULT_FLOOR_THICK,
+    VAULT_CEIL_THICK,
+    VAULT_WALL_THICK,
+  } = vault3d;
+
+  // ==================== RENDER ====================
+  const bgCanvas = document.getElementById('bgCanvas');
+  const bgCtx = bgCanvas ? bgCanvas.getContext('2d') : null;
+  const canvas = document.getElementById('gameCanvas');
+  let ctx = canvas.getContext('2d');
+  const fgCtx = ctx;
+
+  function resize() {
+    const stage = document.getElementById('stage');
+    const w = stage.clientWidth || 800, h = stage.clientHeight || 520;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    fgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (bgCanvas && bgCtx) {
+      bgCanvas.width = Math.round(w * dpr); bgCanvas.height = Math.round(h * dpr);
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    ctx = fgCtx;
+    layout.canvasW = w; layout.canvasH = h;
+    const padX = Math.max(16, w * 0.025);
+    const maxW = w - padX * 2;
+    const groundY = clamp(h * 0.28, 130, 195);
+    const availH = h - groundY - 22;
+    const cellW = clamp(maxW / COLS, 88, 168);
+    const cellH = clamp(Math.min(availH / ROWS, cellW * 0.68), 72, 118);
+    layout.cellW = cellW; layout.cellH = cellH; layout.groundY = groundY;
+    layout.x0 = (w - cellW * COLS) * 0.5; layout.y0 = groundY;
+  }
+
+  const screenToCell = (px, py) => ({ col: Math.floor((px - layout.x0) / layout.cellW), row: Math.floor((py - layout.groundY) / layout.cellH) + 1 });
+
+  function drawDistantSkyBackdrop(w, h) {
+    // True sky at INFINITY: drawn in screen space (only tiny 8% parallax on clouds!)
+    // so the sun, moon & clouds NEVER move faster than the 3D mountains in front of them!
+    const dp = state.dayTime / 95;
+    const isDay = dp < 0.72;
+    // Track where groundY appears on screen vertically so the horizon always aligns cleanly with the 3D road
+    const screenGroundY = (layout.groundY - h * 0.5 - cam.y) * cam.zoom + h * 0.5;
+    const skyBot = Math.max(screenGroundY + 12, h * 0.35);
+
+    const sky = ctx.createLinearGradient(0, 0, 0, skyBot);
+    if (isDay) {
+      sky.addColorStop(0.00, '#071522');
+      sky.addColorStop(0.32, '#0f2f3f');
+      sky.addColorStop(0.62, '#2d5754');
+      sky.addColorStop(0.84, '#8b7a44');
+      sky.addColorStop(0.95, '#d69c4c');
+      sky.addColorStop(1.00, '#f0c574');
+    } else {
+      sky.addColorStop(0.00, '#02060d');
+      sky.addColorStop(0.45, '#071421');
+      sky.addColorStop(0.78, '#13282a');
+      sky.addColorStop(1.00, '#3a3929');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, Math.max(h, skyBot));
+
+    // Twinkling stars (0% pan — infinitely far away!)
+    const starAlphaBase = isDay ? 0.22 : 0.92;
+    for (let i = 0; i < 64; i++) {
+      const rx = ((i * 197.3) % 1000) / 1000;
+      const ry = ((i * 353.7) % 1000) / 1000;
+      const sxp = rx * w;
+      const syp = ry * Math.max(60, skyBot - 55) * (isDay ? 0.65 : 0.95);
+      const tw = 0.45 + 0.55 * Math.sin(globalT * (1.2 + (i % 5) * 0.4) + i * 2.1);
+      ctx.fillStyle = `rgba(255,250,230,${starAlphaBase * tw})`;
+      ctx.fillRect(sxp, syp, (i % 7 === 0) ? 2.1 : 1.3, (i % 7 === 0) ? 2.1 : 1.3);
+    }
+
+    // Sun / moon anchored high in sky (tiny 4% horizontal pan so it feels truly distant!)
+    const sunParX = clamp(-cam.x * 0.04, -36, 36);
+    const sx = w * (0.18 + dp * 0.64) + sunParX;
+    const sy = clamp(skyBot * 0.34, 38, Math.max(58, skyBot - 78));
+    if (isDay) {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.globalAlpha = 0.07;
+      ctx.fillStyle = '#fde68a';
+      for (let i = 0; i < 6; i++) {
+        ctx.save();
+        ctx.rotate((i / 6) * Math.PI * 2 + globalT * 0.03);
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-16, -260); ctx.lineTo(16, -260); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    const halo = ctx.createRadialGradient(sx, sy, 6, sx, sy, 150);
+    halo.addColorStop(0, isDay ? 'rgba(255,250,215,0.96)' : 'rgba(220,240,255,0.9)');
+    halo.addColorStop(0.2, isDay ? 'rgba(255,215,120,0.48)' : 'rgba(160,205,235,0.25)');
+    halo.addColorStop(0.55, isDay ? 'rgba(240,175,90,0.12)' : 'rgba(100,150,190,0.05)');
+    halo.addColorStop(1, 'rgba(255,190,80,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(sx, sy, 150, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = isDay ? '#fffbe6' : '#e2f1ff';
+    ctx.beginPath(); ctx.arc(sx, sy, isDay ? 17 : 13, 0, Math.PI * 2); ctx.fill();
+    if (!isDay) {
+      ctx.fillStyle = '#0a1d2a';
+      ctx.beginPath(); ctx.arc(sx + 5, sy - 3, 10.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Slow distant drifting clouds (8% parallax — slower than the 3D mountains!)
+    const cloudParX = -cam.x * 0.08;
+    for (let i = 0; i < 8; i++) {
+      const span = w * 1.4;
+      const spd = 4 + (i % 4) * 2.0;
+      const cx = (((i * span / 8 + globalT * spd + cloudParX) % span) + span) % span - w * 0.2;
+      const cy = clamp(24 + (i % 3) * 28, 18, Math.max(40, skyBot - 55));
+      const cw = 54 + (i % 3) * 22;
+      const ch = 13 + (i % 2) * 6;
+      ctx.fillStyle = isDay ? 'rgba(255,238,200,0.18)' : 'rgba(140,175,180,0.08)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, cw, ch, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - cw * 0.36, cy + 3, cw * 0.55, ch * 0.7, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + cw * 0.34, cy - 3, cw * 0.6, ch * 0.82, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawSkyAndGround(w, h) {
+    const dp = state.dayTime / 95;
+    const isDay = dp < 0.72;
+    const skyTop = -h * 1.9;
+    const skyBot = layout.groundY;
+    // When WebGL 3D is active, the distant sky is already drawn in screen space with true parallax!
+    if (typeof elev3dReady === 'function' && elev3dReady()) {
+      // Buildable underground soil column (COLS wide)
+      const earth = ctx.createLinearGradient(0, layout.groundY, 0, h);
+      earth.addColorStop(0, '#3a2b1e');
+      earth.addColorStop(0.28, '#261d15');
+      earth.addColorStop(0.68, '#17120e');
+      earth.addColorStop(1, '#0d0a08');
+      ctx.fillStyle = earth; ctx.fillRect(-w * 3, layout.groundY, w * 7, h * 4);
+
+      // Unbuildable solid bedrock cliff walls flanking BOTH left & right sides of the Vault grid!
+      if (!drawSkyAndGround._rockPat) {
+        const rc = document.createElement('canvas');
+        rc.width = 160; rc.height = 160;
+        const rx = rc.getContext('2d');
+        rx.fillStyle = '#1b1d1f';
+        rx.fillRect(0, 0, 160, 160);
+        // Stratified granite rock facets
+        const shards = [
+          [0, 0, 62, 42, '#2d3135'], [62, 0, 56, 36, '#232629'], [118, 0, 42, 48, '#32363a'],
+          [0, 42, 48, 52, '#25292d'], [48, 36, 70, 46, '#363b40'], [118, 48, 42, 40, '#202326'],
+          [0, 94, 76, 36, '#31353a'], [76, 82, 54, 48, '#272a2e'], [130, 88, 30, 42, '#353a3f'],
+          [0, 130, 54, 30, '#222528'], [54, 130, 66, 30, '#2e3237'], [120, 130, 40, 30, '#25282c']
+        ];
+        for (const [sx, sy, sw, sh, col] of shards) {
+          rx.fillStyle = col;
+          rx.fillRect(sx + 1, sy + 1, sw - 2, sh - 2);
+          rx.fillStyle = 'rgba(220,228,235,0.06)';
+          rx.fillRect(sx + 2, sy + 2, sw - 4, 3);
+          rx.fillStyle = 'rgba(0,0,0,0.28)';
+          rx.fillRect(sx + 2, sy + sh - 4, sw - 4, 3);
+        }
+        // Subtle jagged fracture lines
+        rx.strokeStyle = 'rgba(10,12,14,0.55)';
+        rx.lineWidth = 1.6;
+        rx.beginPath();
+        rx.moveTo(14, 0); rx.lineTo(38, 42); rx.lineTo(28, 94); rx.lineTo(54, 160);
+        rx.moveTo(118, 0); rx.lineTo(96, 56); rx.lineTo(130, 118); rx.lineTo(112, 160);
+        rx.stroke();
+        // Mineral grain specks
+        rx.fillStyle = 'rgba(160,172,184,0.12)';
+        for (let i = 0; i < 36; i++) rx.fillRect((i * 47) % 156, (i * 83) % 156, 2, 2);
+        drawSkyAndGround._rockPat = ctx.createPattern(rc, 'repeat');
+      }
+
+      const leftEdge = layout.x0;
+      const rightEdge = layout.x0 + COLS * layout.cellW;
+      const rockTop = layout.groundY + 6;
+      const rockH = h * 4;
+      const leftW = Math.max(0, leftEdge - (-w * 3));
+      const rightW = Math.max(0, (w * 4) - rightEdge);
+
+      ctx.fillStyle = drawSkyAndGround._rockPat;
+      ctx.fillRect(-w * 3, rockTop, leftW, rockH);
+      ctx.fillRect(rightEdge, rockTop, rightW, rockH);
+
+      // Chiseled granite boundary edge + subtle drop shadow framing the buildable dirt pit
+      const shL = ctx.createLinearGradient(leftEdge - 14, 0, leftEdge + 10, 0);
+      shL.addColorStop(0, 'rgba(0,0,0,0.48)'); shL.addColorStop(0.55, 'rgba(92,102,112,0.55)'); shL.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = shL; ctx.fillRect(leftEdge - 14, rockTop, 24, rockH);
+      const shR = ctx.createLinearGradient(rightEdge + 14, 0, rightEdge - 10, 0);
+      shR.addColorStop(0, 'rgba(0,0,0,0.48)'); shR.addColorStop(0.55, 'rgba(92,102,112,0.55)'); shR.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = shR; ctx.fillRect(rightEdge - 10, rockTop, 24, rockH);
+
+      ctx.fillStyle = '#525b64';
+      ctx.fillRect(leftEdge - 3, rockTop, 3, rockH);
+      ctx.fillRect(rightEdge, rockTop, 3, rockH);
+
+      // Subtle dashed amber-gray roadbed cap along ground seam
+      ctx.fillStyle = '#222b26';
+      ctx.fillRect(-w * 3, layout.groundY, w * 7, 6);
+      ctx.fillStyle = '#4a5c51';
+      ctx.fillRect(-w * 3, layout.groundY, w * 7, 2);
+      return;
+    }
+
+    // Seamless full-expanse wasteland sky gradient covering all pan/zoom heights
+    const sky = ctx.createLinearGradient(0, skyTop, 0, skyBot);
+    if (isDay) {
+      sky.addColorStop(0.00, '#071522');
+      sky.addColorStop(0.32, '#0f2f3f');
+      sky.addColorStop(0.62, '#2d5754');
+      sky.addColorStop(0.84, '#8b7a44');
+      sky.addColorStop(0.95, '#d69c4c');
+      sky.addColorStop(1.00, '#f0c574');
+    } else {
+      sky.addColorStop(0.00, '#02060d');
+      sky.addColorStop(0.45, '#071421');
+      sky.addColorStop(0.78, '#13282a');
+      sky.addColorStop(1.00, '#3a3929');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(-w * 2.5, skyTop - h, w * 6, (skyBot - skyTop) + h + 2);
+
+    // Twinkling stars across the upper zenith (always visible high up, full field at night)
+    const starAlphaBase = isDay ? 0.28 : 0.9;
+    for (let i = 0; i < 64; i++) {
+      const rx = ((i * 197.3) % 1000) / 1000;
+      const ry = ((i * 353.7) % 1000) / 1000;
+      const sxp = -w * 0.8 + rx * w * 2.6;
+      const syp = skyTop * 0.75 + ry * (skyBot - skyTop * 0.75) * (isDay ? 0.62 : 0.92);
+      const tw = 0.45 + 0.55 * Math.sin(globalT * (1.2 + (i % 5) * 0.4) + i * 2.1);
+      ctx.fillStyle = `rgba(255,250,230,${starAlphaBase * tw})`;
+      const sz = (i % 7 === 0) ? 2.1 : 1.3;
+      ctx.fillRect(sxp, syp, sz, sz);
+    }
+
+    // Subtle atmospheric horizon glow band behind the mountains
+    const hGlow = ctx.createLinearGradient(0, skyBot - 140, 0, skyBot);
+    hGlow.addColorStop(0, 'rgba(250,204,120,0)');
+    hGlow.addColorStop(1, isDay ? 'rgba(250,205,120,0.28)' : 'rgba(120,165,160,0.12)');
+    ctx.fillStyle = hGlow;
+    ctx.fillRect(-w * 2.5, skyBot - 140, w * 6, 140);
+
+    // Sun / moon with crisp core + atmospheric halo + subtle god rays
+    const sx = w * (0.14 + dp * 0.72), sy = layout.groundY * (0.24 + Math.abs(dp - 0.35) * 0.42);
+    if (isDay) {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.globalAlpha = 0.08;
+      ctx.fillStyle = '#fde68a';
+      for (let i = 0; i < 6; i++) {
+        ctx.save();
+        ctx.rotate((i / 6) * Math.PI * 2 + globalT * 0.04);
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-18, -320); ctx.lineTo(18, -320); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    const halo = ctx.createRadialGradient(sx, sy, 6, sx, sy, 170);
+    halo.addColorStop(0, isDay ? 'rgba(255,250,215,0.98)' : 'rgba(220,240,255,0.92)');
+    halo.addColorStop(0.18, isDay ? 'rgba(255,215,120,0.52)' : 'rgba(160,205,235,0.28)');
+    halo.addColorStop(0.55, isDay ? 'rgba(240,175,90,0.14)' : 'rgba(100,150,190,0.06)');
+    halo.addColorStop(1, 'rgba(255,190,80,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(sx, sy, 170, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = isDay ? '#fffbe6' : '#e2f1ff';
+    ctx.beginPath(); ctx.arc(sx, sy, isDay ? 19 : 14, 0, Math.PI * 2); ctx.fill();
+    if (!isDay) {
+      ctx.fillStyle = '#0a1d2a';
+      ctx.beginPath(); ctx.arc(sx + 5.5, sy - 3.5, 11.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Layered multi-altitude volumetric drifting clouds filling upper AND lower sky
+    for (let i = 0; i < 12; i++) {
+      const span = w * 3.2;
+      const spd = 4 + (i % 4) * 2.2;
+      const cx = -w * 0.9 + ((i * span / 12 + globalT * spd) % span);
+      const cy = i < 6 ? (layout.groundY - 48 - (i % 3) * 32) : (-h * 0.16 - ((i - 6) % 3) * 68);
+      const cw = 62 + (i % 3) * 28;
+      const ch = 15 + (i % 2) * 8;
+      ctx.fillStyle = isDay ? 'rgba(255,238,200,0.20)' : 'rgba(140,175,180,0.09)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, cw, ch, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - cw * 0.38, cy + 4, cw * 0.56, ch * 0.72, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + cw * 0.36, cy - 3, cw * 0.62, ch * 0.85, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + cw * 0.06, cy - 9, cw * 0.44, ch * 0.78, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (isDay) {
+        ctx.fillStyle = 'rgba(255,205,130,0.14)';
+        ctx.beginPath(); ctx.ellipse(cx, cy + ch * 0.55, cw * 0.88, ch * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Subtle distant soaring birds by day
+    if (isDay) {
+      ctx.strokeStyle = 'rgba(30,38,34,0.55)'; ctx.lineWidth = 1.4;
+      for (let i = 0; i < 4; i++) {
+        const bx = ((i * w * 0.33 + globalT * (14 + i * 2.5)) % (w * 2.2)) - w * 0.6;
+        const by = layout.groundY - 125 - (i % 3) * 38 + Math.sin(globalT * 2.5 + i) * 5;
+        const flap = Math.sin(globalT * 7 + i * 2) * 3;
+        ctx.beginPath();
+        ctx.moveTo(bx - 6, by + flap); ctx.quadraticCurveTo(bx - 2, by - 3, bx, by);
+        ctx.quadraticCurveTo(bx + 2, by - 3, bx + 6, by + flap);
+        ctx.stroke();
+      }
+    }
+
+    // Draw 2D mesas/road/billboard only as fallback when WebGL 3D is unavailable
+    if (typeof elev3dReady !== 'function' || !elev3dReady()) {
+    ctx.fillStyle = isDay ? '#5e4c34' : '#19211f';
+    ctx.beginPath(); ctx.moveTo(-w * 2.5, layout.groundY);
+    for (let x = -w * 2.5; x <= w * 3.5; x += 220) {
+      const idx = Math.round((x + w * 2.5) / 220);
+      const mh = 42 + ((idx * 37) % 38);
+      ctx.lineTo(x + 28, layout.groundY - mh);
+      ctx.lineTo(x + 128, layout.groundY - mh);
+      ctx.lineTo(x + 170, layout.groundY - mh * 0.45);
+      ctx.lineTo(x + 220, layout.groundY - 18);
+    }
+    ctx.lineTo(w * 3.5, layout.groundY);
+    ctx.closePath(); ctx.fill();
+
+    // Extended surface road & yellow dashed lane markings
+    const roadGrad = ctx.createLinearGradient(0, layout.groundY - 12, 0, layout.groundY);
+    roadGrad.addColorStop(0, '#6e5e44'); roadGrad.addColorStop(1, '#3f3526');
+    ctx.fillStyle = roadGrad; ctx.fillRect(-w * 2.5, layout.groundY - 12, w * 6, 12);
+    ctx.fillStyle = '#eab308';
+    for (let x = -w * 2; x < w * 3; x += 56) ctx.fillRect(x, layout.groundY - 7, 24, 2.5);
+
+    // Classic VAULT-TEC wasteland billboard on right side of surface
+    const signX = layout.x0 + layout.cellW * 5.2, signY = layout.groundY - 58;
+    ctx.fillStyle = '#292524';
+    ctx.fillRect(signX - 18, signY + 14, 4, 34);
+    ctx.fillRect(signX + 18, signY + 14, 4, 34);
+    ctx.fillStyle = '#14261c'; ctx.fillRect(signX - 30, signY - 6, 60, 22);
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.6; ctx.strokeRect(signX - 30, signY - 6, 60, 22);
+    ctx.fillStyle = '#facc15'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('VAULT-TEC', signX, signY + 8);
+
+    }
+
+    // Subterranean bedrock strata
+    const earth = ctx.createLinearGradient(0, layout.groundY, 0, h);
+    earth.addColorStop(0, '#3a2b1e');
+    earth.addColorStop(0.28, '#261d15');
+    earth.addColorStop(0.68, '#17120e');
+    earth.addColorStop(1, '#0d0a08');
+    ctx.fillStyle = earth; ctx.fillRect(-w * 2, layout.groundY, w * 5, h * 4);
+
+    // Horizontal steel foundation band under surface (drawn over road edge)
+    ctx.fillStyle = '#222b26';
+    ctx.fillRect(-w * 2, layout.groundY, w * 5, 6);
+    ctx.fillStyle = '#4a5c51';
+    ctx.fillRect(-w * 2, layout.groundY, w * 5, 2);
+
+    // Unexcavated rock grid with textured facets
+    for (let row = 1; row <= ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        const x = layout.x0 + col * layout.cellW;
+        const y = layout.groundY + (row - 1) * layout.cellH;
+        if (getRoomAt(row, col)) continue;
+        ctx.fillStyle = 'rgba(0,0,0,0.32)';
+        ctx.fillRect(x + 2, y + 2, layout.cellW - 4, layout.cellH - 4);
+        ctx.fillStyle = 'rgba(155,120,85,0.09)';
+        ctx.fillRect(x + 12, y + 14, layout.cellW * 0.28, 7);
+        ctx.fillRect(x + layout.cellW * 0.56, y + layout.cellH - 22, layout.cellW * 0.26, 9);
+        ctx.strokeStyle = 'rgba(160,130,95,0.14)'; ctx.lineWidth = 1;
+        ctx.strokeRect(x + 2, y + 2, layout.cellW - 4, layout.cellH - 4);
+
+        if (buildType && canBuildAt(row, col, buildType)) {
+          const isH = hoverCell && hoverCell.row === row && hoverCell.col === col;
+          const pulse = 0.22 + Math.sin(globalT * 5.5) * 0.12;
+          ctx.fillStyle = isH ? 'rgba(250,204,21,0.38)' : `rgba(74,222,128,${pulse})`;
+          ctx.fillRect(x + 3, y + 3, layout.cellW - 6, layout.cellH - 6);
+          ctx.strokeStyle = isH ? '#facc15' : '#4ade80'; ctx.lineWidth = 2.5;
+          ctx.strokeRect(x + 3, y + 3, layout.cellW - 6, layout.cellH - 6);
+          ctx.fillStyle = isH ? '#fef08a' : '#86efac';
+          ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(`+${getBuildCost(buildType)}💰`, x + layout.cellW * 0.5, y + layout.cellH * 0.54);
+        }
+      }
+    }
+  }
+
+  function drawRoom(room) {
+    const { x0, groundY, cellW, cellH } = layout;
+    const x = x0 + room.col * cellW;
+    const y = room.row === 0 ? groundY - cellH * 0.88 : groundY + (room.row - 1) * cellH;
+    const w = room.width * cellW;
+    const h = room.row === 0 ? cellH * 0.88 : cellH;
+    const hasPower = isPowerOnline() || room.type === 'power' || room.type === 'door' || room.type === 'elevator';
+    const isSel = selectedRoomId === room.id;
+
+    ctx.save();
+    // Outer steel bulkhead frame
+    ctx.fillStyle = '#1b221e';
+    ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+
+    const wallBg = {
+      door:'#2a353d', elevator:'#12181c', power:'#2f2a15', water:'#122936',
+      diner:'#332217', quarters:'#271c33', medbay:'#132f28', science:'#1c2836', gym:'#2f1829',
+      radio:'#112c30', storage:'#2d2317'
+    };
+    ctx.fillStyle = hasPower ? (wallBg[room.type] || '#1e2822') : '#121514';
+    ctx.fillRect(x + 3, y + 3, w - 6, h - 10);
+
+    // Subtle caution stripe near floor on industrial rooms
+    ctx.fillStyle = '#2d3748';
+    ctx.fillRect(x + 2, y + h - 9, w - 4, 8);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(x + 2, y + h - 9, w - 4, 2);
+
+    // Volumetric warm ceiling light
+    if (hasPower && room.type !== 'elevator') {
+      const cone = ctx.createLinearGradient(0, y + 4, 0, y + h - 10);
+      cone.addColorStop(0, 'rgba(255,245,190,0.16)');
+      cone.addColorStop(1, 'rgba(255,245,190,0)');
+      ctx.fillStyle = cone;
+      ctx.fillRect(x + 6, y + 4, w - 12, h - 14);
+    }
+
+    // Room-specific rich artwork
+    if (room.type === 'door') {
+      const bg = ctx.createLinearGradient(x, y, x, y + h);
+      bg.addColorStop(0, '#1e293b'); bg.addColorStop(1, '#0f172a');
+      ctx.fillStyle = bg; ctx.fillRect(x + 3, y + 3, w - 6, h - 10);
+      ctx.fillStyle = '#334155';
+      for (let rx = x + 6; rx < x + w - 8; rx += 14) ctx.fillRect(rx, y + 4, 4, h - 13);
+      const beaconOn = !!room.incident;
+      ctx.fillStyle = beaconOn ? (Math.sin(globalT * 14) > 0 ? '#ef4444' : '#7f1d1d') : '#4ade80';
+      ctx.beginPath(); ctx.arc(x + w - 12, y + 10, 3.2, 0, Math.PI * 2); ctx.fill();
+      const cx = x + w * 0.48, cy = y + h * 0.54, r = Math.min(w, h) * 0.34;
+      const offset = doorOpenAnim * 22;
+      ctx.fillStyle = '#070a0d'; ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(cx + offset, cy); ctx.rotate(doorOpenAnim * 1.4);
+      ctx.fillStyle = '#64748b';
+      for (let i = 0; i < 8; i++) {
+        ctx.save(); ctx.rotate((Math.PI * 2 / 8) * i);
+        ctx.fillRect(-4, -r - 5, 8, 8);
+        ctx.restore();
+      }
+      ctx.fillStyle = '#475569'; ctx.beginPath(); ctx.arc(0, 0, r + 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#eab308'; ctx.beginPath(); ctx.arc(0, 0, r - 1, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#facc15'; ctx.font = `900 ${Math.round(r * 0.68)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('42', 0, 1);
+      ctx.textBaseline = 'alphabetic'; ctx.restore();
+    } else if (room.type === 'elevator') {
+      if (elev3dReady()) {
+        // Subtle recessed seam so the real WebGL 3D shaft composites cleanly inside
+        ctx.fillStyle = '#070b0e';
+        ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+        ctx.restore();
+        return;
+      }
+      // Dynamic 3D one-point perspective shaft reacting to camera pan!
+      const vpx = layout.canvasW * 0.5 + cam.x;
+      const vpy = layout.canvasH * 0.45 + cam.y;
+      const depth = 0.24; // recession toward vanishing point
+      const lerp = (a, b, t) => a + (b - a) * t;
+
+      // Front 4 corners of elevator cutout
+      const fx1 = x + 2, fy1 = y + 1, fx2 = x + w - 2, fy2 = y + h - 8;
+      // Recessed back wall 4 corners projected toward vanishing point
+      const bx1 = lerp(fx1, vpx, depth), by1 = lerp(fy1, vpy, depth);
+      const bx2 = lerp(fx2, vpx, depth), by2 = lerp(fy2, vpy, depth);
+      const cabNear = Math.abs(state.elevatorY - room.row) < 0.45;
+
+      // Back recessed concrete wall (darkest plane)
+      const backG = ctx.createLinearGradient(bx1, by1, bx2, by2);
+      backG.addColorStop(0, '#070b0f');
+      backG.addColorStop(0.5, '#111920');
+      backG.addColorStop(1, '#070b0f');
+      ctx.fillStyle = backG;
+      ctx.beginPath();
+      ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by1);
+      ctx.lineTo(bx2, by2); ctx.lineTo(bx1, by2);
+      ctx.closePath(); ctx.fill();
+
+      // 3D Diagonal X-bracing trusses on recessed back wall
+      ctx.strokeStyle = 'rgba(100,116,139,0.28)'; ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(bx1 + 3, by1 + 2); ctx.lineTo(bx2 - 3, by2 - 2);
+      ctx.moveTo(bx2 - 3, by1 + 2); ctx.lineTo(bx1 + 3, by2 - 2);
+      ctx.stroke();
+
+      // Left 3D angled inner wall
+      const lWallG = ctx.createLinearGradient(fx1, fy1, bx1, by1);
+      lWallG.addColorStop(0, '#2c3945'); lWallG.addColorStop(1, '#0d141a');
+      ctx.fillStyle = lWallG;
+      ctx.beginPath();
+      ctx.moveTo(fx1, fy1); ctx.lineTo(bx1, by1);
+      ctx.lineTo(bx1, by2); ctx.lineTo(fx1, fy2);
+      ctx.closePath(); ctx.fill();
+
+      // Right 3D angled inner wall
+      const rWallG = ctx.createLinearGradient(fx2, fy1, bx2, by1);
+      rWallG.addColorStop(0, '#1f2933'); rWallG.addColorStop(1, '#0a1015');
+      ctx.fillStyle = rWallG;
+      ctx.beginPath();
+      ctx.moveTo(fx2, fy1); ctx.lineTo(bx2, by1);
+      ctx.lineTo(bx2, by2); ctx.lineTo(fx2, fy2);
+      ctx.closePath(); ctx.fill();
+
+      // 3D angled ceiling plane
+      ctx.fillStyle = '#18222c';
+      ctx.beginPath();
+      ctx.moveTo(fx1, fy1); ctx.lineTo(fx2, fy1);
+      ctx.lineTo(bx2, by1); ctx.lineTo(bx1, by1);
+      ctx.closePath(); ctx.fill();
+
+      // 3D angled floor plane with subtle ambient occlusion
+      const flG = ctx.createLinearGradient(0, by2, 0, fy2);
+      flG.addColorStop(0, '#0f161c'); flG.addColorStop(1, '#334155');
+      ctx.fillStyle = flG;
+      ctx.beginPath();
+      ctx.moveTo(bx1, by2); ctx.lineTo(bx2, by2);
+      ctx.lineTo(fx2, fy2); ctx.lineTo(fx1, fy2);
+      ctx.closePath(); ctx.fill();
+
+      // Steel depth guide rails mounted mid-depth on left & right walls
+      const railL1 = lerp(fx1, bx1, 0.55), railL2 = lerp(fx1, bx1, 0.65);
+      const railR1 = lerp(fx2, bx2, 0.55), railR2 = lerp(fx2, bx2, 0.65);
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.moveTo(railL1, lerp(fy1, by1, 0.55)); ctx.lineTo(railL2, lerp(fy1, by1, 0.65));
+      ctx.lineTo(railL2, lerp(fy2, by2, 0.65)); ctx.lineTo(railL1, lerp(fy2, by2, 0.55));
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(railR1, lerp(fy1, by1, 0.55)); ctx.lineTo(railR2, lerp(fy1, by1, 0.65));
+      ctx.lineTo(railR2, lerp(fy2, by2, 0.65)); ctx.lineTo(railR1, lerp(fy2, by2, 0.55));
+      ctx.closePath(); ctx.fill();
+
+      // Perspective inner seam edges for crisp 3D box definition
+      ctx.strokeStyle = 'rgba(148,163,184,0.22)'; ctx.lineWidth = 1;
+      ctx.strokeRect(bx1, by1, bx2 - bx1, by2 - by1);
+
+      // Floor doorway sill & hazard stripes on foreground edge
+      const sillY = y + h - 8;
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(x + 2, sillY, w - 4, 7);
+      ctx.save(); ctx.beginPath(); ctx.rect(x + 4, sillY, w - 8, 3); ctx.clip();
+      ctx.fillStyle = '#eab308';
+      for (let sx = x - 6; sx < x + w + 6; sx += 10) {
+        ctx.beginPath(); ctx.moveTo(sx, sillY+3); ctx.lineTo(sx+4, sillY); ctx.lineTo(sx+8, sillY); ctx.lineTo(sx+4, sillY+3); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+
+      // Foreground wall call button panel & glowing LED
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(fx2 - 11, fy1 + h * 0.45, 7, 15);
+      ctx.fillStyle = cabNear ? '#4ade80' : '#f59e0b';
+      ctx.beginPath(); ctx.arc(fx2 - 7.5, fy1 + h * 0.45 + 4.5, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath(); ctx.arc(fx2 - 7.5, fy1 + h * 0.45 + 10.5, 1.8, 0, Math.PI * 2); ctx.fill();
+
+      // Illuminated Vault-Tec floor number plaque (G, B1, B2...)
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(x + w * 0.5 - 14, y + 3, 28, 13);
+      ctx.strokeStyle = cabNear ? '#4ade80' : '#64748b'; ctx.lineWidth = 1;
+      ctx.strokeRect(x + w * 0.5 - 14, y + 3, 28, 13);
+      ctx.fillStyle = cabNear ? '#4ade80' : '#facc15';
+      ctx.font = 'bold 9.5px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(room.row === 0 ? 'G' : `B${room.row}`, x + w * 0.5, y + 13);
+    } else if (room.type === 'power') {
+      ctx.fillStyle = '#453c1b'; ctx.fillRect(x + 4, y + 12, w - 8, 4);
+      ctx.fillStyle = '#64748b'; ctx.fillRect(x + 4, y + 18, w - 8, 2);
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW, cx = bx + cellW * 0.5, cy = y + h * 0.54;
+        ctx.fillStyle = '#334155'; ctx.fillRect(cx - 26, y + 10, 6, h - 22);
+        const genG = ctx.createLinearGradient(cx - 22, cy - 16, cx + 22, cy - 16);
+        genG.addColorStop(0, '#334155'); genG.addColorStop(0.5, '#64748b'); genG.addColorStop(1, '#1e293b');
+        ctx.fillStyle = genG; ctx.fillRect(cx - 22, cy - 13, 44, 30);
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(cx - 25, cy - 9, 4, 22);
+        ctx.fillRect(cx + 21, cy - 9, 4, 22);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(cx - 24, cy - 15, 48, 3);
+        ctx.fillStyle = hasPower ? '#fde047' : '#44403c';
+        ctx.globalAlpha = hasPower ? (0.72 + Math.sin(globalT * 8 + i) * 0.28) : 0.35;
+        ctx.beginPath(); ctx.arc(cx, cy + 2, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.save(); ctx.translate(cx, cy + 2); ctx.rotate(globalT * (hasPower ? 4.4 : 0));
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(-9,0); ctx.lineTo(9,0); ctx.moveTo(0,-9); ctx.lineTo(0,9); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(bx + cellW - 18, cy - 6, 12, 18);
+        ctx.fillStyle = hasPower ? '#4ade80' : '#ef4444'; ctx.fillRect(bx + cellW - 15, cy - 3, 6, 3);
+        ctx.fillStyle = hasPower ? '#facc15' : '#475569'; ctx.fillRect(bx + cellW - 15, cy + 2, 6, 3);
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(bx + cellW - 15, cy + 7, 6, 3);
+      }
+      ctx.save(); ctx.beginPath(); ctx.rect(x + 4, y + h - 9, w - 8, 3); ctx.clip();
+      ctx.fillStyle = '#eab308';
+      for (let sx = x - 6; sx < x + w + 6; sx += 12) {
+        ctx.beginPath(); ctx.moveTo(sx, y+h-6); ctx.lineTo(sx+4, y+h-9); ctx.lineTo(sx+9, y+h-9); ctx.lineTo(sx+5, y+h-6); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    } else if (room.type === 'water') {
+      ctx.fillStyle = '#0369a1'; ctx.fillRect(x + 4, y + 14, w - 8, 4);
+      ctx.fillStyle = '#38bdf8'; ctx.fillRect(x + 4, y + 14, w - 8, 1.5);
+      for (let i = 0; i < room.width; i++) {
+        const cx = x + (i + 0.5) * cellW;
+        const tw = Math.min(46, cellW * 0.48);
+        const tx = cx - tw * 0.5, ty = y + 20, th = h - 31;
+        ctx.fillStyle = '#475569'; ctx.fillRect(tx - 3, ty - 3, tw + 6, 4); ctx.fillRect(tx - 3, ty + th - 2, tw + 6, 4);
+        ctx.fillStyle = '#082f49'; ctx.fillRect(tx, ty, tw, th);
+        const lvl = 0.52 + Math.sin(globalT * 2.1 + i) * 0.08;
+        const wh = th * lvl;
+        const wg = ctx.createLinearGradient(0, ty + th - wh, 0, ty + th);
+        wg.addColorStop(0, hasPower ? '#38bdf8' : '#334155');
+        wg.addColorStop(1, hasPower ? '#0284c7' : '#1e293b');
+        ctx.fillStyle = wg; ctx.fillRect(tx + 2, ty + th - wh, tw - 4, wh);
+        if (hasPower) {
+          ctx.fillStyle = 'rgba(224,242,254,0.7)';
+          ctx.fillRect(tx + 2, ty + th - wh, tw - 4, 2);
+          for (let b = 0; b < 3; b++) {
+            const by = ty + th - 4 - ((globalT * (22 + b * 8) + i * 19 + b * 11) % Math.max(8, wh - 6));
+            ctx.beginPath(); ctx.arc(cx + Math.sin(globalT * 4 + b * 2) * (tw * 0.25), by, 2, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(tx + 5, ty + 2, 3, th - 4);
+        ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.arc(cx + tw * 0.5 + 10, ty + 10, 5.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.save(); ctx.translate(cx + tw * 0.5 + 10, ty + 10); ctx.rotate(hasPower ? Math.sin(globalT * 3 + i) * 0.7 : -1);
+        ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,-4); ctx.stroke(); ctx.restore();
+      }
+    } else if (room.type === 'diner') {
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW + 8, bw = cellW - 16;
+        ctx.fillStyle = '#1f2937'; ctx.fillRect(bx + 8, y + 19, bw * 0.55, 16);
+        ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1; ctx.strokeRect(bx + 8, y + 19, bw * 0.55, 16);
+        ctx.fillStyle = '#fde68a'; ctx.fillRect(bx + 12, y + 23, bw * 0.36, 2);
+        ctx.fillStyle = '#fb923c'; ctx.fillRect(bx + 12, y + 28, bw * 0.28, 2);
+        const lx = bx + bw * 0.5;
+        ctx.fillStyle = '#475569'; ctx.fillRect(lx - 1, y + 2, 2, 8);
+        ctx.fillStyle = hasPower ? '#fef08a' : '#78716c';
+        ctx.beginPath(); ctx.arc(lx, y + 11, 5, Math.PI, Math.PI * 2); ctx.fill();
+        if (hasPower) {
+          ctx.fillStyle = 'rgba(254,240,138,0.12)';
+          ctx.beginPath(); ctx.moveTo(lx-4, y+11); ctx.lineTo(lx-28, y+h-10); ctx.lineTo(lx+28, y+h-10); ctx.lineTo(lx+4, y+11); ctx.closePath(); ctx.fill();
+        }
+        ctx.fillStyle = '#b91c1c'; ctx.fillRect(bx, y + h - 26, bw, 17);
+        ctx.fillStyle = '#e2e8f0'; ctx.fillRect(bx, y + h - 22, bw, 2);
+        ctx.fillStyle = '#fef3c7'; ctx.fillRect(bx - 2, y + h - 29, bw + 4, 4);
+        ctx.fillStyle = '#94a3b8'; ctx.fillRect(bx + bw - 22, y + h - 37, 13, 8);
+        if (hasPower) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.2;
+          const sy = y + h - 40 - ((globalT * 10) % 8);
+          ctx.beginPath(); ctx.moveTo(bx + bw - 16, sy); ctx.lineTo(bx + bw - 14, sy - 5); ctx.stroke();
+        }
+      }
+      for (let fx = x + 4; fx < x + w - 8; fx += 8) {
+        ctx.fillStyle = (Math.floor((fx - x) / 8) % 2 === 0) ? '#e2e8f0' : '#1e293b';
+        ctx.fillRect(fx, y + h - 9, 8, 3);
+      }
+    } else if (room.type === 'quarters') {
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW + 10;
+        ctx.fillStyle = '#1e3a8a'; ctx.fillRect(bx + 44, y + 18, 18, 22);
+        ctx.strokeStyle = '#eab308'; ctx.lineWidth = 1.2; ctx.strokeRect(bx + 44, y + 18, 18, 22);
+        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(bx + 53, y + 29, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(bx, y + h - 42, 3, 33);
+        ctx.fillRect(bx + 36, y + h - 42, 3, 33);
+        ctx.fillStyle = '#7c3aed'; ctx.fillRect(bx + 2, y + h - 20, 35, 7);
+        ctx.fillStyle = '#ede9fe'; ctx.fillRect(bx + 3, y + h - 23, 9, 4);
+        ctx.fillStyle = '#6d28d9'; ctx.fillRect(bx + 2, y + h - 37, 35, 7);
+        ctx.fillStyle = '#ede9fe'; ctx.fillRect(bx + 3, y + h - 40, 9, 4);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(bx + 26, y + h - 37, 1.8, 28); ctx.fillRect(bx + 32, y + h - 37, 1.8, 28);
+        ctx.fillStyle = '#b45309'; ctx.fillRect(bx + 68, y + h - 34, 2.5, 25);
+        ctx.fillStyle = hasPower ? '#fef08a' : '#57534e';
+        ctx.beginPath(); ctx.moveTo(bx+63, y+h-33); ctx.lineTo(bx+75, y+h-33); ctx.lineTo(bx+72, y+h-41); ctx.lineTo(bx+66, y+h-41); ctx.closePath(); ctx.fill();
+      }
+    } else if (room.type === 'medbay') {
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW, cx = bx + cellW * 0.5;
+        ctx.fillStyle = 'rgba(209,250,229,0.08)'; ctx.fillRect(bx + 6, y + 18, cellW - 12, h - 28);
+        ctx.fillStyle = '#064e3b'; ctx.fillRect(cx - 22, y + 19, 44, 22);
+        ctx.strokeStyle = '#34d399'; ctx.lineWidth = 1.2; ctx.strokeRect(cx - 22, y + 19, 44, 22);
+        if (hasPower) {
+          ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 1.6; ctx.beginPath();
+          const phase = (globalT * 26) % 38;
+          for (let px = 0; px < 38; px += 2) {
+            const d = Math.abs(px - phase);
+            const py = y + 30 + (d < 3 ? -6 : d < 6 ? 5 : 0);
+            if (px === 0) ctx.moveTo(cx - 19 + px, py); else ctx.lineTo(cx - 19 + px, py);
+          }
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#e2e8f0'; ctx.fillRect(cx - 18, y + h - 20, 36, 6);
+        ctx.fillStyle = '#475569'; ctx.fillRect(cx - 16, y + h - 14, 3, 6); ctx.fillRect(cx + 13, y + h - 14, 3, 6);
+        ctx.fillStyle = '#10b981'; ctx.fillRect(cx - 3, y + h - 27, 6, 6);
+      }
+    } else if (room.type === 'science') {
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW, cx = bx + cellW * 0.5;
+        ctx.fillStyle = 'rgba(148,175,205,0.12)'; ctx.fillRect(bx + 6, y + 18, cellW - 12, h - 28);
+        ctx.fillStyle = '#334155'; ctx.fillRect(cx - 22, y + h - 22, 44, 12);
+        ctx.fillStyle = '#84cc16'; ctx.fillRect(cx - 14, y + h - 32, 8, 12);
+        ctx.fillStyle = '#4ade80'; ctx.fillRect(cx - 2, y + h - 36, 8, 16);
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx + 12, y + h - 22); ctx.lineTo(cx + 18, y + h - 40); ctx.stroke();
+      }
+    } else if (room.type === 'gym') {
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW, cx = bx + cellW * 0.5;
+        ctx.fillStyle = 'rgba(148,163,184,0.14)'; ctx.fillRect(bx + 10, y + 18, cellW - 20, 26);
+        ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1; ctx.strokeRect(bx + 10, y + 18, cellW - 20, 26);
+        const swing = Math.sin(globalT * 2.8 + i) * 3;
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(bx + 22, y + 12); ctx.lineTo(bx + 22 + swing, y + 24); ctx.stroke();
+        ctx.fillStyle = '#be123c';
+        ctx.fillRect(bx + 16 + swing, y + 24, 12, 26);
+        ctx.fillStyle = '#f43f5e'; ctx.fillRect(bx + 18 + swing, y + 26, 3, 20);
+        ctx.fillStyle = '#cbd5e1'; ctx.fillRect(cx + 2, y + h - 22, 32, 3);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(cx, y + h - 28, 5, 15); ctx.fillRect(cx + 30, y + h - 28, 5, 15);
+        ctx.fillStyle = '#ec4899';
+        ctx.fillRect(cx + 5, y + h - 26, 2.5, 11); ctx.fillRect(cx + 27.5, y + h - 26, 2.5, 11);
+      }
+    } else if (room.type === 'radio') {
+      for (let i = 0; i < room.width; i++) {
+        const cx = x + (i + 0.5) * cellW;
+        ctx.fillStyle = '#0e7490'; ctx.fillRect(cx - 28, y + h - 28, 56, 19);
+        ctx.fillStyle = '#164e63'; ctx.fillRect(cx - 26, y + 18, 52, 24);
+        for (const ox of [-13, 13]) {
+          ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(cx + ox, y + 30, 8, 0, Math.PI * 2); ctx.fill();
+          ctx.save(); ctx.translate(cx + ox, y + 30); ctx.rotate(globalT * (hasPower ? 2.5 : 0));
+          ctx.strokeStyle = '#67e8f9'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(-6,0); ctx.lineTo(6,0); ctx.moveTo(0,-6); ctx.lineTo(0,6); ctx.stroke();
+          ctx.restore();
+        }
+        if (hasPower) {
+          const pulse = (globalT * 24 + i * 9) % 24;
+          ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.8;
+          ctx.globalAlpha = 1 - pulse / 24;
+          ctx.beginPath(); ctx.arc(cx, y + 14, 5 + pulse, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      }
+    } else if (room.type === 'storage') {
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW + 8, sw = cellW - 16;
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(bx, y + 18, 3, h - 27); ctx.fillRect(bx + sw - 3, y + 18, 3, h - 27);
+        ctx.fillRect(bx, y + 32, sw, 2.5); ctx.fillRect(bx, y + 48, sw, 2.5);
+        ctx.fillStyle = '#b45309'; ctx.fillRect(bx + 6, y + 21, 18, 11);
+        ctx.fillStyle = '#d97706'; ctx.fillRect(bx + 28, y + 23, 15, 9);
+        ctx.fillStyle = '#92400e'; ctx.fillRect(bx + 10, y + 36, 20, 12);
+        ctx.fillStyle = '#0369a1'; ctx.fillRect(bx + 34, y + 38, 14, 10);
+        ctx.fillStyle = '#dc2626'; ctx.fillRect(bx + 8, y + 51, 10, h - 60);
+        ctx.fillStyle = '#b45309'; ctx.fillRect(bx + 22, y + 52, 22, h - 61);
+        ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1; ctx.strokeRect(bx + 22, y + 52, 22, h - 61);
+      }
+    }
+
+    // Label
+    if (room.type !== 'elevator') {
+      ctx.fillStyle = 'rgba(0,0,0,0.58)';
+      ctx.fillRect(x + 4, y + 4, Math.min(w - 8, 92), 15);
+      ctx.fillStyle = '#e6f6ea'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(`${ROOM_TYPES[room.type].name}${room.level > 1 ? ' ★'.repeat(room.level - 1) : ''}`, x + 7, y + 15);
+    }
+
+    // Progress bar
+    const cfg = ROOM_TYPES[room.type];
+    if (cfg.produces && !room.ready && !room.incident && getDwellersInRoom(room.id).length > 0) {
+      const pct = clamp(room.progress / cfg.baseTime, 0, 1);
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(x + 6, y + h - 7, w - 12, 4);
+      ctx.fillStyle = cfg.color; ctx.fillRect(x + 6, y + h - 7, (w - 12) * pct, 4);
+    }
+
+    // Incident overlay
+    if (room.incident) {
+      const flash = 0.25 + Math.sin(globalT * 14) * 0.18;
+      ctx.fillStyle = `rgba(239,68,68,${flash})`;
+      ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+      const cx = x + w * 0.5, cy = y + h * 0.54;
+      ctx.font = `${Math.round(Math.min(cellH, 42) * 0.6)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if (room.incident.type === 'fire') ctx.fillText('🔥', cx + Math.sin(globalT*18)*3, cy);
+      else if (room.incident.type === 'roach') ctx.fillText('🪳', cx + Math.sin(globalT*9)*(w*0.22), y + h - 18);
+      else ctx.fillText('🦹', cx + Math.sin(globalT*6)*12, y + h - 22);
+      ctx.textBaseline = 'alphabetic';
+      const pct = clamp(room.incident.hp / room.incident.maxHp, 0, 1);
+      ctx.fillStyle = '#450a0a'; ctx.fillRect(x + 12, y + 22, w - 24, 5);
+      ctx.fillStyle = '#ef4444'; ctx.fillRect(x + 12, y + 22, (w - 24) * pct, 5);
+    }
+
+    // Ready collectible bubble
+    if (room.ready && !room.incident) {
+      const bob = Math.sin(globalT * 6.5) * 4;
+      const cx = x + w * 0.5, cy = y + h * 0.42 + bob;
+      ctx.fillStyle = cfg.color; ctx.beginPath(); ctx.arc(cx, cy, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(cfg.icon, cx, cy + 1);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    ctx.lineWidth = isSel ? 3 : 1.5;
+    ctx.strokeStyle = isSel ? '#facc15' : (room.incident ? '#ef4444' : '#4a7c4d');
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    ctx.restore();
+  }
+
+
+  // ==================== FIRST-PERSON 3D CAMERA CHARACTER ====================
+  const fpsState = {
+    open: false,
+    roomId: null,
+    cam: null,
+    lamp: null,
+    lampOn: true,
+    crouch: false,
+    x: 0,
+    z: 0.4,
+    yaw: 0,
+    pitch: -0.05,
+    bobT: 0,
+    bounds: { xMin: -2, xMax: 2, zMin: -2, zMax: 1.0, yFloor: 0.16, yCeil: 2.86 },
+    keys: { f: false, b: false, l: false, r: false },
+    inited: false,
+    prevHost: null
+  };
+
+  function getFPSRoomBounds(room) {
+    const W = elev3d.UNIT_W * (room.width || 1);
+    const d = elev3d.UNIT_D;
+    const deepD = getRoomDepth3D(room, d);
+    const zFront = d * 0.5;
+    const zBack = zFront - deepD;
+    const b = roomCellBounds3D(room.row);
+    const cx = ((room.col || 0) + (room.width || 1) * 0.5 - COLS * 0.5) * elev3d.UNIT_W;
+    return {
+      cx,
+      W,
+      deepD,
+      hClear: (b.yTop - VAULT_CEIL_THICK) - (b.yBot + VAULT_FLOOR_THICK),
+      xMin: cx - W * 0.5 + (hasAdjacentRoom(room, 'left') ? VAULT_WALL_THICK * 0.5 : VAULT_WALL_THICK) + 0.18,
+      xMax: cx + W * 0.5 - (hasAdjacentRoom(room, 'right') ? VAULT_WALL_THICK * 0.5 : VAULT_WALL_THICK) - 0.18,
+      zMin: zBack + VAULT_WALL_THICK + 0.30,
+      zMax: zFront - 0.22,
+      yFloor: b.yBot + VAULT_FLOOR_THICK,
+      yCeil: b.yTop - VAULT_CEIL_THICK
+    };
+  }
+
+  function refreshFPSRoomStrip() {
+    const strip = document.getElementById('fpsRoomStrip');
+    if (!strip) return;
+    strip.innerHTML = '';
+    const rooms = [...state.rooms].sort((a, b) => a.row - b.row || a.col - b.col);
+    rooms.forEach(rm => {
+      const def = ROOM_TYPES[rm.type] || { name: rm.type, icon: '🏠' };
+      const btn = document.createElement('button');
+      btn.className = 'fps-room-btn' + (rm.id === fpsState.roomId ? ' active' : '');
+      btn.textContent = `${def.icon || '🏠'} ${def.name}`;
+      btn.onclick = () => { sfx.click(); teleportFPSToRoom(rm.id); };
+      strip.appendChild(btn);
+    });
+  }
+
+  function teleportFPSToRoom(roomId) {
+    const rm = getRoomById(roomId) || state.rooms[0];
+    if (!rm) return;
+    fpsState.roomId = rm.id;
+    fpsState.bounds = getFPSRoomBounds(rm);
+    fpsState.x = fpsState.bounds.cx;
+    // Start slightly near the front walkway looking inward toward the back wall & furniture
+    fpsState.z = fpsState.bounds.zMax - 0.25;
+    fpsState.yaw = 0;
+    fpsState.pitch = -0.06;
+    fpsState.bobT = 0;
+    const def = ROOM_TYPES[rm.type] || { name: rm.type };
+    const titleEl = document.getElementById('fpsRoomTitle');
+    if (titleEl) {
+      titleEl.textContent = `${def.name} · ${fpsState.bounds.W.toFixed(1)}×${fpsState.bounds.hClear.toFixed(1)}×${fpsState.bounds.deepD.toFixed(1)}m`;
+    }
+    refreshFPSRoomStrip();
+  }
+
+  function initFPSControls() {
+    if (fpsState.inited) return;
+    fpsState.inited = true;
+
+    const host = document.getElementById('fpsCanvasHost');
+    let dragging = false, lastX = 0, lastY = 0, activePtr = null;
+    host.addEventListener('pointerdown', e => {
+      dragging = true; activePtr = e.pointerId; lastX = e.clientX; lastY = e.clientY;
+      try { host.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    host.addEventListener('pointermove', e => {
+      if (!dragging || e.pointerId !== activePtr || !fpsState.open) return;
+      const rawDx = e.clientX - lastX;
+      const rawDy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      // Remap pointer deltas when #app has CSS rotate(90deg) (.force-landscape)
+      const dx = isRotated ? rawDy : rawDx;
+      const dy = isRotated ? -rawDx : rawDy;
+      const sens = 0.0032;
+      fpsState.yaw -= dx * sens;
+      fpsState.pitch = clamp(fpsState.pitch - dy * sens, -0.78, 0.78);
+    });
+    const endDrag = e => {
+      if (e.pointerId === activePtr) { dragging = false; activePtr = null; }
+    };
+    host.addEventListener('pointerup', endDrag);
+    host.addEventListener('pointercancel', endDrag);
+
+    // Virtual D-pad touch/mouse controls
+    document.querySelectorAll('#fpsMovePad .fps-dir-btn').forEach(btn => {
+      const dir = btn.dataset.dir;
+      const setOn = v => {
+        fpsState.keys[dir] = v;
+        btn.classList.toggle('pressed', v);
+      };
+      btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); setOn(true); try { btn.setPointerCapture(e.pointerId); } catch (err) {} });
+      btn.addEventListener('pointerup', e => { e.stopPropagation(); setOn(false); });
+      btn.addEventListener('pointercancel', e => { e.stopPropagation(); setOn(false); });
+      btn.addEventListener('pointerleave', () => setOn(false));
+    });
+
+    // Keyboard WASD / Arrow / C crouch / Esc exit
+    window.addEventListener('keydown', e => {
+      if (!fpsState.open) return;
+      const k = e.key.toLowerCase();
+      if (k === 'w' || k === 'arrowup') { fpsState.keys.f = true; e.preventDefault(); }
+      else if (k === 's' || k === 'arrowdown') { fpsState.keys.b = true; e.preventDefault(); }
+      else if (k === 'a' || k === 'arrowleft') { fpsState.keys.l = true; e.preventDefault(); }
+      else if (k === 'd' || k === 'arrowright') { fpsState.keys.r = true; e.preventDefault(); }
+      else if (k === 'c') { toggleFPSCrouch(); }
+      else if (k === 'f') { toggleFPSLamp(); }
+      else if (k === 'escape') { closeFPSMode(); }
+    });
+    window.addEventListener('keyup', e => {
+      if (!fpsState.open) return;
+      const k = e.key.toLowerCase();
+      if (k === 'w' || k === 'arrowup') fpsState.keys.f = false;
+      else if (k === 's' || k === 'arrowdown') fpsState.keys.b = false;
+      else if (k === 'a' || k === 'arrowleft') fpsState.keys.l = false;
+      else if (k === 'd' || k === 'arrowright') fpsState.keys.r = false;
+    });
+
+    document.getElementById('fpsExitBtn').onclick = () => { sfx.click(); closeFPSMode(); };
+    document.getElementById('fpsCrouchBtn').onclick = () => { sfx.click(); toggleFPSCrouch(); };
+    document.getElementById('fpsLampBtn').onclick = () => { sfx.click(); toggleFPSLamp(); };
+  }
+
+  function toggleFPSCrouch() {
+    fpsState.crouch = !fpsState.crouch;
+    const btn = document.getElementById('fpsCrouchBtn');
+    if (btn) {
+      btn.textContent = fpsState.crouch ? '🧎 蹲下' : '🧍 站立';
+      btn.classList.toggle('active', fpsState.crouch);
+    }
+  }
+
+  function toggleFPSLamp() {
+    fpsState.lampOn = !fpsState.lampOn;
+    if (fpsState.lamp) fpsState.lamp.intensity = fpsState.lampOn ? 0.65 : 0;
+    const btn = document.getElementById('fpsLampBtn');
+    if (btn) btn.classList.toggle('active', fpsState.lampOn);
+  }
+
+  function openFPSMode(roomId) {
+    if (!elev3dReady()) {
+      toast('3D 渲染器尚未就绪', 'danger');
+      return;
+    }
+    if (elev3d.modalOpen) closeElev3DModal();
+    initFPSControls();
+
+    if (!fpsState.cam) {
+      fpsState.cam = new THREE.PerspectiveCamera(48, 1.7, 0.08, 80);
+    }
+    if (!fpsState.lamp) {
+      fpsState.lamp = new THREE.PointLight(0xfffbeb, 0.65, 9.5, 1.4);
+      elev3d.scene.add(fpsState.lamp);
+    }
+    fpsState.lamp.intensity = fpsState.lampOn ? 0.65 : 0;
+    const lampBtn = document.getElementById('fpsLampBtn');
+    if (lampBtn) lampBtn.classList.toggle('active', fpsState.lampOn);
+
+    // Mount the shared WebGL canvas directly inside #fpsCanvasHost
+    const host = document.getElementById('fpsCanvasHost');
+    fpsState.prevHost = elev3d.renderer.domElement.parentNode;
+    host.innerHTML = '';
+    host.appendChild(elev3d.renderer.domElement);
+
+    // Use true 1:1 metric scale while walking inside 3D rooms
+    if (elev3d.roomsGroup) elev3d.roomsGroup.scale.set(1, 1, 1);
+
+    fpsState.open = true;
+    fpsState.keys = { f: false, b: false, l: false, r: false };
+    document.getElementById('fpsOverlay').classList.add('open');
+    const targetRoomId = roomId || (selectedRoomId && getRoomById(selectedRoomId) ? selectedRoomId : (state.rooms[1] ? state.rooms[1].id : (state.rooms[0] && state.rooms[0].id)));
+    teleportFPSToRoom(targetRoomId);
+    toast('👁 已进入第一人称视角（拖动环顾，方向键/WASD 行走）', 'ok');
+  }
+
+  function closeFPSMode() {
+    if (!fpsState.open) return;
+    fpsState.open = false;
+    fpsState.keys = { f: false, b: false, l: false, r: false };
+    document.getElementById('fpsOverlay').classList.remove('open');
+    if (fpsState.lamp) fpsState.lamp.intensity = 0;
+    if (elev3d.renderer && elev3d.renderer.domElement.parentNode) {
+      elev3d.renderer.domElement.parentNode.removeChild(elev3d.renderer.domElement);
+    }
+    const inlineHost = document.getElementById('inline3dLayer');
+    if (elev3d.renderer && inlineHost) {
+      elev3d.renderer.domElement.style.width = '100%';
+      elev3d.renderer.domElement.style.height = '100%';
+      elev3d.renderer.domElement.style.display = 'block';
+      inlineHost.appendChild(elev3d.renderer.domElement);
+    }
+    elev3d.inlineW = 0; elev3d.inlineH = 0;
+  }
+
+  function renderFPSFrame(dt) {
+    if (!elev3dReady() || !fpsState.open || !fpsState.cam) return;
+    const host = document.getElementById('fpsCanvasHost');
+    // IMPORTANT: use clientWidth/clientHeight (pre-transform local size) instead of getBoundingClientRect()
+    // so CSS rotate(90deg) on #app.force-landscape never swaps aspect ratio or stretches the 3D scene!
+    const rw = Math.max(240, Math.round(host.clientWidth || layout.canvasW || 640));
+    const rh = Math.max(160, Math.round(host.clientHeight || layout.canvasH || 360));
+    if (elev3d.renderer.domElement.width !== rw || elev3d.renderer.domElement.height !== rh) {
+      elev3d.renderer.setSize(rw, rh, false);
+      fpsState.cam.aspect = rw / rh;
+      fpsState.cam.updateProjectionMatrix();
+    }
+
+    // Ensure 1:1 world meters & sync rooms/dwellers/animations
+    elev3d.roomsGroup.scale.set(1, 1, 1);
+    syncVault3DRooms();
+    syncVault3DDwellers();
+    stepElev3DRig(performance.now());
+
+    // First-person horizontal movement along camera yaw
+    const spd = (fpsState.crouch ? 1.35 : 2.1) * dt;
+    const sinY = Math.sin(fpsState.yaw);
+    const cosY = Math.cos(fpsState.yaw);
+    let moveX = 0, moveZ = 0;
+    if (fpsState.keys.f) { moveX -= sinY; moveZ -= cosY; }
+    if (fpsState.keys.b) { moveX += sinY; moveZ += cosY; }
+    if (fpsState.keys.l) { moveX -= cosY; moveZ += sinY; }
+    if (fpsState.keys.r) { moveX += cosY; moveZ -= sinY; }
+    const len = Math.hypot(moveX, moveZ);
+    const b = fpsState.bounds;
+    if (len > 0.01) {
+      fpsState.x = clamp(fpsState.x + (moveX / len) * spd, b.xMin, b.xMax);
+      fpsState.z = clamp(fpsState.z + (moveZ / len) * spd, b.zMin, b.zMax);
+      fpsState.bobT += dt * (fpsState.crouch ? 6.5 : 9.5);
+    }
+
+    const eyeH = fpsState.crouch ? 1.05 : 1.62;
+    const bobOffset = len > 0.01 ? Math.sin(fpsState.bobT) * (fpsState.crouch ? 0.022 : 0.036) : 0;
+    const eyeY = clamp(b.yFloor + eyeH + bobOffset, b.yFloor + 0.5, b.yCeil - 0.18);
+
+    fpsState.cam.rotation.order = 'YXZ';
+    fpsState.cam.position.set(fpsState.x, eyeY, fpsState.z);
+    fpsState.cam.rotation.set(fpsState.pitch, fpsState.yaw, 0);
+    if (fpsState.lamp) {
+      fpsState.lamp.position.set(fpsState.x, eyeY - 0.08, fpsState.z);
+    }
+
+    elev3d.renderer.render(elev3d.scene, fpsState.cam);
+
+    const coordsEl = document.getElementById('fpsCoords');
+    if (coordsEl) {
+      coordsEl.textContent = `${(fpsState.x - b.cx).toFixed(1)}, ${fpsState.z.toFixed(1)}, ${(eyeY - b.yFloor).toFixed(2)}m`;
+    }
+  }
+
+
+  function renderVault3DInline() {
+    if (!elev3dReady() || elev3d.modalOpen || fpsState.open) return;
+    syncVault3DRooms();
+    syncVault3DDwellers();
+    stepElev3DRig(performance.now());
+
+    const maxBuiltRow = Math.max(ROWS - 1, ...state.rooms.map(r => r.row));
+    const spanRows = 0.88 + maxBuiltRow;
+
+    const sidePadCols = 10.0; // extend 3D road, desert & mesas cleanly past BOTH left & right edges!
+    const skyPadRows = 2.35; // generous headroom so pushed-back 3D mesas NEVER clip at the top!
+    const sidePadW = layout.cellW * sidePadCols;
+    const skyPadH = layout.cellH * skyPadRows;
+    const vx = layout.x0 - sidePadW;
+    const vy = layout.groundY - 0.88 * layout.cellH - skyPadH;
+    const vw = (COLS + sidePadCols * 2) * layout.cellW;
+    const vh = (spanRows + skyPadRows) * layout.cellH;
+
+    // Render ONLY the visible screen viewport at 1:1 native DPR sharpness (instead of stretching one buffer over 28 columns!)
+    const targetW = Math.max(320, Math.round(layout.canvasW));
+    const targetH = Math.max(240, Math.round(layout.canvasH));
+    if (Math.abs(targetW - elev3d.inlineW) > 2 || Math.abs(targetH - elev3d.inlineH) > 2) {
+      elev3d.inlineW = targetW; elev3d.inlineH = targetH;
+      elev3d.renderer.setSize(targetW, targetH, false);
+    }
+
+    // Match exact 2D cell aspect ratio to avoid ANY horizontal/vertical drift across all screen sizes!
+    const cellAspect2D = layout.cellW / Math.max(1, layout.cellH);
+    const baseAspect3D = elev3d.UNIT_W / elev3d.UNIT_H;
+    const sx = cellAspect2D / baseAspect3D;
+    elev3d.roomsGroup.scale.set(sx, 1, 1);
+
+    const totalW3D = (COLS + sidePadCols * 2) * elev3d.UNIT_W * sx;
+    const yTop3D = (0.88 + skyPadRows) * elev3d.UNIT_H;
+    const yBot3D = -maxBuiltRow * elev3d.UNIT_H;
+    const totalH3D = yTop3D - yBot3D;
+    const halfW = totalW3D * 0.5;
+    const halfH = totalH3D * 0.5;
+    const centerY = (yTop3D + yBot3D) * 0.5;
+    const zFront = elev3d.UNIT_D * 0.5;
+    const dFront = 14.0;
+    const camZ = zFront + dFront;
+    const near = 0.5, far = 120.0;
+
+    // Exact visible 2D world rect covered by screen [0..canvasW, 0..canvasH]
+    const zInv = 1 / Math.max(0.25, cam.zoom);
+    const scrW2D = layout.canvasW * zInv;
+    const scrH2D = layout.canvasH * zInv;
+    const scrLeft = layout.canvasW * 0.5 + cam.x - scrW2D * 0.5;
+    const scrRight = scrLeft + scrW2D;
+    const scrTop = layout.canvasH * 0.5 + cam.y - scrH2D * 0.5;
+    const scrBottom = scrTop + scrH2D;
+
+    const x3d = px => ((px - vx) / Math.max(1, vw) - 0.5) * totalW3D;
+    const y3d = py => centerY + (0.5 - (py - vy) / Math.max(1, vh)) * totalH3D;
+
+    // Off-axis perspective projection mapped 1:1 to screen pan (cam.x, cam.y):
+    const worldCenterX = (layout.canvasW * 0.5 - (vx + vw * 0.5)) / Math.max(1, vw) * totalW3D;
+    const worldCenterY = centerY - ((layout.canvasH * 0.5 - (vy + vh * 0.5)) / Math.max(1, vh) * totalH3D);
+    const panWorldX = (cam.x / Math.max(1, vw)) * totalW3D;
+    const panWorldY = -(cam.y / Math.max(1, vh)) * totalH3D;
+    const camX = clamp(worldCenterX + panWorldX, -halfW * 0.94, halfW * 0.94);
+    const camY = clamp(worldCenterY + panWorldY, yBot3D + 0.5, centerY + halfH * 0.92);
+
+    elev3d.inlineCam.position.set(camX, camY, camZ);
+    elev3d.inlineCam.rotation.set(0, 0, 0);
+    elev3d.inlineCam.updateMatrixWorld();
+
+    if (elev3d.orthoMode) {
+      const oLeft   = x3d(scrLeft)   - camX;
+      const oRight  = x3d(scrRight)  - camX;
+      const oTop    = y3d(scrTop)    - camY;
+      const oBottom = y3d(scrBottom) - camY;
+      elev3d.inlineCam.projectionMatrix.makeOrthographic(oLeft, oRight, oTop, oBottom, near, far);
+    } else {
+      const sNear = near / dFront;
+      const left   = (x3d(scrLeft)   - camX) * sNear;
+      const right  = (x3d(scrRight)  - camX) * sNear;
+      const top    = (y3d(scrTop)    - camY) * sNear;
+      const bottom = (y3d(scrBottom) - camY) * sNear;
+      elev3d.inlineCam.projectionMatrix.makePerspective(left, right, top, bottom, near, far);
+    }
+    elev3d.inlineCam.projectionMatrixInverse.copy(elev3d.inlineCam.projectionMatrix).invert();
+
+    elev3d.renderer.render(elev3d.scene, elev3d.inlineCam);
+    // Keep WebGL canvas layered natively inside #inline3dLayer — zero WebGL->2D copy!
+    const inlineHost = document.getElementById('inline3dLayer');
+    if (inlineHost && elev3d.renderer.domElement.parentNode !== inlineHost) {
+      elev3d.renderer.domElement.style.width = '100%';
+      elev3d.renderer.domElement.style.height = '100%';
+      elev3d.renderer.domElement.style.display = 'block';
+      inlineHost.appendChild(elev3d.renderer.domElement);
+    }
+  }
+
+  function refreshElev3DModalButtons() {
+    const hud = document.getElementById('elev3dHud');
+    if (!hud) return;
+    hud.innerHTML = '';
+
+    const panoBtn = document.createElement('button');
+    panoBtn.className = 'e3d-btn' + (elev3d.modalFocusRoomId === null ? ' active' : '');
+    panoBtn.textContent = '🏠 全景';
+    panoBtn.onclick = () => {
+      sfx.click();
+      elev3d.modalFocusRoomId = null;
+      const maxR = Math.max(ROWS - 1, ...state.rooms.map(r => r.row));
+      elev3d.targetX = 0; elev3d.targetY = (0.88 - maxR) * elev3d.UNIT_H * 0.5;
+      elev3d.theta = 0.28; elev3d.phi = 0.14; elev3d.radius = Math.max(23.5, (0.88 + maxR) * 5.8);
+      refreshElev3DModalButtons();
+    };
+    hud.appendChild(panoBtn);
+
+    if (elev3d.elevRig) {
+      for (let r = elev3d.elevRig.minRow; r <= elev3d.elevRig.maxRow; r++) {
+        const btn = document.createElement('button');
+        btn.className = 'e3d-btn';
+        btn.textContent = `电梯 ${r === 0 ? 'G' : `B${r}`}`;
+        btn.onclick = () => {
+          sfx.click();
+          state.elevatorTargetRow = r;
+          elev3d.modalDoorOpen = true;
+        };
+        hud.appendChild(btn);
+      }
+      const doorBtn = document.createElement('button');
+      doorBtn.className = 'e3d-btn';
+      doorBtn.textContent = '开关门';
+      doorBtn.onclick = () => { sfx.click(); elev3d.modalDoorOpen = !elev3d.modalDoorOpen; };
+      hud.appendChild(doorBtn);
+    }
+
+    const glbBtn = document.createElement('button');
+    glbBtn.className = 'e3d-btn';
+    glbBtn.textContent = elev3d.customGLBName ? `📦 ${elev3d.customGLBName}` : '📦 导入GLB';
+    glbBtn.onclick = () => { sfx.click(); triggerGLBFilePicker(); };
+    hud.appendChild(glbBtn);
+
+    const resetBtn = document.createElement('button');
+    resetBtn.className = 'e3d-btn';
+    resetBtn.textContent = '⌖ 回正';
+    resetBtn.onclick = () => {
+      elev3d.theta = 0.28; elev3d.phi = 0.14;
+      elev3d.radius = elev3d.modalFocusRoomId ? 8.2 : 23.5;
+    };
+    hud.appendChild(resetBtn);
+  }
+
+  function openElev3DModal(focusRoomId = null) {
+    if (!elev3dReady()) {
+      toast('当前环境不支持 WebGL 3D', 'warn');
+      return;
+    }
+    syncVault3DRooms();
+    const modal = document.getElementById('elev3dModal');
+    const vp = document.getElementById('elev3dViewport');
+    elev3d.modalOpen = true;
+    elev3d.modalFocusRoomId = focusRoomId;
+
+    if (focusRoomId) {
+      const rm = state.rooms.find(r => r.id === focusRoomId);
+      if (rm) {
+        elev3d.targetX = (rm.col + rm.width * 0.5 - COLS * 0.5) * elev3d.UNIT_W * (elev3d.roomsGroup.scale.x || 1);
+        elev3d.targetY = roomCellBounds3D(rm.row).yMid;
+        elev3d.radius = Math.max(7.2, rm.width * 4.2);
+      }
+    } else {
+      const maxR = Math.max(ROWS - 1, ...state.rooms.map(r => r.row));
+      elev3d.targetX = 0; elev3d.targetY = (0.88 - maxR) * elev3d.UNIT_H * 0.5;
+      elev3d.radius = Math.max(23.5, (0.88 + maxR) * 5.8);
+    }
+    elev3d.theta = 0.28; elev3d.phi = 0.14;
+
+    modal.classList.add('show');
+    vp.appendChild(elev3d.renderer.domElement);
+    elev3d.renderer.domElement.style.width = '100%';
+    elev3d.renderer.domElement.style.height = '100%';
+    elev3d.renderer.domElement.style.display = 'block';
+    const rect = vp.getBoundingClientRect();
+    const w = Math.max(240, rect.width || 480);
+    const h = Math.max(180, rect.height || 320);
+    elev3d.renderer.setSize(w, h, false);
+    elev3d.modalCam.aspect = w / h;
+    elev3d.modalCam.updateProjectionMatrix();
+    elev3d.inlineW = 0; elev3d.inlineH = 0;
+    refreshElev3DModalButtons();
+  }
+
+  function closeElev3DModal() {
+    const modal = document.getElementById('elev3dModal');
+    elev3d.modalOpen = false;
+    state.elevatorTargetRow = null;
+    modal.classList.remove('show');
+    if (elev3d.renderer && elev3d.renderer.domElement.parentNode) {
+      elev3d.renderer.domElement.parentNode.removeChild(elev3d.renderer.domElement);
+    }
+    const inlineHost = document.getElementById('inline3dLayer');
+    if (elev3d.renderer && inlineHost) {
+      elev3d.renderer.domElement.style.width = '100%';
+      elev3d.renderer.domElement.style.height = '100%';
+      elev3d.renderer.domElement.style.display = 'block';
+      inlineHost.appendChild(elev3d.renderer.domElement);
+    }
+    elev3d.inlineW = 0; elev3d.inlineH = 0;
+  }
+
+  function renderElev3DModalFrame() {
+    if (!elev3dReady() || !elev3d.modalOpen) return;
+    syncVault3DDwellers();
+    const vp = document.getElementById('elev3dViewport');
+    const rect = vp.getBoundingClientRect();
+    if (rect.width > 10 && rect.height > 10) {
+      const rw = Math.round(rect.width), rh = Math.round(rect.height);
+      if (elev3d.renderer.domElement.width !== rw || elev3d.renderer.domElement.height !== rh) {
+        elev3d.renderer.setSize(rw, rh, false);
+        elev3d.modalCam.aspect = rw / rh;
+        elev3d.modalCam.updateProjectionMatrix();
+      }
+    }
+    stepElev3DRig(performance.now());
+    const x = elev3d.targetX + elev3d.radius * Math.sin(elev3d.theta) * Math.cos(elev3d.phi);
+    const y = elev3d.targetY + elev3d.radius * Math.sin(elev3d.phi);
+    const z = elev3d.radius * Math.cos(elev3d.theta) * Math.cos(elev3d.phi);
+    elev3d.modalCam.position.set(x, y, z);
+    elev3d.modalCam.lookAt(elev3d.targetX, elev3d.targetY, 0);
+    elev3d.renderer.render(elev3d.scene, elev3d.modalCam);
+  }
+
+  function syncElev3DModalControls() {
+    const vp = document.getElementById('elev3dViewport');
+    const closeBtn = document.getElementById('elev3dCloseBtn');
+    const modal = document.getElementById('elev3dModal');
+    if (closeBtn) closeBtn.onclick = closeElev3DModal;
+    if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeElev3DModal(); });
+    if (!vp) return;
+
+    const ptrs = new Map();
+    let lastPinch = 0;
+    vp.addEventListener('pointerdown', e => {
+      try { vp.setPointerCapture(e.pointerId); } catch (err) {}
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (ptrs.size === 2) {
+        const ps = [...ptrs.values()];
+        lastPinch = Math.hypot(ps[1].x - ps[0].x, ps[1].y - ps[0].y);
+      }
+    });
+    vp.addEventListener('pointermove', e => {
+      if (!ptrs.has(e.pointerId)) return;
+      const prev = ptrs.get(e.pointerId);
+      const cur = { x: e.clientX, y: e.clientY };
+      ptrs.set(e.pointerId, cur);
+      if (ptrs.size === 1) {
+        elev3d.theta -= (cur.x - prev.x) * 0.009;
+        elev3d.phi = clamp(elev3d.phi + (cur.y - prev.y) * 0.008, -0.65, 0.85);
+      } else if (ptrs.size === 2) {
+        const ps = [...ptrs.values()];
+        const d = Math.hypot(ps[1].x - ps[0].x, ps[1].y - ps[0].y);
+        if (lastPinch > 8) elev3d.radius = clamp(elev3d.radius * (lastPinch / d), 4.5, 34);
+        lastPinch = d;
+      }
+    });
+    const endP = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) lastPinch = 0; };
+    vp.addEventListener('pointerup', endP);
+    vp.addEventListener('pointercancel', endP);
+    vp.addEventListener('wheel', e => {
+      e.preventDefault();
+      elev3d.radius = clamp(elev3d.radius + e.deltaY * 0.012, 4.5, 34);
+    }, { passive: false });
+  }
+
+  function drawElevatorCab() {
+    if (elev3dReady()) {
+      if (elev3d.modalOpen) renderElev3DModalFrame();
+      return;
+    }
+    const shaftRooms = state.rooms.filter(r => r.type === 'elevator');
+    if (!shaftRooms.length) return;
+    const col = shaftRooms[0].col;
+    const minRow = Math.min(...shaftRooms.map(r => r.row));
+    const maxRow = Math.max(...shaftRooms.map(r => r.row));
+    const shaftTopY = minRow === 0 ? layout.groundY - layout.cellH * 0.88 : layout.groundY + (minRow - 1) * layout.cellH;
+    const shaftBotY = layout.groundY + maxRow * layout.cellH;
+
+    const vpx = layout.canvasW * 0.5 + cam.x;
+    const vpy = layout.canvasH * 0.45 + cam.y;
+    const lerp = (a, b, t) => a + (b - a) * t;
+
+    const fx = layout.x0 + col * layout.cellW + layout.cellW * 0.14;
+    const fw = layout.cellW * 0.72;
+    const fy = layout.groundY + (state.elevatorY - 1) * layout.cellH + 6;
+    const fh = layout.cellH - 16;
+
+    // 3D recessed cab interior corners projected toward vanishing point
+    const innerD = 0.18;
+    const bx1 = lerp(fx + 3, vpx, innerD), by1 = lerp(fy + 5, vpy, innerD);
+    const bx2 = lerp(fx + fw - 3, vpx, innerD), by2 = lerp(fy + fh - 4, vpy, innerD);
+    const cx = fx + fw * 0.5;
+    const backCx = (bx1 + bx2) * 0.5;
+
+    ctx.save();
+
+    // Taut steel hoist cables connecting roof pulley to top of shaft
+    const roofTopX = lerp(cx, vpx, 0.09);
+    ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(roofTopX - 4, shaftTopY); ctx.lineTo(roofTopX - 4, fy - 5);
+    ctx.moveTo(roofTopX + 4, shaftTopY); ctx.lineTo(roofTopX + 4, fy - 5);
+    ctx.stroke();
+
+    // Moving counterweight inside rear left of shaft
+    const tNorm = clamp((state.elevatorY - minRow) / Math.max(1, maxRow - minRow), 0, 1);
+    const cwY = shaftTopY + 14 + (1 - tNorm) * Math.max(10, shaftBotY - shaftTopY - 40);
+    const cwX = lerp(fx + 2, vpx, 0.18);
+    ctx.fillStyle = '#334155'; ctx.fillRect(cwX, cwY, 6, 22);
+    ctx.fillStyle = '#64748b'; ctx.fillRect(cwX + 1, cwY + 2, 2, 18);
+
+    // Roof pulley wheel bracket
+    ctx.fillStyle = '#475569'; ctx.fillRect(roofTopX - 10, fy - 6, 20, 6);
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(roofTopX, fy - 3, 2.2, 0, Math.PI * 2); ctx.fill();
+
+    // Cab shadow on shaft behind it
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(fx + 2, fy + 3, fw, fh);
+
+    // Outer 3D cab shell back wall (warm lit interior)
+    const intG = ctx.createLinearGradient(0, by1, 0, by2);
+    intG.addColorStop(0, '#fef3c7'); intG.addColorStop(0.35, '#9b7f48'); intG.addColorStop(1, '#292524');
+    ctx.fillStyle = intG;
+    ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by1); ctx.lineTo(bx2, by2); ctx.lineTo(bx1, by2); ctx.closePath(); ctx.fill();
+
+    // Cab 3D left & right interior side walls
+    ctx.fillStyle = '#5c4d32';
+    ctx.beginPath(); ctx.moveTo(fx + 3, fy + 5); ctx.lineTo(bx1, by1); ctx.lineTo(bx1, by2); ctx.lineTo(fx + 3, fy + fh - 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#433824';
+    ctx.beginPath(); ctx.moveTo(fx + fw - 3, fy + 5); ctx.lineTo(bx2, by1); ctx.lineTo(bx2, by2); ctx.lineTo(fx + fw - 3, fy + fh - 4); ctx.closePath(); ctx.fill();
+
+    // Cab 3D ceiling & glowing fluorescent bar
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath(); ctx.moveTo(fx + 3, fy + 5); ctx.lineTo(fx + fw - 3, fy + 5); ctx.lineTo(bx2, by1); ctx.lineTo(bx1, by1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fef9c3';
+    ctx.fillRect(backCx - (bx2 - bx1) * 0.25, by1, (bx2 - bx1) * 0.5, 3);
+
+    // Cab 3D floor plane
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath(); ctx.moveTo(bx1, by2); ctx.lineTo(bx2, by2); ctx.lineTo(fx + fw - 3, fy + fh - 4); ctx.lineTo(fx + 3, fy + fh - 4); ctx.closePath(); ctx.fill();
+
+    // Interior stainless steel handrail along back wall
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(bx1 + 3, lerp(by1, by2, 0.58), bx2 - bx1 - 6, 2);
+
+    // Sliding twin brushed-steel front doors (parting softly)
+    const doorGap = 2 + Math.max(0, Math.sin(globalT * 1.4)) * 3;
+    const doorW = (fw - 8) * 0.5 - doorGap;
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.62)';
+    ctx.fillRect(fx + 4, fy + 7, doorW, fh - 11);
+    ctx.fillRect(fx + fw - 4 - doorW, fy + 7, doorW, fh - 11);
+    ctx.strokeStyle = 'rgba(226,232,240,0.3)'; ctx.lineWidth = 1;
+    ctx.strokeRect(fx + 4, fy + 7, doorW, fh - 11);
+    ctx.strokeRect(fx + fw - 4 - doorW, fy + 7, doorW, fh - 11);
+
+    // Small glowing observation windows on each door
+    const winW = Math.max(4, doorW - 10);
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.28)';
+    ctx.fillRect(fx + 8, fy + 13, winW, 11);
+    ctx.fillRect(fx + fw - 8 - winW, fy + 13, winW, 11);
+
+    // Heavy outer steel frame & glowing floor-indicator lintel
+    ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2.6;
+    ctx.strokeRect(fx + 1, fy + 1, fw - 2, fh - 2);
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(fx, fy, fw, 6);
+    ctx.fillStyle = '#facc15';
+    const dotX = fx + 6 + (Math.round(clamp(state.elevatorY, 0, maxRow)) / Math.max(1, maxRow)) * (fw - 14);
+    ctx.fillRect(dotX, fy + 2, 4.5, 2.2);
+
+    ctx.restore();
+  }
+
+  // Pre-render the exact high-detail Codex SVG ONCE into an offscreen cached Image for 100% visual match & max FPS!
+  let ellenSpriteImg = null;
+  let ellenSpriteReady = false;
+  function getEllenSprite() {
+    if (ellenSpriteImg) return ellenSpriteReady ? ellenSpriteImg : null;
+    try {
+      let rawSvg = renderEllenFullBodySVG({});
+      rawSvg = rawSvg
+        .replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="224" height="276" ')
+        .replace('width="100%" height="100%"', '');
+      const img = new Image();
+      img.onload = () => { ellenSpriteReady = true; };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(rawSvg);
+      ellenSpriteImg = img;
+    } catch (err) {
+      ellenSpriteImg = null;
+    }
+    return ellenSpriteReady ? ellenSpriteImg : null;
+  }
+
+  function drawDwellerBadgesOnly(d, x, y, highlight = false) {
+    ctx.save();
+    const bob = Math.abs(Math.sin(d.walkPhase)) * 2;
+    const py = y - bob;
+    const dh = getDwellerVisualHeight() * getDwellerHeightScale(d);
+    const headTop = py - dh;
+    if (highlight) {
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(x, y + 1, 14, 4.5, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (d.legend || d.uniqueLook === 'ellen' || d.name === '艾莲') {
+      ctx.fillStyle = '#facc15'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('★', x, headTop - 4);
+    }
+    if (d.downed) {
+      ctx.fillStyle = '#ef4444';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🚑 昏迷', x, headTop - 13);
+    } else if (d.hp < 95 || d.rad > 2) {
+      const bw = 24;
+      ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw*0.5, headTop - 10, bw, 4);
+      ctx.fillStyle = '#4ade80'; ctx.fillRect(x - bw*0.5, headTop - 10, bw * clamp(d.hp / d.maxHp, 0, 1), 4);
+      if (d.rad > 0) {
+        ctx.fillStyle = '#ef4444';
+        const rw = bw * clamp(d.rad / 100, 0, 0.7);
+        ctx.fillRect(x + bw*0.5 - rw, headTop - 10, rw, 4);
+      }
+    }
+    if (d.sayTimer > 0 && d.say) {
+      ctx.font = 'bold 10.5px sans-serif';
+      const tw = ctx.measureText(d.say).width + 12;
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      ctx.fillRect(x - tw * 0.5, headTop - 26, tw, 16);
+      ctx.fillStyle = '#111827'; ctx.textAlign = 'center';
+      ctx.fillText(d.say, x, headTop - 14.5);
+    }
+    ctx.restore();
+  }
+
+    function drawEllenDweller(d, x, y, highlight = false) {
+    ctx.save();
+    const bob = Math.abs(Math.sin(d.walkPhase)) * 2.1;
+    const breath = Math.sin(globalT * 2.8 + (d.id || 0)) * 0.018;
+    const py = y - bob;
+
+    // Ground contact shadow
+    ctx.fillStyle = highlight ? 'rgba(239,68,68,0.48)' : 'rgba(0,0,0,0.45)';
+    const es = getDwellerVisualHeight() / 51.7;
+    ctx.beginPath(); ctx.ellipse(x, y + 1, 13.5 * es, 4 * es, 0, 0, Math.PI * 2); ctx.fill();
+
+    const sprite = getEllenSprite();
+    if (sprite) {
+      ctx.save();
+      ctx.translate(x, py + 1.5);
+      // Subtle tilt while walking + idle breathing squash/stretch
+      const tilt = Math.sin(d.walkPhase) * 0.05;
+      ctx.rotate(tilt);
+      ctx.scale(1 - breath * 0.4, 1 + breath);
+      // Flip horizontally if facing left (when available)
+      if (d.dir && d.dir < 0) ctx.scale(-1, 1);
+      // Unified 1.75m adult height relative to current cellH (feet anchored at y)
+      const sh = getDwellerVisualHeight() * getDwellerHeightScale(d);
+      const sw = sh * (42 / 51.7);
+      ctx.drawImage(sprite, -sw * 0.5, -sh + 1.5, sw, sh);
+      ctx.restore();
+    } else {
+      const ph = getDwellerVisualHeight();
+      ctx.fillStyle = '#1f1c24';
+      ctx.fillRect(x - 6, py - ph * 0.72, 12, ph * 0.72);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(x - 5, py - ph * 0.78, 10, 3);
+    }
+
+    const headTop = py - getDwellerVisualHeight() * getDwellerHeightScale(d);
+    // Legendary gold star marker (fixed crisp UI size)
+    ctx.fillStyle = '#facc15'; ctx.font = 'bold 10.5px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('★', x, headTop - 3);
+
+    // Health bar when damaged (fixed crisp UI size)
+    if (d.hp < 95 || d.rad > 2) {
+      const bw = 24;
+      ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw, 3.8);
+      ctx.fillStyle = '#4ade80'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw * clamp(d.hp / d.maxHp, 0, 1), 3.8);
+    }
+    if (d.sayTimer > 0 && d.say) {
+      ctx.font = 'bold 10px sans-serif';
+      const tw = ctx.measureText(d.say).width + 10;
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.fillRect(x - tw * 0.5, headTop - 25, tw, 15);
+      ctx.fillStyle = '#111827'; ctx.textAlign = 'center';
+      ctx.fillText(d.say, x, headTop - 14);
+    }
+    ctx.restore();
+  }
+
+  function drawDweller(d, x, y, highlight = false) {
+    if (d && (d.uniqueLook === 'seele' || d.name === '希儿')) { drawSeeleDweller(d, x, y, highlight); return; }
+    if (d && (d.uniqueLook === 'ellen' || d.name === '艾莲')) { drawEllenDweller(d, x, y, highlight); return; }
+    ctx.save();
+    const bob = Math.abs(Math.sin(d.walkPhase)) * 2;
+    const py = y - bob;
+    const outfit = getOutfit(d.outfit);
+    const dh = getDwellerVisualHeight() * getDwellerHeightScale(d);
+    const s = dh / 34.0; // Base cartoon sprite is 34px tall (feet at 0, hair top at -34)
+
+    // Contact shadow on floor (scaled proportionally with feet)
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath(); ctx.ellipse(x, y + 1, 9 * s, 3 * s, 0, 0, Math.PI * 2); ctx.fill();
+
+    if (highlight) {
+      ctx.fillStyle = 'rgba(250,204,21,0.28)';
+      ctx.beginPath(); ctx.arc(x, py - dh * 0.5, Math.max(18, dh * 0.56), 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.2; ctx.stroke();
+    }
+
+    // Scale ONLY the character body around the exact floor anchor (x, py); keep UI badges unscaled!
+    ctx.save();
+    ctx.translate(x, py);
+    ctx.scale(s * 0.84, s); // keep big-head chibi silhouette trim so it matches Ellen & preserves room visibility
+
+    // Legs
+    ctx.fillStyle = '#172554';
+    ctx.fillRect(-5.5, -6, 4.2, 6);
+    ctx.fillRect(1.3, -6, 4.2, 6);
+
+    // Shaded torso / jumpsuit
+    ctx.fillStyle = outfit.color;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(-7, -19, 14, 14, 3) : ctx.rect(-7, -19, 14, 14);
+    ctx.fill();
+    ctx.fillStyle = outfit.stripe;
+    ctx.fillRect(-1.5, -19, 3, 14);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(3.5, -19, 3.5, 14);
+
+    // Arms + weapon silhouette
+    if (d.weapon && d.weapon !== 'fist') {
+      ctx.fillStyle = d.weapon === 'laser' ? '#38bdf8' : d.weapon === 'plasma' ? '#4ade80' : '#94a3b8';
+      ctx.fillRect(5, -13, 11, 3.5);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(5, -11, 3, 3);
+    }
+
+    // Head with soft highlight
+    ctx.fillStyle = d.skin;
+    ctx.beginPath(); ctx.arc(0, -25, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath(); ctx.arc(-2, -27, 2.5, 0, Math.PI * 2); ctx.fill();
+
+    // Hair
+    ctx.fillStyle = d.hair;
+    ctx.beginPath(); ctx.arc(0, -27, 7.2, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+
+    // Expressive eyes
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-3, -25.5, 1.8, 2);
+    ctx.fillRect(1.2, -25.5, 1.8, 2);
+    ctx.restore();
+
+    // Equipped Pet walking beside owner (readable scale)
+    if (d.pet && d.pet !== 'none') {
+      const pet = getPet(d.pet);
+      const px = x - 14 * s + Math.sin(d.walkPhase * 1.2) * 1.5;
+      const ppy = y - Math.abs(Math.sin(d.walkPhase * 1.5)) * 1.5;
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(pet.icon, px, ppy);
+    }
+
+    const headTop = py - dh;
+    if (d.legend) {
+      ctx.fillStyle = '#facc15'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('★', x, headTop - 3);
+    }
+
+    if (d.hp < 95 || d.rad > 2) {
+      const bw = 24;
+      ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw*0.5, headTop - 9, bw, 4);
+      ctx.fillStyle = '#4ade80'; ctx.fillRect(x - bw*0.5, headTop - 9, bw * clamp(d.hp / d.maxHp, 0, 1), 4);
+      if (d.rad > 0) {
+        ctx.fillStyle = '#ef4444';
+        const rw = bw * clamp(d.rad / 100, 0, 0.7);
+        ctx.fillRect(x + bw*0.5 - rw, headTop - 9, rw, 4);
+      }
+    }
+
+    if (d.sayTimer > 0 && d.say) {
+      ctx.font = 'bold 10.5px sans-serif';
+      const tw = ctx.measureText(d.say).width + 12;
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      ctx.fillRect(x - tw * 0.5, headTop - 25, tw, 16);
+      ctx.fillStyle = '#111827'; ctx.textAlign = 'center';
+      ctx.fillText(d.say, x, headTop - 13.5);
+    } else if (d.status === 'door') {
+      ctx.fillStyle = '#facc15'; ctx.font = 'bold 10.5px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(d.legend ? '⭐传说幸存者' : '新幸存者!', x, headTop - 7);
+    }
+    ctx.restore();
+  }
+
+  function drawRoomOverlay3D(room) {
+    const { x0, groundY, cellW, cellH } = layout;
+    const x = x0 + room.col * cellW;
+    const y = room.row === 0 ? groundY - cellH * 0.88 : groundY + (room.row - 1) * cellH;
+    const w = room.width * cellW;
+    const h = room.row === 0 ? cellH * 0.88 : cellH;
+    const isSel = selectedRoomId === room.id;
+
+    ctx.save();
+    // Subtle outer bulkhead border & selected highlight
+    if (isSel) {
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.5;
+      ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+    } else if (room.incident) {
+      ctx.strokeStyle = `rgba(239,68,68,${0.55 + Math.sin(globalT * 10) * 0.4})`;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+    } else {
+      ctx.strokeStyle = 'rgba(148,163,184,0.16)'; ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    }
+
+    // Small illuminated floor label on elevator
+    if (room.type === 'elevator') {
+      const cabNear = Math.abs(state.elevatorY - room.row) < 0.4;
+      ctx.fillStyle = 'rgba(11,16,14,0.88)';
+      ctx.fillRect(x + w * 0.5 - 12, y + 3, 24, 11.5);
+      ctx.strokeStyle = cabNear ? '#4ade80' : '#64748b'; ctx.lineWidth = 1;
+      ctx.strokeRect(x + w * 0.5 - 12, y + 3, 24, 11.5);
+      ctx.fillStyle = cabNear ? '#4ade80' : '#facc15';
+      ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(room.row === 0 ? 'G' : `B${room.row}`, x + w * 0.5, y + 11.8);
+    }
+
+    // Level badge
+    if (room.level > 1 && room.type !== 'elevator') {
+      ctx.fillStyle = 'rgba(15,23,42,0.8)';
+      ctx.fillRect(x + 5, y + 4, 24, 12);
+      ctx.fillStyle = '#facc15'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`Lv${room.level}`, x + 17, y + 13);
+    }
+
+    // Progress bar for production rooms
+    const cfg = ROOM_TYPES[room.type];
+    if (cfg && cfg.prod && !room.ready && room.progress > 0) {
+      const bw = w - 16;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x + 8, y + h - 9, bw, 4);
+      ctx.fillStyle = '#4ade80'; ctx.fillRect(x + 8, y + h - 9, bw * clamp(room.progress, 0, 1), 4);
+    }
+
+    // Ready-to-collect bouncing badge
+    if (room.ready) {
+      const bob = Math.sin(globalT * 6) * 3;
+      ctx.fillStyle = 'rgba(250,204,21,0.95)';
+      ctx.beginPath(); ctx.arc(x + w * 0.5, y + h * 0.28 + bob, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111827'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(cfg.icon, x + w * 0.5, y + h * 0.28 + bob + 0.5);
+      ctx.textBaseline = 'alphabetic';
+    }
+    ctx.restore();
+  }
+
+  function render() {
+    const { canvasW: w, canvasH: h } = layout;
+    const use3D = typeof elev3dReady === 'function' && elev3dReady() && !elev3d.modalOpen && !fpsState.open;
+    const sxShake = cameraShake > 0.2 ? rand(-cameraShake, cameraShake) : 0;
+    const syShake = cameraShake > 0.2 ? rand(-cameraShake, cameraShake) : 0;
+    const inlineHost = document.getElementById('inline3dLayer');
+    if (inlineHost) {
+      inlineHost.style.transform = (sxShake || syShake) ? `translate(${sxShake.toFixed(1)}px, ${syShake.toFixed(1)}px)` : '';
+    }
+
+    if (use3D && bgCtx) {
+      // Draw sky + rock strata on bottom #bgCanvas behind native WebGL layer
+      const prevCtx = ctx;
+      ctx = bgCtx;
+      try {
+        ctx.save();
+        ctx.fillStyle = '#0b0e0c';
+        ctx.fillRect(0, 0, w, h);
+        drawDistantSkyBackdrop(w, h);
+        if (sxShake || syShake) ctx.translate(sxShake, syShake);
+        ctx.translate(w * 0.5, h * 0.5);
+        ctx.scale(cam.zoom, cam.zoom);
+        ctx.translate(-w * 0.5 - cam.x, -h * 0.5 - cam.y);
+        drawSkyAndGround(w, h);
+        ctx.restore();
+      } finally {
+        ctx = prevCtx;
+      }
+
+      renderVault3DInline();
+
+      // Clear top transparent 2D overlay canvas for HUD outlines, badges, dwellers & VFX
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      if (sxShake || syShake) ctx.translate(sxShake, syShake);
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-w * 0.5 - cam.x, -h * 0.5 - cam.y);
+      for (const r of state.rooms) drawRoomOverlay3D(r);
+    } else {
+      if (bgCtx) bgCtx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.fillStyle = '#0b0e0c';
+      ctx.fillRect(0, 0, w, h);
+      if (sxShake || syShake) ctx.translate(sxShake, syShake);
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-w * 0.5 - cam.x, -h * 0.5 - cam.y);
+      drawSkyAndGround(w, h);
+      for (const r of state.rooms) drawRoom(r);
+    }
+    drawElevatorCab();
+
+    // Shockwaves
+    for (const s of mergeShockwaves) {
+      ctx.strokeStyle = `rgba(250,204,21,${1 - s.life / 0.45})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    // Bullet tracers
+    for (const t of tracers) {
+      ctx.globalAlpha = 1 - t.life / t.maxLife;
+      ctx.strokeStyle = t.color; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(t.x1, t.y1); ctx.lineTo(t.x2, t.y2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Surface explorers: walk LEFT out of the Vault Door and gradually fade into the far horizon!
+    state.dwellers.filter(d => d.status === 'wasteland').forEach((d, idx) => {
+      const wt = d.waste ? (d.waste.time || 0) : 0;
+      const startX = layout.x0 + layout.cellW * 0.28;
+      const endX = Math.min(-24, layout.x0 - layout.cellW * 1.65);
+      let prog, facing;
+      if (d.waste && d.waste.returning) {
+        // Returning: fade back in from the far left and walk right into the Vault Door
+        const rt = Math.max(0, d.waste.returnTime || 0);
+        prog = clamp(rt / 6.0, 0, 1);
+        facing = 1;
+      } else {
+        // Departing: walk left from door over ~8.5s and fade out at the horizon
+        prog = clamp(wt / 8.5, 0, 1);
+        facing = -1;
+        if (prog >= 1) return; // Already disappeared into the wasteland!
+      }
+      const ex = startX + (endX - startX) * prog;
+      const alpha = prog < 0.62 ? 1 : clamp(1 - (prog - 0.62) / 0.38, 0, 1);
+      d.dir = facing;
+      d.walkPhase = globalT * 6.5 + idx * 1.7;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      drawDweller(d, ex, layout.groundY - 4, false);
+      ctx.restore();
+    });
+
+    // Visitors at door
+    state.dwellers.filter(d => d.status === 'door').forEach((d, idx) => {
+      d.x = Math.max(18, layout.x0 - 24 - idx * 24);
+      d.y = layout.groundY - 4;
+      drawDweller(d, d.x, d.y, false);
+    });
+
+    for (const d of state.dwellers) {
+      if (d.status !== 'vault' || d.id === draggingDwellerId || !d.x) continue;
+      const isEllen = (d.uniqueLook === 'ellen' || d.name === '艾莲');
+      const isSeele = (d.uniqueLook === 'seele' || d.name === '希儿');
+      if (isSeele) {
+        drawSeeleDweller(d, d.x, d.y, d.id === selectedDwellerId);
+      } else if (isEllen && !(elev3d.customGLBTemplate && elev3d.dwellerMeshes.has(d.id))) {
+        drawEllenDweller(d, d.x, d.y, d.id === selectedDwellerId);
+      } else if (elev3dReady() && elev3d.dwellersGroup) {
+        drawDwellerBadgesOnly(d, d.x, d.y, d.id === selectedDwellerId);
+        continue;
+      } else {
+        drawDweller(d, d.x, d.y, d.id === selectedDwellerId);
+      }
+      if (d.downed) {
+        const dh = getDwellerVisualHeight() * getDwellerHeightScale(d);
+        ctx.save();
+        ctx.fillStyle = '#ef4444';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🚑 昏迷', d.x, d.y - dh - 13);
+        ctx.restore();
+      }
+    }
+    if (draggingDwellerId) {
+      const d = state.dwellers.find(x => x.id === draggingDwellerId);
+      if (d) drawDweller(d, pointerX, pointerY + 12, true);
+    }
+
+    for (const p of particles) {
+      ctx.globalAlpha = 1 - p.life / p.maxLife;
+      ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
+    for (const f of floaters) {
+      ctx.globalAlpha = 1 - f.life / f.maxLife;
+      ctx.fillStyle = '#000'; ctx.fillText(f.text, f.x + 1, f.y + 1);
+      ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+
+  // ==================== UI ====================
+  function renderQuests() {
+    const list = document.getElementById('qmList');
+    if (questCollapsed) { list.innerHTML = ''; return; }
+    list.innerHTML = state.quests.map((q, idx) => {
+      const pct = clamp(q.prog / q.target * 100, 0, 100);
+      return `<div class="qm-item ${q.done ? 'done' : ''}" data-qidx="${idx}">
+        <div style="display:flex;justify-content:space-between;gap:4px">
+          <span>${q.done ? '✅ ' : ''}${q.text}</span>
+          <span style="color:var(--amber);font-weight:700">${q.done ? '领奖' : `${q.prog}/${q.target}`}</span>
+        </div>
+        <div class="qm-bar"><div class="qm-fill" style="width:${pct}%"></div></div>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('.qm-item.done').forEach(el => {
+      el.addEventListener('click', () => claimQuest(Number(el.dataset.qidx)));
+    });
+  }
+
+  function updateUI() {
+    if (typeof state.radaway !== 'number') state.radaway = 3;
+    const raEl = document.getElementById('txtRadAway'); if (raEl) raEl.textContent = state.radaway;
+    if (typeof updateCodexBadge === 'function') updateCodexBadge();
+    const m = getMaxResources();
+    const curPop = state.dwellers.filter(d => d.status !== 'door').length;
+    const vaultDs = state.dwellers.filter(d => d.status === 'vault');
+    const avgHappy = vaultDs.length ? Math.round(vaultDs.reduce((s, d) => s + d.happy, 0) / vaultDs.length) : 85;
+
+    document.getElementById('txtPower').textContent = `${Math.floor(state.power)}/${m.power}`;
+    document.getElementById('txtFood').textContent  = `${Math.floor(state.food)}/${m.food}`;
+    document.getElementById('txtWater').textContent = `${Math.floor(state.water)}/${m.water}`;
+    document.getElementById('barPower').style.width = `${clamp(state.power / m.power * 100, 0, 100)}%`;
+    document.getElementById('barFood').style.width  = `${clamp(state.food / m.food * 100, 0, 100)}%`;
+    document.getElementById('barWater').style.width = `${clamp(state.water / m.water * 100, 0, 100)}%`;
+    document.getElementById('pillPower').classList.toggle('low', state.power < m.power * 0.15);
+    document.getElementById('pillFood').classList.toggle('low',  state.food < m.food * 0.15);
+    document.getElementById('pillWater').classList.toggle('low', state.water < m.water * 0.15);
+    if (typeof getNetResourceRates === 'function') {
+      const nr = getNetResourceRates();
+      const setRate = (id, val) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const r = Math.round(val * 10) / 10;
+        el.textContent = `${r > 0 ? '+' : ''}${r.toFixed(1)}/s`;
+        el.className = 'res-rate ' + (r > 0.05 ? 'pos' : (r < -0.05 ? 'neg' : 'flat'));
+      };
+      setRate('ratePower', nr.power);
+      setRate('rateFood', nr.food);
+      setRate('rateWater', nr.water);
+    }
+
+    document.getElementById('txtCaps').textContent = state.caps;
+    document.getElementById('txtPop').textContent = `${curPop}/${m.pop}`;
+    document.getElementById('txtHappy').textContent = `${avgHappy}%`;
+    document.getElementById('txtStim').textContent = state.stim;
+    document.getElementById('boxBadge').textContent = state.lunchboxes > 0 ? `(${state.lunchboxes})` : '';
+
+    const wasteCount = state.dwellers.filter(d => d.status === 'wasteland').length;
+    document.getElementById('wasteBadge').textContent = wasteCount ? `(${wasteCount})` : '';
+
+    const doorCount = state.dwellers.filter(d => d.status === 'door').length;
+    const da = document.getElementById('doorAlert');
+    da.style.display = doorCount > 0 ? 'inline' : 'none';
+    da.textContent = `🚪 ${doorCount} 位新幸存者等候接收`;
+
+    const hint = document.getElementById('hintBanner');
+    const cancelBtn = document.getElementById('btnCancelMode');
+    if (buildType) {
+      hint.textContent = `建造模式：点击发光空位建造「${ROOM_TYPES[buildType].name}」`;
+      hint.classList.add('show'); cancelBtn.style.display = 'inline-flex';
+    } else if (selectedDwellerId) {
+      const d = state.dwellers.find(x => x.id === selectedDwellerId);
+      hint.textContent = d ? `已选中 ${d.name}：点击任意房间调派` : '';
+      hint.classList.add('show'); cancelBtn.style.display = 'inline-flex';
+    } else {
+      hint.classList.remove('show'); cancelBtn.style.display = 'none';
+    }
+    renderQuests();
+  }
+
+  function renderBuildGrid() {
+    const grid = document.getElementById('buildGrid');
+    grid.innerHTML = '';
+    for (const id of Object.keys(ROOM_TYPES)) {
+      const cfg = ROOM_TYPES[id];
+      if (!cfg.buildable) continue;
+      const cost = getBuildCost(id);
+      const card = document.createElement('button');
+      card.className = 'build-card' + (buildType === id ? ' selected' : '') + (state.caps < cost ? ' cant-afford' : '');
+      card.innerHTML = `<div class="bc-title"><span>${cfg.icon} ${cfg.name}</span></div><div class="bc-cost">💰 ${cost}</div><div class="bc-desc">${cfg.desc}</div>`;
+      card.addEventListener('click', () => {
+        sfx.click();
+        buildType = (buildType === id) ? null : id;
+        selectedRoomId = null; selectedDwellerId = null; closeInspector();
+        if (buildType) {
+          document.getElementById('buildDrawer').classList.remove('show');
+          toast(`已选择「${cfg.name}」，点击画面发光空位即可建造`, 'warn');
+        }
+        renderBuildGrid(); updateUI();
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  function closeInspector() { selectedRoomId = null; document.getElementById('inspector').classList.remove('show'); }
+
+  function renderInspector() {
+    const panel = document.getElementById('inspector'), body = document.getElementById('inspBody');
+    const room = getRoomById(selectedRoomId);
+    if (!room) { panel.classList.remove('show'); return; }
+    const cfg = ROOM_TYPES[room.type];
+    document.getElementById('inspTitle').textContent = `${cfg.icon} ${cfg.name} ${room.level > 1 ? 'Lv.' + room.level : ''}`;
+    const workers = getDwellersInRoom(room.id), maxW = getRoomMaxWorkers(room);
+
+    let html = `<div class="insp-desc">${cfg.desc}</div>`;
+    if (cfg.produces) {
+      const upCost = room.level < 3 ? Math.round(cfg.cost * room.width * (room.level === 1 ? 1.4 : 2.3)) : null;
+      html += `<div class="insp-stats">
+        <div class="insp-stat">单次产出<b>${getRoomYield(room)} ${cfg.icon}</b></div>
+        <div class="insp-stat">人员 / 上限<b>${workers.length} / ${maxW}</b></div>
+        <div class="insp-stat">房间规模<b>${room.width} 格 · Lv.${room.level}</b></div>
+        <div class="insp-stat">极速风险<b>${Math.round(room.rushRisk)}%</b></div>
+      </div>`;
+      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${d.gender==='M'?'👨':'👩'} ${d.name} (${effStat(d, cfg.stat)})</div>`).join('') + `</div>`;
+      html += `<div class="insp-btns">`;
+      html += `<button class="insp-btn warn" id="btnInspElev3D">🧊 3D 检视</button>`;
+      if (room.ready) html += `<button class="insp-btn" id="btnInspCollect">✨ 收集</button>`;
+      html += `<button class="insp-btn warn" id="btnInspRush">⚡ 极速生产</button>`;
+      if (upCost) html += `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>⬆ 升级 (${upCost}💰)</button>`;
+      html += `<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
+    } else if (room.type === 'door') {
+      const visitors = state.dwellers.filter(d => d.status === 'door');
+      html += `<div class="insp-stats"><div class="insp-stat">门口等待<b>${visitors.length} 人</b></div><div class="insp-stat">废土探险<b>${state.dwellers.filter(d=>d.status==='wasteland').length} 人</b></div></div>`;
+      if (visitors.length) html += `<div class="insp-btns">` + visitors.map(v => `<button class="insp-btn" data-accept="${v.id}">接收 ${v.name}</button>`).join('') + `</div>`;
+      html += `<div class="insp-btns" style="margin-top:6px"><button class="insp-btn warn" id="btnOpenWaste">🏜 派遣废土探险</button><button class="insp-btn warn" id="btnInspElev3D">🧊 3D 检视</button></div>`;
+    } else {
+      const upCost = (room.type !== 'elevator' && room.level < 3) ? Math.round(cfg.cost * room.width * (room.level === 1 ? 1.4 : 2.3)) : null;
+      html += `<div class="insp-stats"><div class="insp-stat">规模<b>${room.width} 格 · Lv.${room.level}</b></div><div class="insp-stat">人员<b>${workers.length} / ${maxW}</b></div></div>`;
+      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${d.gender==='M'?'👨':'👩'} ${d.name}</div>`).join('') + `</div>`;
+      html += `<div class="insp-btns"><button class="insp-btn warn" id="btnInspElev3D">🧊 3D 检视</button>${upCost ? `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>⬆ 升级 (${upCost}💰)</button>` : ''}<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
+    }
+
+    body.innerHTML = html; panel.classList.add('show');
+    const bC = document.getElementById('btnInspCollect'); if (bC) bC.onclick = () => { collectRoom(room); renderInspector(); };
+    const bR = document.getElementById('btnInspRush'); if (bR) bR.onclick = () => rushRoom(room);
+    const bU = document.getElementById('btnInspUpgrade'); if (bU) bU.onclick = () => upgradeRoom(room);
+    const bD = document.getElementById('btnInspDestroy'); if (bD) bD.onclick = () => destroyRoom(room);
+    const bW = document.getElementById('btnOpenWaste'); if (bW) bW.onclick = () => { closeInspector(); openWasteModal(); };
+    const bE3D = document.getElementById('btnInspElev3D'); if (bE3D) bE3D.onclick = () => { closeInspector(); openElev3DModal(room.id); };
+    body.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => { const v = state.dwellers.find(x => x.id === Number(b.dataset.accept)); if (v) acceptVisitor(v); renderInspector(); });
+    body.querySelectorAll('[data-dw]').forEach(c => c.onclick = () => {
+      const d = state.dwellers.find(x => x.id === Number(c.dataset.dw));
+      if (!d) return;
+      sfx.click(); closeInspector(); openDwellerCard(d.id);
+    });
+  }
+
+  function openDwellerModal() {
+    const list = document.getElementById('dwellerList'); list.innerHTML = '';
+    for (const d of state.dwellers) {
+      const r = getRoomById(d.roomId);
+      const w = getWeapon(d.weapon), o = getOutfit(d.outfit);
+      const loc = d.status === 'door' ? '🚪 门口' : d.status === 'wasteland' ? '🏜 废土' : (r ? `${ROOM_TYPES[r.type].icon}${ROOM_TYPES[r.type].name}` : '闲置');
+      const row = document.createElement('div'); row.className = 'list-row';
+      row.innerHTML = `
+        <div>
+          <b style="color:${d.legend ? '#facc15' : (d.gender==='M' ? '#93c5fd' : '#f9a8d4')}">${d.legend ? '★' : (d.gender==='M' ? '♂' : '♀')} ${d.name}</b>
+          <span style="color:var(--muted);margin-left:5px">Lv.${d.level} · HP ${Math.round(d.hp)} · ${loc}</span>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px">
+            S:${effStat(d,'S')} P:${effStat(d,'P')} E:${effStat(d,'E')} C:${effStat(d,'C')} I:${effStat(d,'I')} A:${effStat(d,'A')} · ${w.icon}${w.name} / ${o.icon}${o.name}
+          </div>
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">
+          ${d.status === 'door' ? `<button class="insp-btn" data-act="accept">接收</button>` : ''}
+          ${d.status === 'vault' ? `<button class="insp-btn warn" data-act="gear">装备</button>` : ''}
+          ${d.status === 'vault' && (d.hp < 95 || d.rad > 5) ? `<button class="insp-btn" data-act="heal">治疗</button>` : ''}
+          ${d.status === 'vault' ? `<button class="insp-btn" data-act="pick">调派</button>` : ''}
+        </div>
+      `;
+      const bA = row.querySelector('[data-act="accept"]'); if (bA) bA.onclick = () => { acceptVisitor(d); openDwellerModal(); };
+      const bG = row.querySelector('[data-act="gear"]'); if (bG) bG.onclick = () => openDwellerCard(d.id);
+      const bH = row.querySelector('[data-act="heal"]'); if (bH) bH.onclick = () => { healDweller(d); openDwellerModal(); };
+      const bP = row.querySelector('[data-act="pick"]'); if (bP) bP.onclick = () => {
+        selectedDwellerId = d.id; buildType = null;
+        document.getElementById('buildDrawer').classList.remove('show');
+        document.getElementById('dwellerModal').classList.remove('show');
+        closeInspector(); toast(`已选中 ${d.name}，点击任意房间调派`); updateUI();
+      };
+      list.appendChild(row);
+    }
+    document.getElementById('dwellerModal').classList.add('show');
+  }
+
+  let wasteTab = 'active';
+  const wasteLoadout = {};
+
+  function renderWasteModal() {
+    const body = document.getElementById('wasteBody');
+    const explorers = state.dwellers.filter(d => d.status === 'wasteland');
+    const candidates = state.dwellers.filter(d => d.status === 'vault');
+    if (wasteTab === 'active' && !explorers.length) wasteTab = 'dispatch';
+
+    let html = `
+      <div class="w-tabs">
+        <button class="w-tab ${wasteTab === 'active' ? 'active' : ''}" data-wtab="active">探索中 (${explorers.length})</button>
+        <button class="w-tab ${wasteTab === 'dispatch' ? 'active' : ''}" data-wtab="dispatch">派遣居民 (${candidates.length})</button>
+        <div style="margin-left:auto;font-size:11px;color:#cbd5e1;display:flex;gap:8px;align-items:center;">
+          <span>库存 💉<b style="color:#f87171">${state.stim}</b></span>
+          <span>☢<b style="color:#a3e635">${state.radaway || 0}</b></span>
+        </div>
+      </div>`;
+
+    if (wasteTab === 'active') {
+      if (!explorers.length) {
+        html += `<div class="insp-desc">目前没有居民在废土探险，切到「派遣居民」出发吧！</div>`;
+      }
+      for (const d of explorers) {
+        const w = d.waste;
+        const hpPct = clamp((d.hp / d.maxHp) * 100, 0, 100);
+        const radPct = clamp(d.rad || 0, 0, 75);
+        const gearHtml = (w.gear || []).map(g => `<span class="w-pill w-gear-tag">${g}</span>`).join('');
+        html += `<div class="w-card">
+          <div class="w-card-head">
+            <div>
+              <b style="font-size:13px;color:#f8fafc">${d.legend ? '⭐' : ''}${d.name}</b>
+              <span style="font-size:11px;color:#94a3b8;margin-left:6px">📍 ${(w.dist || 0).toFixed(1)} km · ${Math.round(w.time || 0)}s</span>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button class="insp-btn" style="padding:3px 7px;font-size:10.5px" data-wstim="${d.id}" ${d.hp >= d.maxHp || ((w.carryStim || 0) <= 0 && state.stim <= 0) ? 'disabled' : ''}>💉 ${w.carryStim || 0}</button>
+              <button class="insp-btn" style="padding:3px 7px;font-size:10.5px;border-color:#a3e635;color:#bef264" data-wrad="${d.id}" ${(d.rad || 0) <= 0 || ((w.carryRad || 0) <= 0 && (state.radaway || 0) <= 0) ? 'disabled' : ''}>☢ ${w.carryRad || 0}</button>
+              <button class="insp-btn warn" style="padding:3px 8px;font-size:10.5px" data-recall="${d.id}" ${w.returning ? 'disabled' : ''}>${w.returning ? `返程 ${Math.ceil(w.returnTime)}s` : '召回'}</button>
+            </div>
+          </div>
+          <div class="w-bar" title="HP ${Math.round(d.hp)}/${d.maxHp} · 辐射 ${Math.round(d.rad || 0)}%">
+            <div class="w-hp-fill" style="width:${hpPct}%"></div>
+            ${radPct > 0 ? `<div class="w-rad-fill" style="width:${radPct}%"></div>` : ''}
+          </div>
+          <div class="w-pills">
+            <span class="w-pill">HP ${Math.round(d.hp)}/${d.maxHp}</span>
+            <span class="w-pill" style="color:#a3e635">辐射 ${Math.round(d.rad || 0)}%</span>
+            <span class="w-pill">💰 +${w.caps || 0}</span>
+            <span class="w-pill">💉 +${w.stim || 0}</span>
+            <span class="w-pill">☢ +${w.radaway || 0}</span>
+            ${gearHtml}
+          </div>
+          <div class="w-log">${(w.logs || []).slice(0, 10).join('<br>')}</div>
+        </div>`;
+      }
+    } else {
+      html += `<div class="insp-desc" style="margin-bottom:6px">耐力（E）降低辐射累积，双防降低受伤；携带的 💉/☢ 会在危急时自动使用，返程时退回未用物资。</div>`;
+      for (const d of candidates) {
+        if (!wasteLoadout[d.id]) wasteLoadout[d.id] = { stim: Math.min(1, state.stim), rad: Math.min(1, state.radaway || 0) };
+        const lo = wasteLoadout[d.id];
+        lo.stim = Math.min(lo.stim, state.stim);
+        lo.rad = Math.min(lo.rad, state.radaway || 0);
+        const cs = getCombatStats(d);
+        const wp = getWeapon(d.weapon);
+        html += `<div class="w-card">
+          <div class="w-card-head">
+            <div>
+              <b style="font-size:12.5px;color:#f8fafc">${d.legend ? '⭐' : ''}${d.name}</b>
+              <span style="font-size:10.5px;color:#94a3b8;margin-left:5px">Lv.${d.level} · E:${effStat(d,'E')} · 攻${cs.atk} 物${cs.pdef}/魔${cs.mdef}</span>
+              <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${wp.icon}${wp.name} · HP ${Math.round(d.hp)}/${d.maxHp} · <span style="color:#a3e635">辐射 ${Math.round(d.rad || 0)}%</span></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span class="w-stepper">💉<button class="w-step-btn" data-los="${d.id}" data-d="-1">−</button><b>${lo.stim}</b><button class="w-step-btn" data-los="${d.id}" data-d="1">+</button></span>
+              <span class="w-stepper">☢<button class="w-step-btn" data-lor="${d.id}" data-d="-1">−</button><b>${lo.rad}</b><button class="w-step-btn" data-lor="${d.id}" data-d="1">+</button></span>
+              <button class="insp-btn" style="padding:4px 10px" data-send="${d.id}">出发</button>
+            </div>
+          </div>
+        </div>`;
+      }
+    }
+
+    body.innerHTML = html;
+    body.querySelectorAll('[data-wtab]').forEach(b => b.onclick = () => { sfx.click(); wasteTab = b.dataset.wtab; renderWasteModal(); });
+    body.querySelectorAll('[data-los]').forEach(b => b.onclick = () => {
+      const id = Number(b.dataset.los), delta = Number(b.dataset.d);
+      if (!wasteLoadout[id]) wasteLoadout[id] = { stim: 0, rad: 0 };
+      wasteLoadout[id].stim = clamp(wasteLoadout[id].stim + delta, 0, Math.min(5, state.stim));
+      renderWasteModal();
+    });
+    body.querySelectorAll('[data-lor]').forEach(b => b.onclick = () => {
+      const id = Number(b.dataset.lor), delta = Number(b.dataset.d);
+      if (!wasteLoadout[id]) wasteLoadout[id] = { stim: 0, rad: 0 };
+      wasteLoadout[id].rad = clamp(wasteLoadout[id].rad + delta, 0, Math.min(5, state.radaway || 0));
+      renderWasteModal();
+    });
+    body.querySelectorAll('[data-recall]').forEach(b => b.onclick = () => {
+      const d = state.dwellers.find(x => x.id === Number(b.dataset.recall));
+      if (d) recallFromWasteland(d);
+    });
+    body.querySelectorAll('[data-wstim]').forEach(b => b.onclick = () => {
+      const d = state.dwellers.find(x => x.id === Number(b.dataset.wstim));
+      if (!d || !d.waste || d.hp >= d.maxHp) return;
+      if ((d.waste.carryStim || 0) > 0) d.waste.carryStim--;
+      else if (state.stim > 0) state.stim--;
+      else return;
+      d.hp = d.maxHp; sfx.collect();
+      d.waste.logs.unshift(`[现场补给] 💉 注射治疗针，生命值已满`);
+      updateUI(); renderWasteModal(); saveGame();
+    });
+    body.querySelectorAll('[data-wrad]').forEach(b => b.onclick = () => {
+      const d = state.dwellers.find(x => x.id === Number(b.dataset.wrad));
+      if (!d || !d.waste || (d.rad || 0) <= 0) return;
+      if ((d.waste.carryRad || 0) > 0) d.waste.carryRad--;
+      else if ((state.radaway || 0) > 0) state.radaway--;
+      else return;
+      d.rad = 0; sfx.collect();
+      d.waste.logs.unshift(`[现场补给] ☢ 使用消辐宁，辐射已清零`);
+      updateUI(); renderWasteModal(); saveGame();
+    });
+    body.querySelectorAll('[data-send]').forEach(b => b.onclick = () => {
+      const id = Number(b.dataset.send);
+      const d = state.dwellers.find(x => x.id === id);
+      if (!d) return;
+      const lo = wasteLoadout[id] || { stim: 0, rad: 0 };
+      sendToWasteland(d, lo.stim, lo.rad);
+      wasteTab = 'active';
+      renderWasteModal();
+    });
+  }
+  function openWasteModal() { renderWasteModal(); document.getElementById('wasteModal').classList.add('show'); }
+
+  // ==================== INPUT ====================
+  let isRotated = false;
+  const getCanvasPos = e => {
+    if (isRotated) {
+      const vw = window.innerWidth;
+      const topH = document.getElementById('topbar').offsetHeight || 0;
+      return { x: e.clientY, y: (vw - e.clientX) - topH };
+    }
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  function setLandscapeMode(enable) {
+    const app = document.getElementById('app');
+    isRotated = !!enable;
+    app.classList.toggle('force-landscape', isRotated);
+    const btn = document.getElementById('btnRotate');
+    if (btn) {
+      btn.classList.toggle('active', isRotated);
+      btn.textContent = isRotated ? '↻ 竖屏' : '↻ 横屏';
+    }
+    if (enable && document.documentElement.requestFullscreen) {
+      // Optional native fullscreen + orientation lock (ignored if blocked)
+      try {
+        const sc = screen.orientation;
+        if (sc && sc.lock) sc.lock('landscape').catch(() => {});
+      } catch (e) {}
+    }
+    requestAnimationFrame(() => resize());
+  }
+
+  function autoLandscapeCheck() {
+    const portrait = window.innerHeight > window.innerWidth;
+    setLandscapeMode(portrait);
+  }
+
+  const activePointers = new Map();
+  let isPanning = false;
+  let panLastPos = { x: 0, y: 0 };
+  let pinchLastDist = 0;
+
+  function getPinchInfo() {
+    const pts = [...activePointers.values()];
+    if (pts.length < 2) return null;
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    return {
+      dist: Math.hypot(dx, dy),
+      cx: (pts[0].x + pts[1].x) * 0.5,
+      cy: (pts[0].y + pts[1].y) * 0.5
+    };
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    if (!started) return;
+    sfx.unlock();
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    const pos = getCanvasPos(e);
+    activePointers.set(e.pointerId, pos);
+
+    if (activePointers.size === 2) {
+      const pi = getPinchInfo();
+      pinchLastDist = pi ? pi.dist : 0;
+      draggingDwellerId = null;
+      isPanning = false;
+      return;
+    }
+
+    const wpos = screenToWorld(pos.x, pos.y);
+    pointerX = wpos.x; pointerY = wpos.y;
+    dragStartPos = pos;
+    panLastPos = pos;
+    isPanning = false;
+
+    if (!buildType && !selectedDwellerId) {
+      for (const d of state.dwellers) {
+        if (d.status !== 'vault') continue;
+        const hitH = getDwellerVisualHeight() * getDwellerHeightScale(d);
+        if (Math.hypot(wpos.x - d.x, wpos.y - (d.y - hitH * 0.5)) < Math.max(20, hitH * 0.58)) {
+          draggingDwellerId = d.id;
+          return;
+        }
+      }
+    }
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    const pos = getCanvasPos(e);
+    if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, pos);
+
+    // 2-finger pinch zoom + pan
+    if (activePointers.size >= 2) {
+      const pi = getPinchInfo();
+      if (pi && pinchLastDist > 10) {
+        const ratio = pi.dist / pinchLastDist;
+        setZoom(cam.zoom * ratio, pi.cx, pi.cy);
+      }
+      pinchLastDist = pi ? pi.dist : 0;
+      return;
+    }
+
+    const wpos = screenToWorld(pos.x, pos.y);
+    pointerX = wpos.x; pointerY = wpos.y;
+    hoverCell = screenToCell(wpos.x, wpos.y);
+
+    // 1-finger / mouse pan when not dragging a dweller
+    if (activePointers.size === 1 && !draggingDwellerId && started) {
+      const moved = Math.hypot(pos.x - dragStartPos.x, pos.y - dragStartPos.y);
+      if (moved > 8) {
+        isPanning = true;
+        document.getElementById('stage').classList.add('panning');
+      }
+      if (isPanning) {
+        const dx = pos.x - panLastPos.x;
+        const dy = pos.y - panLastPos.y;
+        cam.x -= dx / cam.zoom;
+        cam.y -= dy / cam.zoom;
+        clampCam();
+      }
+      panLastPos = pos;
+    }
+  });
+
+  function handlePointerEnd(e) {
+    const pos = getCanvasPos(e);
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) pinchLastDist = 0;
+    if (!started) return;
+
+    if (isPanning) {
+      if (activePointers.size === 0) {
+        isPanning = false;
+        document.getElementById('stage').classList.remove('panning');
+      }
+      return;
+    }
+
+    const moved = Math.hypot(pos.x - dragStartPos.x, pos.y - dragStartPos.y);
+    const wpos = screenToWorld(pos.x, pos.y);
+    const cell = screenToCell(wpos.x, wpos.y);
+    const isDoorZone = wpos.y < layout.groundY && wpos.x >= layout.x0 && wpos.x <= layout.x0 + layout.cellW;
+    const clickedRoom = isDoorZone ? state.rooms.find(r => r.type === 'door') : getRoomAt(cell.row, cell.col);
+
+    if (draggingDwellerId && moved > 12) {
+      const did = draggingDwellerId; draggingDwellerId = null;
+      if (clickedRoom && clickedRoom.type !== 'elevator') assignDwellerToRoom(did, clickedRoom.id);
+      return;
+    }
+    const tappedDwellerId = draggingDwellerId;
+    draggingDwellerId = null;
+
+    if (moved > 12) return;
+    if (tappedDwellerId && !buildType && !selectedDwellerId) {
+      sfx.click();
+      openDwellerCard(tappedDwellerId);
+      return;
+    }
+    if (buildType) { tryBuildRoom(cell.row, cell.col, buildType); return; }
+    if (selectedDwellerId) {
+      if (clickedRoom && clickedRoom.type !== 'elevator') assignDwellerToRoom(selectedDwellerId, clickedRoom.id);
+      else { selectedDwellerId = null; updateUI(); }
+      return;
+    }
+    for (const d of state.dwellers) {
+      const vHitH = getDwellerVisualHeight() * getDwellerHeightScale(d);
+      if (d.status === 'door' && Math.hypot(wpos.x - d.x, wpos.y - (d.y - vHitH * 0.5)) < Math.max(28, vHitH * 0.65)) { acceptVisitor(d); return; }
+    }
+    if (clickedRoom) {
+      if (clickedRoom.ready && !clickedRoom.incident) collectRoom(clickedRoom);
+      else { sfx.click(); selectedRoomId = clickedRoom.id; renderInspector(); }
+    } else closeInspector();
+  }
+
+  canvas.addEventListener('pointerup', handlePointerEnd);
+  canvas.addEventListener('pointercancel', handlePointerEnd);
+
+  // Mouse wheel zoom
+  canvas.addEventListener('wheel', e => {
+    if (!started) return;
+    e.preventDefault();
+    const pos = getCanvasPos(e);
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    setZoom(cam.zoom * factor, pos.x, pos.y);
+  }, { passive: false });
+
+  // On-screen zoom buttons
+  document.getElementById('btnZoomIn').addEventListener('click', () => { sfx.click(); setZoom(cam.zoom * 1.2); });
+  document.getElementById('btnZoomOut').addEventListener('click', () => { sfx.click(); setZoom(cam.zoom / 1.2); });
+  document.getElementById('btnZoomReset').addEventListener('click', () => { sfx.click(); resetCamera(); });
+
+  window.addEventListener('keydown', e => {
+    if (!started) return;
+    if (e.key === 'Escape') { buildType = null; selectedDwellerId = null; document.getElementById('buildDrawer').classList.remove('show'); closeInspector(); updateUI(); }
+    else if (e.key === ' ') { e.preventDefault(); collectAll(); }
+  });
+
+  function formatOfflineDur(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (h > 0 && m > 0) return `${h} 小时 ${m} 分钟`;
+    if (h > 0) return `${h} 小时`;
+    return `${Math.max(1, m)} 分钟`;
+  }
+
+  function closeOfflineModal() {
+    const el = document.getElementById('offlineModal');
+    if (el) el.classList.remove('show');
+    pendingOfflineReport = null;
+    saveGame();
+  }
+
+  function showOfflineReportModal(report) {
+    if (!report) return;
+    const modal = document.getElementById('offlineModal');
+    const title = document.getElementById('offlineTitle');
+    const body = document.getElementById('offlineBody');
+    if (!modal || !body) return;
+    const durStr = formatOfflineDur(report.elapsedSec) + (report.capped ? '（已达 8 小时上限）' : '');
+    if (title) title.textContent = `⏱ 欢迎回来 · 离线 ${durStr}`;
+
+    const g = report.gains;
+    const pills = [];
+    if (g.power > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">⚡ +${g.power}</span>`);
+    if (g.food > 0) pills.push(`<span class="stat-chip" style="color:var(--food)">🍖 +${g.food}</span>`);
+    if (g.water > 0) pills.push(`<span class="stat-chip" style="color:var(--water)">💧 +${g.water}</span>`);
+    if (g.stim > 0) pills.push(`<span class="stat-chip" style="color:#f87171">💉 +${g.stim}</span>`);
+    if (g.radaway > 0) pills.push(`<span class="stat-chip" style="color:#a3e635">☢ +${g.radaway}</span>`);
+    if (g.caps > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">💰 +${g.caps}</span>`);
+
+    const w = report.wasteSummary;
+    const parts = [];
+    if (pills.length) {
+      parts.push(`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px">${pills.join('')}</div>`);
+    } else {
+      parts.push(`<div style="margin:6px 0 10px;color:var(--muted)">避难所仓库已满，未产生额外资源增量。</div>`);
+    }
+
+    const wLines = [];
+    if (w.returned.length) wLines.push(`🏠 平安归来：${w.returned.join('、')}`);
+    if (w.distanceKm > 0.05) wLines.push(`🏜 废土推进 +${w.distanceKm.toFixed(1)} km（触发 ${w.events} 次事件${w.caps > 0 ? `，探索暂存 +${w.caps} 💰` : ''}）`);
+    if (w.gearDrops.length) wLines.push(`🎒 发现装备：${w.gearDrops.slice(0, 6).join('、')}${w.gearDrops.length > 6 ? ` 等 ${w.gearDrops.length} 件` : ''}`);
+    if (wLines.length) {
+      parts.push(`<div style="border-top:1px solid rgba(148,163,184,0.22);padding-top:8px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:#e2e8f0">${wLines.map(x => `<div>${x}</div>`).join('')}</div>`);
+    }
+    parts.push(`<div style="margin-top:8px;font-size:11px;color:var(--muted)">离线期间不会发生突袭、饥饿或掉血，物资已安全入库。</div>`);
+    body.innerHTML = parts.join('');
+    modal.classList.add('show');
+
+    const toastBits = [];
+    if (g.power > 0) toastBits.push(`⚡+${g.power}`);
+    if (g.food > 0) toastBits.push(`🍖+${g.food}`);
+    if (g.water > 0) toastBits.push(`💧+${g.water}`);
+    if (g.stim > 0) toastBits.push(`💉+${g.stim}`);
+    if (g.radaway > 0) toastBits.push(`☢+${g.radaway}`);
+    if (g.caps > 0) toastBits.push(`💰+${g.caps}`);
+    if (w.distanceKm > 0.05) toastBits.push(`废土+${w.distanceKm.toFixed(1)}km`);
+    toast(`⏱ 离线 ${formatOfflineDur(report.elapsedSec)} 结算：${toastBits.join(' ') || '已同步'}`, 'ok');
+  }
+
+  const _btnCloseOffline = document.getElementById('btnCloseOffline');
+  if (_btnCloseOffline) _btnCloseOffline.addEventListener('click', () => { sfx.click(); closeOfflineModal(); });
+  const _btnClaimOffline = document.getElementById('btnClaimOffline');
+  if (_btnClaimOffline) _btnClaimOffline.addEventListener('click', () => { sfx.collect(); closeOfflineModal(); });
+
+  document.getElementById('btnStart').addEventListener('click', () => {
+    sfx.unlock(); sfx.upgrade(); started = true;
+    document.getElementById('titleOverlay').style.display = 'none';
+    if (pendingOfflineReport) {
+      showOfflineReportModal(pendingOfflineReport);
+    } else if (state.lunchboxes > 0) {
+      toast(`🎁 还有 ${state.lunchboxes} 个免费「午餐盒」等你开启！`, 'warn');
+    }
+  });
+  document.getElementById('questToggle').addEventListener('click', () => {
+    questCollapsed = !questCollapsed;
+    document.getElementById('qmArrow').textContent = questCollapsed ? '▸' : '▾';
+    renderQuests();
+  });
+  document.getElementById('btnBuild').addEventListener('click', () => {
+    sfx.unlock(); sfx.click();
+    const d = document.getElementById('buildDrawer'), show = !d.classList.contains('show');
+    d.classList.toggle('show', show); closeInspector();
+    if (show) renderBuildGrid(); else { buildType = null; updateUI(); }
+  });
+  document.getElementById('btnCloseBuild').addEventListener('click', () => { buildType = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
+  document.getElementById('btnCloseInsp').addEventListener('click', closeInspector);
+  document.getElementById('btnDwellers').addEventListener('click', () => { sfx.click(); openDwellerModal(); });
+  document.getElementById('btnCloseDwellers').addEventListener('click', () => document.getElementById('dwellerModal').classList.remove('show'));
+  document.getElementById('btnWaste').addEventListener('click', () => { sfx.click(); openWasteModal(); });
+  document.getElementById('btnCloseWaste').addEventListener('click', () => document.getElementById('wasteModal').classList.remove('show'));
+  document.getElementById('btnCloseDC').addEventListener('click', () => document.getElementById('dwellerCardModal').classList.remove('show'));
+  document.getElementById('btnCloseGear').addEventListener('click', () => { document.getElementById('gearModal').classList.remove('show'); if (document.getElementById('dwellerCardModal').classList.contains('show') && gearTargetDwellerId) openDwellerCard(gearTargetDwellerId); });
+
+  const _btnViewMenu = document.getElementById('btnViewMenu');
+  const _viewMenu = document.getElementById('viewMenu');
+  if (_btnViewMenu && _viewMenu) {
+    _btnViewMenu.addEventListener('click', e => {
+      e.stopPropagation();
+      sfx.click();
+      const open = _viewMenu.classList.toggle('show');
+      _btnViewMenu.classList.toggle('active', open);
+      _btnViewMenu.textContent = open ? '⚙ 视角 ▾' : '⚙ 视角 ▴';
+      if (open) {
+        const bRect = _btnViewMenu.getBoundingClientRect();
+        const barRect = document.getElementById('bottombar').getBoundingClientRect();
+        if (!isRotated) {
+          const menuW = _viewMenu.offsetWidth || 140;
+          const maxLeft = Math.max(8, Math.round(barRect.width - menuW - 8));
+          const rawLeft = Math.max(8, Math.round(bRect.left - barRect.left));
+          _viewMenu.style.left = `${Math.min(rawLeft, maxLeft)}px`;
+        } else {
+          _viewMenu.style.left = '';
+        }
+      }
+    });
+    _viewMenu.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.id === 'btnCamMode' || btn.id === 'btnQualityTier' || btn.id === 'btnCharStyle') return; // allow rapid toggle inside menu
+        _viewMenu.classList.remove('show');
+        _btnViewMenu.classList.remove('active');
+        _btnViewMenu.textContent = '⚙ 视角 ▴';
+      });
+    });
+    document.addEventListener('click', e => {
+      if (_viewMenu.classList.contains('show') && !_viewMenu.contains(e.target) && e.target !== _btnViewMenu) {
+        _viewMenu.classList.remove('show');
+        _btnViewMenu.classList.remove('active');
+        _btnViewMenu.textContent = '⚙ 视角 ▴';
+      }
+    });
+  }
+
+
+  // ==================== VAULT FLOORPLAN MAP ====================
+  const MAP_ROOM_COLORS = {
+    door: '#243447',
+    elevator: '#262b30',
+    power: '#233b2e',
+    water: '#173847',
+    diner: '#3f2730',
+    quarters: '#2d372b',
+    medbay: '#1d3a3a',
+    science: '#1e2e44',
+    storage: '#2f3229',
+    radio: '#233322',
+    gym: '#3f2626'
+  };
+
+  const WORLD_REGIONS = [
+    { id: 'vault42', name: '避难所 42 号', icon: '☢', wx: -255, wy: 0, dist: 0, loot: '大本营', isHub: true },
+    { id: 'shop',    name: '废弃便利店',   icon: '🏪', wx: -90, wy: -68, dist: 0.8, loot: '基础补给' },
+    { id: 'gas',     name: '红火箭加油站', icon: '⛽', wx: 65,  wy: 64,  dist: 1.8, loot: '宠物线索' },
+    { id: 'relay',   name: '核能中继站',   icon: '📡', wx: 215, wy: -56, dist: 3.2, loot: '稀有能量' },
+    { id: 'armory',  name: '旧城军火库',   icon: '🪖', wx: 350, wy: 38,  dist: 5.0, loot: '传说装备' }
+  ];
+
+  function isRegionUnlocked(r) {
+    if (r.isHub) return true;
+    const list = (state && Array.isArray(state.unlockedOutposts)) ? state.unlockedOutposts : [];
+    return list.includes(r.id);
+  }
+
+  const mapCam = {
+    x: 20,
+    y: 0,
+    zoom: 0.92,
+    minZoom: 0.45,
+    maxZoom: 2.6,
+    inited: false,
+    w: 640,
+    h: 260,
+    dpr: 1
+  };
+
+  function worldToMapScreen(wx, wy) {
+    return {
+      sx: mapCam.w * 0.5 + (wx - mapCam.x) * mapCam.zoom,
+      sy: mapCam.h * 0.5 + (wy - mapCam.y) * mapCam.zoom
+    };
+  }
+
+  function mapScreenToWorld(sx, sy) {
+    return {
+      wx: mapCam.x + (sx - mapCam.w * 0.5) / mapCam.zoom,
+      wy: mapCam.y + (sy - mapCam.h * 0.5) / mapCam.zoom
+    };
+  }
+
+  function resizeWorldMapCanvas() {
+    const cvs = document.getElementById('worldMapCanvas');
+    const board = document.getElementById('worldMapBoard');
+    if (!cvs || !board) return false;
+    // Use clientWidth/clientHeight so CSS rotate(90deg) (.force-landscape) never swaps aspect ratio
+    const w = Math.max(200, Math.round(board.clientWidth || 640));
+    const h = Math.max(120, Math.round(board.clientHeight || 260));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (cvs.width !== Math.round(w * dpr) || cvs.height !== Math.round(h * dpr)) {
+      cvs.width = Math.round(w * dpr);
+      cvs.height = Math.round(h * dpr);
+    }
+    mapCam.w = w; mapCam.h = h; mapCam.dpr = dpr;
+    return true;
+  }
+
+  function drawRoundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function renderMapModal() {
+    if (!resizeWorldMapCanvas()) return;
+    initWorldMapEvents();
+    const cvs = document.getElementById('worldMapCanvas');
+    const ctx = cvs.getContext('2d');
+    const { w, h, dpr, zoom } = mapCam;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Background
+    ctx.fillStyle = '#060b08';
+    ctx.fillRect(0, 0, w, h);
+
+    // World-anchored pan/zoom grid
+    const gridStep = 48;
+    const tl = mapScreenToWorld(0, 0);
+    const br = mapScreenToWorld(w, h);
+    const startX = Math.floor(tl.wx / gridStep) * gridStep;
+    const endX = Math.ceil(br.wx / gridStep) * gridStep;
+    const startY = Math.floor(tl.wy / gridStep) * gridStep;
+    const endY = Math.ceil(br.wy / gridStep) * gridStep;
+
+    ctx.strokeStyle = 'rgba(74, 222, 128, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gx = startX; gx <= endX; gx += gridStep) {
+      const sx = worldToMapScreen(gx, 0).sx;
+      ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+    }
+    for (let gy = startY; gy <= endY; gy += gridStep) {
+      const sy = worldToMapScreen(0, gy).sy;
+      ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+    }
+    ctx.stroke();
+
+    // Subtle radar range rings around Vault 42
+    const origin = WORLD_REGIONS[0];
+    const op = worldToMapScreen(origin.wx, origin.wy);
+    const glow = ctx.createRadialGradient(op.sx, op.sy, 8, op.sx, op.sy, 220 * zoom);
+    glow.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
+    glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.setLineDash([4, 6]);
+    [130, 260, 420].forEach(rad => {
+      ctx.beginPath();
+      ctx.arc(op.sx, op.sy, rad * zoom, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    // Route connections (bright green for unlocked segments, dashed muted for locked)
+    for (let i = 0; i < WORLD_REGIONS.length - 1; i++) {
+      const a = WORLD_REGIONS[i], b = WORLD_REGIONS[i + 1];
+      const p1 = worldToMapScreen(a.wx, a.wy);
+      const p2 = worldToMapScreen(b.wx, b.wy);
+      const activeSeg = isRegionUnlocked(a) && isRegionUnlocked(b);
+      ctx.beginPath();
+      ctx.strokeStyle = activeSeg ? 'rgba(74, 222, 128, 0.72)' : 'rgba(143, 179, 150, 0.34)';
+      ctx.lineWidth = Math.max(1.2, (activeSeg ? 2.4 : 1.7) * zoom);
+      ctx.setLineDash(activeSeg ? [] : [6 * zoom, 5 * zoom]);
+      ctx.moveTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Draw region nodes
+    const cardW = 122 * zoom;
+    const cardH = 68 * zoom;
+    const radius = 10 * zoom;
+    let unlockedCount = 0;
+    WORLD_REGIONS.forEach(r => {
+      const unlocked = isRegionUnlocked(r);
+      if (unlocked) unlockedCount++;
+      const p = worldToMapScreen(r.wx, r.wy);
+      const x = p.sx - cardW * 0.5;
+      const y = p.sy - cardH * 0.5;
+
+      ctx.save();
+      drawRoundRectPath(ctx, x, y, cardW, cardH, radius);
+      if (unlocked) {
+        ctx.shadowColor = r.isHub ? 'rgba(250, 204, 21, 0.38)' : 'rgba(74, 222, 128, 0.3)';
+        ctx.shadowBlur = 14 * zoom;
+        ctx.fillStyle = r.isHub ? 'rgba(24, 38, 22, 0.96)' : 'rgba(15, 35, 27, 0.95)';
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = Math.max(1.5, 2.2 * zoom);
+        ctx.strokeStyle = r.isHub ? '#facc15' : '#4ade80';
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(12, 20, 14, 0.86)';
+        ctx.fill();
+        ctx.lineWidth = Math.max(1, 1.2 * zoom);
+        ctx.strokeStyle = 'rgba(143, 179, 150, 0.48)';
+        ctx.setLineDash([4 * zoom, 3 * zoom]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `${Math.max(11, Math.round(17 * zoom))}px sans-serif`;
+      ctx.fillStyle = unlocked ? '#fef08a' : '#8fb396';
+      ctx.fillText(unlocked ? r.icon : '🔒', p.sx, p.sy - 15 * zoom);
+
+      ctx.font = `800 ${Math.max(9, Math.round(11.5 * zoom))}px sans-serif`;
+      ctx.fillStyle = unlocked ? (r.isHub ? '#facc15' : '#86efac') : '#8fb396';
+      ctx.fillText(r.name, p.sx, p.sy + 5 * zoom);
+
+      ctx.font = `600 ${Math.max(8, Math.round(9.5 * zoom))}px sans-serif`;
+      ctx.fillStyle = unlocked ? '#4ade80' : 'rgba(143, 179, 150, 0.72)';
+      const statusTxt = r.isHub ? '当前所在' : (unlocked ? `${r.dist}km · ${r.loot}` : `探索 ${r.dist}km 解锁`);
+      ctx.fillText(statusTxt, p.sx, p.sy + 21 * zoom);
+      ctx.restore();
+    });
+
+    ctx.restore();
+
+    const zTxt = document.getElementById('mapZoomTxt');
+    if (zTxt) zTxt.textContent = Math.round(mapCam.zoom * 100) + '%';
+    const sumEl = document.getElementById('mapSummary');
+    if (sumEl) sumEl.textContent = '派居民前往废土探险，按推进里程自动解锁新据点与宠物线索';
+    const statEl = document.getElementById('mapStatsText');
+    if (statEl) statEl.textContent = `已解锁据点：${unlockedCount} / ${WORLD_REGIONS.length}`;
+  }
+
+  function mapZoomBy(factor, anchorSx, anchorSy) {
+    const ax = anchorSx != null ? anchorSx : mapCam.w * 0.5;
+    const ay = anchorSy != null ? anchorSy : mapCam.h * 0.5;
+    const before = mapScreenToWorld(ax, ay);
+    mapCam.zoom = clamp(mapCam.zoom * factor, mapCam.minZoom, mapCam.maxZoom);
+    mapCam.x = before.wx - (ax - mapCam.w * 0.5) / mapCam.zoom;
+    mapCam.y = before.wy - (ay - mapCam.h * 0.5) / mapCam.zoom;
+    renderMapModal();
+  }
+
+  function initWorldMapEvents() {
+    if (mapCam.inited) return;
+    mapCam.inited = true;
+    const cvs = document.getElementById('worldMapCanvas');
+    if (!cvs) return;
+
+    const ptrs = new Map();
+    let dragDist = 0, lastPinch = 0, downPos = null;
+
+    const toLocalDelta = (rawDx, rawDy) => isRotated
+      ? { dx: rawDy, dy: -rawDx }
+      : { dx: rawDx, dy: rawDy };
+
+    const toLocalPoint = (clientX, clientY) => {
+      const rect = cvs.getBoundingClientRect();
+      if (isRotated) {
+        return {
+          sx: clientY - rect.top,
+          sy: rect.right - clientX
+        };
+      }
+      return { sx: clientX - rect.left, sy: clientY - rect.top };
+    };
+
+    cvs.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      try { cvs.setPointerCapture(e.pointerId); } catch (err) {}
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (ptrs.size === 1) {
+        dragDist = 0;
+        downPos = toLocalPoint(e.clientX, e.clientY);
+      } else if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()];
+        lastPinch = Math.hypot(b.x - a.x, b.y - a.y);
+      }
+    });
+
+    cvs.addEventListener('pointermove', e => {
+      if (!ptrs.has(e.pointerId)) return;
+      const prev = ptrs.get(e.pointerId);
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (ptrs.size === 1) {
+        const { dx, dy } = toLocalDelta(e.clientX - prev.x, e.clientY - prev.y);
+        dragDist += Math.hypot(dx, dy);
+        mapCam.x = clamp(mapCam.x - dx / mapCam.zoom, -650, 650);
+        mapCam.y = clamp(mapCam.y - dy / mapCam.zoom, -420, 420);
+        renderMapModal();
+      } else if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()];
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        if (lastPinch > 8 && dist > 8) {
+          const mid = toLocalPoint((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+          mapZoomBy(dist / lastPinch, mid.sx, mid.sy);
+        }
+        lastPinch = dist;
+      }
+    });
+
+    const endPtr = e => {
+      if (!ptrs.has(e.pointerId)) return;
+      const wasSingleTap = ptrs.size === 1 && dragDist < 8 && downPos;
+      ptrs.delete(e.pointerId);
+      if (ptrs.size < 2) lastPinch = 0;
+      if (wasSingleTap) {
+        const wPt = mapScreenToWorld(downPos.sx, downPos.sy);
+        for (const r of WORLD_REGIONS) {
+          if (Math.abs(wPt.wx - r.wx) <= 62 && Math.abs(wPt.wy - r.wy) <= 35) {
+            sfx.click();
+            if (r.isHub) {
+              closeMapModal();
+              toast('当前已在避难所 42 号', 'ok');
+            } else if (isRegionUnlocked(r)) {
+              closeMapModal();
+              toast(`${r.icon} ${r.name} 已开放 · 掉落方向：${r.loot}`, 'ok');
+              openWasteModal();
+            } else {
+              toast(`🔒 需在废土探险推进至 ${r.dist}km 解锁「${r.name}」（${r.loot}）`, 'warn');
+            }
+            break;
+          }
+        }
+      }
+      if (ptrs.size === 0) downPos = null;
+    };
+    cvs.addEventListener('pointerup', endPtr);
+    cvs.addEventListener('pointercancel', endPtr);
+
+    cvs.addEventListener('wheel', e => {
+      e.preventDefault();
+      const pt = toLocalPoint(e.clientX, e.clientY);
+      mapZoomBy(e.deltaY < 0 ? 1.14 : 0.88, pt.sx, pt.sy);
+    }, { passive: false });
+
+    const btnIn = document.getElementById('mapZoomIn');
+    const btnOut = document.getElementById('mapZoomOut');
+    const btnReset = document.getElementById('mapZoomReset');
+    if (btnIn) btnIn.onclick = () => { sfx.click(); mapZoomBy(1.22); };
+    if (btnOut) btnOut.onclick = () => { sfx.click(); mapZoomBy(0.82); };
+    if (btnReset) btnReset.onclick = () => {
+      sfx.click();
+      mapCam.x = 20; mapCam.y = 0; mapCam.zoom = 0.92;
+      renderMapModal();
+    };
+  }
+
+  function openMapModal() {
+    renderMapModal();
+    const m = document.getElementById('mapModal');
+    if (m) m.classList.add('show');
+  }
+  function closeMapModal() {
+    const m = document.getElementById('mapModal');
+    if (m) m.classList.remove('show');
+  }
+
+  document.getElementById('btnMap').addEventListener('click', () => { sfx.click(); openMapModal(); });
+  document.getElementById('mapCloseBtn').addEventListener('click', () => { sfx.click(); closeMapModal(); });
+  document.getElementById('mapModal').addEventListener('click', e => { if (e.target.id === 'mapModal') closeMapModal(); });
+  document.getElementById('mapCenterBtn').addEventListener('click', () => {
+    sfx.click();
+    closeMapModal();
+  });
+
+  document.getElementById('btnOpenBox').addEventListener('click', () => { sfx.click(); openLunchboxModal(); });
+  document.getElementById('btnCloseLB').addEventListener('click', () => document.getElementById('lunchboxModal').classList.remove('show'));
+  document.getElementById('btnCollectAll').addEventListener('click', () => { sfx.unlock(); collectAll(); });
+  document.getElementById('btnCancelMode').addEventListener('click', () => { buildType = null; selectedDwellerId = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
+  document.getElementById('doorAlert').addEventListener('click', () => { const v = state.dwellers.find(d => d.status === 'door'); if (v) acceptVisitor(v); });
+  document.getElementById('btnRotate').addEventListener('click', () => { sfx.click(); userManuallySetOrientation = true; setLandscapeMode(!isRotated); });
+  document.getElementById('btnTitleRotate').addEventListener('click', () => { sfx.click(); userManuallySetOrientation = true; setLandscapeMode(!isRotated); });
+  document.getElementById('btnSpeed').addEventListener('click', e => {
+    speed = speed === 1 ? 2 : speed === 2 ? 0 : 1;
+    e.target.textContent = speed === 0 ? '⏸' : speed + 'x';
+    e.target.classList.toggle('active', speed === 2); sfx.click();
+  });
+  document.getElementById('btnMute').addEventListener('click', e => { sfx.muted = !sfx.muted; e.target.textContent = sfx.muted ? '🔇' : '🔊'; const cur = saveRepo.loadSettings(); saveRepo.saveSettings({ ...cur, muted: sfx.muted }); });
+  document.getElementById('btnReset').addEventListener('click', () => document.getElementById('confirmModal').classList.add('show'));
+  document.getElementById('btnCloseConfirm').addEventListener('click', () => document.getElementById('confirmModal').classList.remove('show'));
+  document.getElementById('btnCancelReset').addEventListener('click', () => document.getElementById('confirmModal').classList.remove('show'));
+  document.getElementById('btnConfirmReset').addEventListener('click', () => {
+    try { saveRepo.clearAll(); } catch (e) {}
+    createInitialState(); selectedRoomId = null; selectedDwellerId = null; buildType = null;
+    closeInspector(); document.getElementById('confirmModal').classList.remove('show');
+    toast('🔄 已重置避难所 42 号！'); updateUI();
+  });
+
+
+  // ==================== LOOP ====================
+  let lastT = 0, rafId = null, swTimerId = null;
+  function scheduleNextFrame() {
+    if (elev3d?.qualityProfile?.useAfterDraw && elev3d?.renderer) {
+      swTimerId = afterDraw(elev3d.renderer.getContext(), () => loop(performance.now()));
+    } else {
+      rafId = requestAnimationFrame(loop);
+    }
+  }
+  function loop(t) {
+    const dt = Math.min(0.05, Math.max(0, (t - lastT) / 1000 || 0.016));
+    lastT = t;
+    fixedLoop.advance(dt, stepDt => stepSim(stepDt), 1);
+    if (fpsState.open) renderFPSFrame(dt); else render();
+    scheduleNextFrame();
+  }
+  window.addEventListener('resize', () => {
+    if (window.innerHeight > window.innerWidth && !userManuallySetOrientation) setLandscapeMode(true);
+    else if (window.innerWidth >= window.innerHeight && isRotated) setLandscapeMode(false);
+    resize();
+  });
+  let userManuallySetOrientation = false;
+
+  // ==================== CODEX / 图鉴系统 ====================
+  let codexTab = 'weapon';
+  function ensureCodex() {
+    if (!state.codex) {
+      state.codex = { weapon: [], outfit: [], pet: [], other: [], room: [], dweller: [] };
+    }
+    if (!state.codex.dweller) state.codex.dweller = [];
+    const add = (cat, id) => {
+      if (!id || id === 'none') return;
+      if (!state.codex[cat].includes(id)) state.codex[cat].push(id);
+    };
+    // Sync from built rooms, equipped dwellers, and inventory
+    state.rooms.forEach(r => add('room', r.type));
+    state.dwellers.forEach(d => {
+      add('dweller', d.name);
+      add('weapon', d.weapon);
+      add('outfit', d.outfit);
+      add('pet', d.pet);
+      add('other', d.other);
+    });
+    (state.invWeapons || []).forEach(id => add('weapon', id));
+    (state.invOutfits || []).forEach(id => add('outfit', id));
+    (state.invPets || []).forEach(id => add('pet', id));
+    (state.invOthers || []).forEach(id => add('other', id));
+    if (state.inventory) {
+      (state.inventory.weapons || []).forEach(id => add('weapon', id));
+      (state.inventory.outfits || []).forEach(id => add('outfit', id));
+      (state.inventory.pets || []).forEach(id => add('pet', id));
+      (state.inventory.others || []).forEach(id => add('other', id));
+    }
+    return state.codex;
+  }
+
+  function getCodexCatalogs() {
+    return {
+      weapon: { label: '武器', items: WEAPONS },
+      outfit: { label: '服装', items: OUTFITS },
+      pet:    { label: '宠物', items: PETS.filter(x => x.id !== 'none') },
+      other:  { label: '其他', items: OTHERS.filter(x => x.id !== 'none') },
+      room:   { label: '房间', items: Object.values(ROOM_TYPES) },
+      dweller:{
+        label: '角色',
+        items: [
+          ...LEGEND_NAMES.map(n => ({ id: n, name: n, icon: '⭐', gender: '传说', rarity: 'legend', isLegend: true })),
+          ...MALE_NAMES.map(n => ({ id: n, name: n, icon: '👨', gender: '男', rarity: 'common', isLegend: false })),
+          ...FEMALE_NAMES.map(n => ({ id: n, name: n, icon: '👩', gender: '女', rarity: 'common', isLegend: false }))
+        ]
+      }
+    };
+  }
+
+  function updateCodexBadge() {
+    const cdx = ensureCodex();
+    const cats = getCodexCatalogs();
+    let got = 0, total = 0;
+    Object.keys(cats).forEach(k => {
+      total += cats[k].items.length;
+      got += cats[k].items.filter(it => cdx[k].includes(it.id)).length;
+    });
+    const el = document.getElementById('codexBadge');
+    if (el) el.textContent = `${got}/${total}`;
+  }
+
+  function openCodexModal() {
+    ensureCodex();
+    document.getElementById('codexModal').classList.add('show');
+    renderCodexModal();
+  }
+
+  function closeCodexModal() {
+    document.getElementById('codexModal').classList.remove('show');
+  }
+
+  function renderCodexModal() {
+    const cdx = ensureCodex();
+    const cats = getCodexCatalogs();
+    let totalGot = 0, totalAll = 0;
+    Object.keys(cats).forEach(k => {
+      totalAll += cats[k].items.length;
+      totalGot += cats[k].items.filter(it => cdx[k].includes(it.id)).length;
+    });
+    const pct = totalAll ? Math.round((totalGot / totalAll) * 100) : 0;
+    document.getElementById('codexProgFill').style.width = `${pct}%`;
+    document.getElementById('codexProgTxt').textContent = `总收集进度：${totalGot} / ${totalAll} (${pct}%)`;
+
+    const tabsEl = document.getElementById('codexTabs');
+    tabsEl.innerHTML = '';
+    Object.keys(cats).forEach(k => {
+      const got = cats[k].items.filter(it => cdx[k].includes(it.id)).length;
+      const btn = document.createElement('button');
+      btn.className = 'codex-tab' + (codexTab === k ? ' active' : '');
+      btn.textContent = `${cats[k].label} ${got}/${cats[k].items.length}`;
+      btn.onclick = () => { sfx.click(); codexTab = k; renderCodexModal(); };
+      tabsEl.appendChild(btn);
+    });
+
+    const grid = document.getElementById('codexGrid');
+    grid.innerHTML = '';
+    const rarityLabel = { common: '普通', rare: '稀有', legend: '传说' };
+    cats[codexTab].items.forEach(item => {
+      const unlocked = cdx[codexTab].includes(item.id);
+      const card = document.createElement('div');
+      card.className = 'cdx-card' + (unlocked ? ` rarity-${item.rarity || 'common'}` : ' locked');
+
+      let meta = '';
+      let dwellerCur = null;
+      if (!unlocked) {
+        meta = codexTab === 'room' ? '在避难所中建造后解锁' : (codexTab === 'dweller' ? (item.isLegend ? '开启午餐盒或传说招募解锁' : '避难所招募或门口接收解锁') : '废土探险或开启午餐盒解锁');
+      } else if (codexTab === 'weapon') {
+        meta = `攻击 ${item.dmg} · ${item.atkType || '物理'}<br>暴击 ${item.crit || 0}% · 暴伤 +${item.cdmg || 0}%`;
+      } else if (codexTab === 'outfit') {
+        const b = Object.entries(item.bonus || {}).map(([k, v]) => `${k}+${v}`).join(' ');
+        meta = `物防 ${item.pdef || 0} · 魔防 ${item.mdef || 0}` + (b ? `<br>${b}` : '');
+      } else if (codexTab === 'pet' || codexTab === 'other') {
+        meta = item.desc || '特殊加成装备';
+      } else if (codexTab === 'room') {
+        meta = `造价 ${item.cost || 0} 💰 · 耗电 ${item.powerUse || 0}` + (item.stat ? `<br>主属性：${item.stat}` : '');
+      } else if (codexTab === 'dweller') {
+        dwellerCur = state.dwellers.find(d => d.name === item.name) || null;
+        if (dwellerCur) {
+          const rm = getRoomById(dwellerCur.roomId);
+          const loc = dwellerCur.status === 'door' ? '门口等待' : dwellerCur.status === 'wasteland' ? '废土探险' : (rm ? ROOM_TYPES[rm.type].name : '避难所内');
+          meta = `${item.gender} · Lv.${dwellerCur.level || 1} · ${loc}<br>HP ${Math.round(dwellerCur.hp)}/${dwellerCur.maxHp} · 开心 ${Math.round(dwellerCur.happy)}%`;
+        } else {
+          meta = `${item.gender} · 已收录档案`;
+        }
+      }
+
+      let avatarHtml = `<span class="cdx-icon">${unlocked ? item.icon : '❓'}</span>`;
+      if (unlocked && codexTab === 'dweller') {
+        const portraitUrl = captureDwellerPortrait(dwellerCur || {
+          name: item.name,
+          gender: (item.gender === '女' || item.id === '艾莲' || item.id === '希儿') ? 'F' : 'M',
+          uniqueLook: item.id === '艾莲' ? 'ellen' : (item.id === '希儿' ? 'seele' : undefined),
+          outfit: item.id === '艾莲' ? 'maid' : 'vault',
+          weapon: item.id === '艾莲' ? 'ellen_shears' : (item.id === '希儿' ? 'seele_scythe' : 'fist'),
+        });
+        if (portraitUrl) {
+          avatarHtml = `<img class="cdx-portrait-img" src="${portraitUrl}" alt="${item.name}" />`;
+        } else if (item.id === '艾莲') {
+          avatarHtml = `<div class="cdx-ellen-thumb">${renderEllenFullBodySVG({})}</div>`;
+        } else if (item.id === '希儿') {
+          avatarHtml = `<div class="cdx-ellen-thumb">${renderSeeleFullBodySVG({})}</div>`;
+        }
+      }
+
+      const rKey = item.rarity || 'common';
+      card.innerHTML = `
+        <div class="cdx-top">
+          ${avatarHtml}
+          <span>${unlocked ? item.name : '未发现'}</span>
+          <span class="cdx-rarity ${rKey}">${rarityLabel[rKey] || '普通'}</span>
+        </div>
+        <div class="cdx-meta">${meta}</div>
+      `;
+      grid.appendChild(card);
+    });
+    grid.scrollTop = 0;
+    requestAnimationFrame(updateCodexScrollbar);
+  }
+
+  function updateCodexScrollbar() {
+    const grid = document.getElementById('codexGrid');
+    const rail = document.getElementById('codexScrollRail');
+    const thumb = document.getElementById('codexScrollThumb');
+    if (!grid || !rail || !thumb) return;
+    const maxScroll = Math.max(0, grid.scrollHeight - grid.clientHeight);
+    if (maxScroll <= 1) {
+      thumb.style.height = '100%';
+      thumb.style.top = '0px';
+      rail.style.opacity = '0.35';
+      return;
+    }
+    rail.style.opacity = '1';
+    const railH = rail.clientHeight;
+    const thumbH = Math.max(28, Math.round(railH * (grid.clientHeight / grid.scrollHeight)));
+    const maxTop = Math.max(0, railH - thumbH - 2);
+    thumb.style.height = `${thumbH}px`;
+    thumb.style.top = `${Math.round((grid.scrollTop / maxScroll) * maxTop)}px`;
+  }
+
+  (function wireCodexScrollbar() {
+    const grid = document.getElementById('codexGrid');
+    const rail = document.getElementById('codexScrollRail');
+    if (!grid || !rail) return;
+    grid.addEventListener('scroll', updateCodexScrollbar, { passive: true });
+    let dragging = false;
+    const jumpTo = e => {
+      const rect = rail.getBoundingClientRect();
+      // Support both normal landscape and CSS-rotated portrait mobile viewports!
+      const frac = document.getElementById('app').classList.contains('force-landscape')
+        ? clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1)
+        : clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+      const maxScroll = Math.max(0, grid.scrollHeight - grid.clientHeight);
+      grid.scrollTop = frac * maxScroll;
+      updateCodexScrollbar();
+    };
+    rail.addEventListener('pointerdown', e => {
+      dragging = true;
+      try { rail.setPointerCapture(e.pointerId); } catch (err) {}
+      jumpTo(e);
+    });
+    rail.addEventListener('pointermove', e => { if (dragging) jumpTo(e); });
+    const stop = () => { dragging = false; };
+    rail.addEventListener('pointerup', stop);
+    rail.addEventListener('pointercancel', stop);
+  })();
+
+  document.getElementById('btnCodex').onclick = () => { sfx.click(); openCodexModal(); };
+  const _btnGLB = document.getElementById('btnImportGLB');
+  if (_btnGLB) _btnGLB.onclick = () => { sfx.click(); triggerGLBFilePicker(); };
+  const _btnCamMode = document.getElementById('btnCamMode');
+  if (_btnCamMode) {
+    _btnCamMode.onclick = () => {
+      sfx.click();
+      elev3d.orthoMode = !elev3d.orthoMode;
+      _btnCamMode.textContent = elev3d.orthoMode ? '🎥 正交' : '🎥 透视';
+      _btnCamMode.classList.toggle('active', elev3d.orthoMode);
+      toast(elev3d.orthoMode ? '已切换：正交 3D 剖面视角（无透视变形）' : '已切换：透视 3D 视角（强化地面与纵深）', 'ok');
+    };
+    _btnCamMode.classList.toggle('active', elev3d.orthoMode);
+  }
+  const _btnFPS = document.getElementById('btnFPS');
+  if (_btnFPS) _btnFPS.onclick = () => { sfx.click(); openFPSMode(); };
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f && /\.(glb|gltf)$/i.test(f.name)) loadCustomGLBFromFile(f);
+  });
+  document.getElementById('codexCloseBtn').onclick = closeCodexModal;
+  document.getElementById('codexModal').addEventListener('click', e => { if (e.target.id === 'codexModal') closeCodexModal(); });
+
+
+  // === LAZY-LOADED SPINE 2D SKELETAL CHARACTER: 希儿 (SeeleSpine01, Spine 4.1.24) ===
+  const SEELE_SPINE_ASSETS = {
+    atlasUrl: 'assets/spine/SeeleSpine01.atlas',
+    skelUrl: 'assets/spine/SeeleSpine01.skel',
+    webpUrl: 'assets/spine/SeeleSpine01.webp'
+  };
+
+  const seeleSpine = {
+    ready: false,
+    loading: false,
+    failed: false,
+    canvas: null,
+    ctx: null,
+    renderer: null,
+    skeleton: null,
+    state: null,
+    lastT: 0,
+    bounds: null,
+    animName: 'Attack'
+  };
+
+  function initSeeleSpine() {
+    if (seeleSpine.ready || seeleSpine.loading || seeleSpine.failed) return;
+    if (typeof spine === 'undefined' || !spine.TextureAtlas || !spine.SkeletonBinary) {
+      // Retry softly if CDN script is still loading
+      setTimeout(() => { if (!seeleSpine.ready && !seeleSpine.failed) initSeeleSpine(); }, 800);
+      return;
+    }
+    seeleSpine.loading = true;
+    const loadImg = url => new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = url;
+    });
+
+    Promise.all([
+      fetch(SEELE_SPINE_ASSETS.atlasUrl).then(r => { if (!r.ok) throw new Error('atlas HTTP ' + r.status); return r.text(); }),
+      fetch(SEELE_SPINE_ASSETS.skelUrl).then(r => { if (!r.ok) throw new Error('skel HTTP ' + r.status); return r.arrayBuffer(); }),
+      loadImg(SEELE_SPINE_ASSETS.webpUrl)
+    ]).then(([atlasTxt, skelBuf, img]) => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 280; c.height = 280;
+        const cctx = c.getContext('2d');
+
+        // Build Spine 4.1 TextureAtlas backed by lazily fetched WebP image
+        const atlas = new spine.TextureAtlas(atlasTxt);
+        for (const page of atlas.pages) {
+          page.setTexture(new spine.CanvasTexture(img));
+        }
+
+        const atlasLoader = new spine.AtlasAttachmentLoader(atlas);
+        const skelBin = new spine.SkeletonBinary(atlasLoader);
+        skelBin.scale = 0.25;
+        const skelData = skelBin.readSkeletonData(new Uint8Array(skelBuf));
+
+        const skeleton = new spine.Skeleton(skelData);
+        const stateData = new spine.AnimationStateData(skelData);
+        const animState = new spine.AnimationState(stateData);
+
+        const preferred = skelData.animations.find(a => /attack|idle|stand|loop/i.test(a.name)) || skelData.animations[0];
+        const animName = preferred ? preferred.name : '';
+        if (animName) animState.setAnimation(0, animName, true);
+
+        skeleton.setToSetupPose();
+        skeleton.updateWorldTransform();
+        const offset = new spine.Vector2();
+        const size = new spine.Vector2();
+        skeleton.getBounds(offset, size, []);
+
+        const renderer = new spine.SkeletonRenderer(cctx);
+        renderer.triangleRendering = true;
+
+        seeleSpine.canvas = c;
+        seeleSpine.ctx = cctx;
+        seeleSpine.bounds = { x: offset.x, y: offset.y, w: Math.max(10, size.x), h: Math.max(10, size.y) };
+        seeleSpine.animName = animName;
+
+        // Bake a single crisp static pose ONCE (zero per-frame Spine CPU triangle overhead!)
+        if (animName) { animState.update(0.18); animState.apply(skeleton); }
+        skeleton.updateWorldTransform();
+        const b = seeleSpine.bounds;
+        const sc = Math.min((c.width * 0.86) / b.w, (c.height * 0.88) / b.h);
+        const cx = b.x + b.w * 0.5;
+        cctx.setTransform(1, 0, 0, 1, 0, 0);
+        cctx.clearRect(0, 0, c.width, c.height);
+        cctx.save();
+        cctx.translate(c.width * 0.5, c.height - 12);
+        cctx.scale(sc, -sc);
+        cctx.translate(-cx, -b.y);
+        renderer.draw(skeleton);
+        cctx.restore();
+
+        // Release runtime objects so GC can reclaim them immediately
+        seeleSpine.renderer = null;
+        seeleSpine.skeleton = null;
+        seeleSpine.state = null;
+        seeleSpine.lastT = performance.now();
+        seeleSpine.loading = false;
+        seeleSpine.ready = true;
+      } catch (err) {
+        console.warn('Seele Spine init failed:', err);
+        seeleSpine.loading = false;
+        seeleSpine.failed = true;
+      }
+    }).catch(err => {
+      console.warn('Seele Spine asset fetch failed:', err);
+      seeleSpine.loading = false;
+      seeleSpine.failed = true;
+    });
+  }
+
+  function stepSeeleSpineCanvas() {
+    if (!seeleSpine.ready || !seeleSpine.state || !seeleSpine.skeleton || !seeleSpine.renderer) return;
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - seeleSpine.lastT) / 1000));
+    seeleSpine.lastT = now;
+
+    const cctx = seeleSpine.ctx;
+    const cw = seeleSpine.canvas.width, ch = seeleSpine.canvas.height;
+    cctx.setTransform(1, 0, 0, 1, 0, 0);
+    cctx.clearRect(0, 0, cw, ch);
+
+    seeleSpine.state.update(dt);
+    seeleSpine.state.apply(seeleSpine.skeleton);
+    seeleSpine.skeleton.updateWorldTransform();
+
+    // Auto-frame skeleton inside the 280x280 offscreen canvas with feet near bottom
+    const b = seeleSpine.bounds;
+    const sc = Math.min((cw * 0.86) / b.w, (ch * 0.88) / b.h);
+    const cx = b.x + b.w * 0.5;
+    cctx.save();
+    cctx.translate(cw * 0.5, ch - 12);
+    cctx.scale(sc, -sc);
+    cctx.translate(-cx, -b.y);
+    seeleSpine.renderer.draw(seeleSpine.skeleton);
+    cctx.restore();
+  }
+
+  function drawSeeleDweller(d, x, y, highlight = false) {
+    ctx.save();
+    const dh = getDwellerVisualHeight() * 1.18;
+    const bob = Math.abs(Math.sin(d.walkPhase || 0)) * 1.6;
+    const py = y - bob;
+
+    // Ground contact shadow
+    ctx.fillStyle = highlight ? 'rgba(96,165,250,0.48)' : 'rgba(0,0,0,0.45)';
+    ctx.beginPath(); ctx.ellipse(x, y + 1, 14, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+
+    if (highlight) {
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(x, y + 1, 18, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    if (seeleSpine.ready && seeleSpine.canvas) {
+      ctx.save();
+      ctx.translate(x, py + 4);
+      if (d.dir && d.dir < 0) ctx.scale(-1, 1);
+      ctx.drawImage(seeleSpine.canvas, -dh * 0.62, -dh, dh * 1.24, dh * 1.12);
+      ctx.restore();
+    } else {
+      // Crisp stylized fallback while Spine 4.1 assets finish lazy-loading
+      ctx.save();
+      ctx.translate(x, py);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(-5, -dh * 0.55, 10, dh * 0.55);
+      ctx.fillStyle = '#38bdf8'; ctx.fillRect(-7, -dh * 0.42, 14, dh * 0.14);
+      ctx.fillStyle = '#f5e1d0'; ctx.beginPath(); ctx.arc(0, -dh * 0.68, 7.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#312e81'; ctx.beginPath(); ctx.arc(0, -dh * 0.72, 7.6, Math.PI * 0.9, Math.PI * 2.1); ctx.fill();
+      ctx.restore();
+    }
+
+    const headTop = py - dh * 0.96;
+    ctx.fillStyle = '#93c5fd'; ctx.font = 'bold 10.5px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('🦋★', x, headTop - 3);
+    if (d.hp < 95 || d.rad > 2) {
+      const bw = 24;
+      ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw, 3.8);
+      ctx.fillStyle = '#4ade80'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw * clamp(d.hp / d.maxHp, 0, 1), 3.8);
+    }
+    if (d.sayTimer > 0 && d.say) {
+      ctx.font = 'bold 10px sans-serif';
+      const tw = ctx.measureText(d.say).width + 10;
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.fillRect(x - tw * 0.5, headTop - 25, tw, 15);
+      ctx.fillStyle = '#111827'; ctx.textAlign = 'center';
+      ctx.fillText(d.say, x, headTop - 14);
+    }
+    ctx.restore();
+  }
+
+  function ensureSeeleInVault() {
+    if (state.dwellers.some(d => d.uniqueLook === 'seele' || d.name === '希儿')) return;
+    const room = state.rooms.find(r => r.type === 'science') || state.rooms.find(r => r.type === 'power') || state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door') || state.rooms[0];
+    const seele = makeDweller({
+      name: '希儿',
+      gender: 'F',
+      legend: true,
+      uniqueLook: 'seele',
+      roomId: room ? room.id : null,
+      special: { S:8, P:7, E:6, C:6, I:7, A:9, L:8 },
+      weapon: 'seele_scythe',
+      outfit: 'vault'
+    });
+    seele.uniqueLook = 'seele';
+    seele.weapon = 'seele_scythe';
+    seele.special = { S:8, P:7, E:6, C:6, I:7, A:9, L:8 };
+    seele.say = '随蝴蝶一起消散吧…';
+    seele.sayTimer = 5.5;
+    state.dwellers.push(seele);
+    if (state.codex && state.codex.dweller && !state.codex.dweller.includes('希儿')) {
+      state.codex.dweller.push('希儿');
+    }
+    if (state.codex && state.codex.weapon && !state.codex.weapon.includes('seele_scythe')) {
+      state.codex.weapon.push('seele_scythe');
+    }
+  }
+
+  function ensureEllenInVault() {
+    if (state.dwellers.some(d => d.uniqueLook === 'ellen' || d.name === '艾莲')) return;
+    const room = state.rooms.find(r => r.type === 'diner') || state.rooms.find(r => r.type === 'quarters') || state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door') || state.rooms[0];
+    const ellen = makeDweller({
+      name: '艾莲',
+      gender: 'F',
+      legend: true,
+      uniqueLook: 'ellen',
+      roomId: room ? room.id : null,
+      special: { S:7, P:6, E:5, C:6, I:5, A:9, L:7 },
+      weapon: 'ellen_shears',
+      outfit: 'vault'
+    });
+    ellen.uniqueLook = 'ellen';
+    ellen.weapon = 'ellen_shears';
+    ellen.special = { S:7, P:6, E:5, C:6, I:5, A:9, L:7 };
+    ellen.say = '真麻烦…快点收工吧';
+    ellen.sayTimer = 5;
+    state.dwellers.push(ellen);
+    if (state.codex && state.codex.dweller && !state.codex.dweller.includes('艾莲')) {
+      state.codex.dweller.push('艾莲');
+    }
+  }
+
+  function bootNow() {
+    if (!loadGame()) createInitialState();
+    autoLandscapeCheck();
+    ensureEllenInVault();
+    ensureSeeleInVault();
+    if (typeof runOfflineProgressIfNeeded === 'function') runOfflineProgressIfNeeded();
+    ensureCodex(); updateCodexBadge();
+    initElev3D();
+    resize(); updateUI(); render();
+    if (rafId) cancelAnimationFrame(rafId);
+    lastT = performance.now();
+    rafId = requestAnimationFrame(loop);
+    // Lazy-load Spine assets after first frame paints so initial boot stays instantaneous
+    setTimeout(initSeeleSpine, 60);
+    const initSettings = saveRepo.loadSettings();
+    sfx.muted = Boolean(initSettings.muted);
+    const muteBtn = document.getElementById('btnMute');
+    if (muteBtn) muteBtn.textContent = sfx.muted ? '🔇' : '🔊';
+  }
+  if (document.readyState === 'complete' || document.readyState === 'interactive') {
+    setTimeout(bootNow, 0);
+  } else {
+    window.addEventListener('load', bootNow);
+  }
+
+
+  return {
+    getState: () => state,
+    applyState(nextState) {
+      if (!nextState) return;
+      state = nextState;
+      state.lunchboxes = state.lunchboxes ?? 1;
+      state.invWeapons = state.invWeapons || [];
+      state.invOutfits = state.invOutfits || [];
+      state.invPets = state.invPets || ["dog", "cat"];
+      state.invOthers = state.invOthers || ["coin", "watch"];
+      state.unlockedOutposts = state.unlockedOutposts || [];
+      state.quests = state.quests || makeQuests();
+      if (typeof state.radaway !== "number") state.radaway = 3;
+      nextId = state.nextId || (Math.max(10, ...state.rooms.map(r => r.id), ...state.dwellers.map(d => d.id)) + 1);
+      computeCaps();
+      powerOnline = state.power > 0.5;
+      ensureEllenInVault();
+      ensureSeeleInVault();
+      ensureCodex();
+      updateCodexBadge();
+      if (elev3d) elev3d.roomSig = "";
+      selectedRoomId = null;
+      selectedDwellerId = null;
+      closeInspector();
+      syncVault3DRooms();
+      syncVault3DDwellers();
+      updateUI();
+      render();
+    },
+    requestReset() {
+      document.getElementById("confirmModal")?.classList.add("show");
+    },
+    applyQualityTier(tier) {
+      return applyQualityTier(tier);
+    },
+    setCharacterStyle(style) {
+      const next = setCharacterStyle(style);
+      if (document.getElementById('codexModal')?.classList.contains('show')) {
+        renderCodexModal();
+      }
+      return next;
+    },
+  };
+}

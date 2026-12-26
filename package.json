@@ -1,0 +1,24 @@
+{
+  "name": "vault-42",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vault 42 static web application served via Express on port 3000",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js --prod",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "lint": "tsc --noEmit && node --check server.js && node --check src/runtime/vault-runtime.js && node --check src/render3d/engine.js"
+  },
+  "dependencies": {
+    "@esotericsoftware/spine-canvas": "4.1.56",
+    "@types/node": "^26.6.12",
+    "@types/three": "0.128.0",
+    "express": "^4.21.2",
+    "three": "0.128.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}

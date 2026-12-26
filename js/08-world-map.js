@@ -14,11 +14,18 @@
   };
 
   const WORLD_REGIONS = [
-    { id: 'vault42', name: '避难所 42 号', icon: '☢', wx: -250, wy: 0, unlocked: true, status: '当前所在' },
-    { id: 'region_1', name: '未开放地区', icon: '🔒', wx: -60, wy: -65, unlocked: false, status: '敬请期待' },
-    { id: 'region_2', name: '未开放地区', icon: '🔒', wx: 120, wy: 62, unlocked: false, status: '敬请期待' },
-    { id: 'region_3', name: '未开放地区', icon: '🔒', wx: 290, wy: -52, unlocked: false, status: '敬请期待' }
+    { id: 'vault42', name: '避难所 42 号', icon: '☢', wx: -255, wy: 0, dist: 0, loot: '大本营', isHub: true },
+    { id: 'shop',    name: '废弃便利店',   icon: '🏪', wx: -90, wy: -68, dist: 0.8, loot: '基础补给' },
+    { id: 'gas',     name: '红火箭加油站', icon: '⛽', wx: 65,  wy: 64,  dist: 1.8, loot: '宠物线索' },
+    { id: 'relay',   name: '核能中继站',   icon: '📡', wx: 215, wy: -56, dist: 3.2, loot: '稀有能量' },
+    { id: 'armory',  name: '旧城军火库',   icon: '🪖', wx: 350, wy: 38,  dist: 5.0, loot: '传说装备' }
   ];
+
+  function isRegionUnlocked(r) {
+    if (r.isHub) return true;
+    const list = (state && Array.isArray(state.unlockedOutposts)) ? state.unlockedOutposts : [];
+    return list.includes(r.id);
+  }
 
   const mapCam = {
     x: 20,
@@ -127,39 +134,44 @@
     });
     ctx.setLineDash([]);
 
-    // Dashed route connections
-    ctx.strokeStyle = 'rgba(143, 179, 150, 0.36)';
-    ctx.lineWidth = Math.max(1.2, 1.8 * zoom);
-    ctx.setLineDash([6 * zoom, 5 * zoom]);
-    ctx.beginPath();
+    // Route connections (bright green for unlocked segments, dashed muted for locked)
     for (let i = 0; i < WORLD_REGIONS.length - 1; i++) {
-      const p1 = worldToMapScreen(WORLD_REGIONS[i].wx, WORLD_REGIONS[i].wy);
-      const p2 = worldToMapScreen(WORLD_REGIONS[i + 1].wx, WORLD_REGIONS[i + 1].wy);
+      const a = WORLD_REGIONS[i], b = WORLD_REGIONS[i + 1];
+      const p1 = worldToMapScreen(a.wx, a.wy);
+      const p2 = worldToMapScreen(b.wx, b.wy);
+      const activeSeg = isRegionUnlocked(a) && isRegionUnlocked(b);
+      ctx.beginPath();
+      ctx.strokeStyle = activeSeg ? 'rgba(74, 222, 128, 0.72)' : 'rgba(143, 179, 150, 0.34)';
+      ctx.lineWidth = Math.max(1.2, (activeSeg ? 2.4 : 1.7) * zoom);
+      ctx.setLineDash(activeSeg ? [] : [6 * zoom, 5 * zoom]);
       ctx.moveTo(p1.sx, p1.sy);
       ctx.lineTo(p2.sx, p2.sy);
+      ctx.stroke();
     }
-    ctx.stroke();
     ctx.setLineDash([]);
 
     // Draw region nodes
-    const cardW = 116 * zoom;
-    const cardH = 66 * zoom;
+    const cardW = 122 * zoom;
+    const cardH = 68 * zoom;
     const radius = 10 * zoom;
+    let unlockedCount = 0;
     WORLD_REGIONS.forEach(r => {
+      const unlocked = isRegionUnlocked(r);
+      if (unlocked) unlockedCount++;
       const p = worldToMapScreen(r.wx, r.wy);
       const x = p.sx - cardW * 0.5;
       const y = p.sy - cardH * 0.5;
 
       ctx.save();
       drawRoundRectPath(ctx, x, y, cardW, cardH, radius);
-      if (r.unlocked) {
-        ctx.shadowColor = 'rgba(250, 204, 21, 0.35)';
+      if (unlocked) {
+        ctx.shadowColor = r.isHub ? 'rgba(250, 204, 21, 0.38)' : 'rgba(74, 222, 128, 0.3)';
         ctx.shadowBlur = 14 * zoom;
-        ctx.fillStyle = 'rgba(24, 38, 22, 0.96)';
+        ctx.fillStyle = r.isHub ? 'rgba(24, 38, 22, 0.96)' : 'rgba(15, 35, 27, 0.95)';
         ctx.fill();
         ctx.shadowBlur = 0;
         ctx.lineWidth = Math.max(1.5, 2.2 * zoom);
-        ctx.strokeStyle = '#facc15';
+        ctx.strokeStyle = r.isHub ? '#facc15' : '#4ade80';
         ctx.stroke();
       } else {
         ctx.fillStyle = 'rgba(12, 20, 14, 0.86)';
@@ -174,16 +186,17 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = `${Math.max(11, Math.round(17 * zoom))}px sans-serif`;
-      ctx.fillStyle = r.unlocked ? '#fef08a' : '#8fb396';
-      ctx.fillText(r.icon, p.sx, p.sy - 14 * zoom);
+      ctx.fillStyle = unlocked ? '#fef08a' : '#8fb396';
+      ctx.fillText(unlocked ? r.icon : '🔒', p.sx, p.sy - 15 * zoom);
 
       ctx.font = `800 ${Math.max(9, Math.round(11.5 * zoom))}px sans-serif`;
-      ctx.fillStyle = r.unlocked ? '#facc15' : '#8fb396';
-      ctx.fillText(r.name, p.sx, p.sy + 6 * zoom);
+      ctx.fillStyle = unlocked ? (r.isHub ? '#facc15' : '#86efac') : '#8fb396';
+      ctx.fillText(r.name, p.sx, p.sy + 5 * zoom);
 
       ctx.font = `600 ${Math.max(8, Math.round(9.5 * zoom))}px sans-serif`;
-      ctx.fillStyle = r.unlocked ? '#4ade80' : 'rgba(143, 179, 150, 0.72)';
-      ctx.fillText(r.status, p.sx, p.sy + 21 * zoom);
+      ctx.fillStyle = unlocked ? '#4ade80' : 'rgba(143, 179, 150, 0.72)';
+      const statusTxt = r.isHub ? '当前所在' : (unlocked ? `${r.dist}km · ${r.loot}` : `探索 ${r.dist}km 解锁`);
+      ctx.fillText(statusTxt, p.sx, p.sy + 21 * zoom);
       ctx.restore();
     });
 
@@ -192,9 +205,9 @@
     const zTxt = document.getElementById('mapZoomTxt');
     if (zTxt) zTxt.textContent = Math.round(mapCam.zoom * 100) + '%';
     const sumEl = document.getElementById('mapSummary');
-    if (sumEl) sumEl.textContent = '当前仅开放避难所 42 号，其他地区暂未开放';
+    if (sumEl) sumEl.textContent = '派居民前往废土探险，按推进里程自动解锁新据点与宠物线索';
     const statEl = document.getElementById('mapStatsText');
-    if (statEl) statEl.textContent = '已解锁地区：1';
+    if (statEl) statEl.textContent = `已解锁据点：${unlockedCount} / ${WORLD_REGIONS.length}`;
   }
 
   function mapZoomBy(factor, anchorSx, anchorSy) {
@@ -274,13 +287,17 @@
       if (wasSingleTap) {
         const wPt = mapScreenToWorld(downPos.sx, downPos.sy);
         for (const r of WORLD_REGIONS) {
-          if (Math.abs(wPt.wx - r.wx) <= 58 && Math.abs(wPt.wy - r.wy) <= 33) {
+          if (Math.abs(wPt.wx - r.wx) <= 62 && Math.abs(wPt.wy - r.wy) <= 35) {
             sfx.click();
-            if (r.unlocked) {
+            if (r.isHub) {
               closeMapModal();
               toast('当前已在避难所 42 号', 'ok');
+            } else if (isRegionUnlocked(r)) {
+              closeMapModal();
+              toast(`${r.icon} ${r.name} 已开放 · 掉落方向：${r.loot}`, 'ok');
+              openWasteModal();
             } else {
-              toast('该地区暂未开放，敬请期待');
+              toast(`🔒 需在废土探险推进至 ${r.dist}km 解锁「${r.name}」（${r.loot}）`, 'warn');
             }
             break;
           }

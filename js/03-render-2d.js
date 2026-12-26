@@ -1,13 +1,21 @@
   // ==================== RENDER ====================
+  const bgCanvas = document.getElementById('bgCanvas');
+  const bgCtx = bgCanvas ? bgCanvas.getContext('2d') : null;
   const canvas = document.getElementById('gameCanvas');
-  const ctx = canvas.getContext('2d');
+  let ctx = canvas.getContext('2d');
+  const fgCtx = ctx;
 
   function resize() {
     const stage = document.getElementById('stage');
     const w = stage.clientWidth || 800, h = stage.clientHeight || 520;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (bgCanvas && bgCtx) {
+      bgCanvas.width = Math.round(w * dpr); bgCanvas.height = Math.round(h * dpr);
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    ctx = fgCtx;
     layout.canvasW = w; layout.canvasH = h;
     const padX = Math.max(16, w * 0.025);
     const maxW = w - padX * 2;
@@ -372,7 +380,7 @@
     const y = room.row === 0 ? groundY - cellH * 0.88 : groundY + (room.row - 1) * cellH;
     const w = room.width * cellW;
     const h = room.row === 0 ? cellH * 0.88 : cellH;
-    const hasPower = state.power > 0.5 || room.type === 'power' || room.type === 'door' || room.type === 'elevator';
+    const hasPower = isPowerOnline() || room.type === 'power' || room.type === 'door' || room.type === 'elevator';
     const isSel = selectedRoomId === room.id;
 
     ctx.save();

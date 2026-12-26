@@ -77,6 +77,11 @@
     to { box-shadow: 0 0 12px rgba(248,113,113,0.75); }
   }
   .res-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+  .res-val { display: inline-flex; align-items: baseline; gap: 4px; }
+  .res-rate { font-size: 9.5px; font-weight: 800; letter-spacing: 0.1px; opacity: 0.92; }
+  .res-rate.pos { color: #4ade80; }
+  .res-rate.neg { color: #f87171; }
+  .res-rate.flat { color: var(--muted); }
   .res-bar { height: 6px; border-radius: 3px; background: #172619; overflow: hidden; }
   .res-fill { height: 100%; border-radius: 3px; transition: width 0.25s ease; }
   .fill-power { background: linear-gradient(90deg, #ca8a04, #fde047); }
@@ -123,7 +128,10 @@
   }
   .zoom-btn:hover { background: #264429; border-color: var(--amber); color: var(--amber); }
   #zoomPct { font-size: 11px; font-weight: 700; color: var(--amber); min-width: 34px; text-align: center; }
-  #gameCanvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #bgCanvas, #inline3dLayer, #gameCanvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  #bgCanvas { z-index: 1; pointer-events: none; }
+  #inline3dLayer { z-index: 2; pointer-events: none; overflow: hidden; will-change: transform; }
+  #gameCanvas { z-index: 3; touch-action: none; background: transparent; }
 
   /* Subtle CRT scanline sheen */
   .crt-overlay {
@@ -175,15 +183,29 @@
 
   /* Bottom Bar */
   #bottombar {
+    position: relative;
     flex: 0 0 auto; max-height: 48px;
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
     padding: 4px 8px;
     background: linear-gradient(0deg, #1a291c 0%, #0e1710 100%);
     border-top: 2px solid var(--panel-border);
-    z-index: 22; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+    z-index: 22; flex-wrap: nowrap; overflow: visible; scrollbar-width: none;
   }
   #bottombar::-webkit-scrollbar { display: none; }
-  .tool-group { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .tool-group { display: flex; align-items: center; gap: 5px; flex-shrink: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tool-group::-webkit-scrollbar { display: none; }
+  .view-menu {
+    position: absolute; left: 8px; bottom: calc(100% + 6px);
+    display: none; flex-direction: column; gap: 5px;
+    padding: 6px;
+    background: rgba(12, 20, 14, 0.97);
+    border: 1.5px solid var(--panel-border);
+    border-radius: 10px;
+    box-shadow: 0 10px 26px rgba(0,0,0,0.65);
+    z-index: 32;
+  }
+  .view-menu.show { display: flex; }
+  .view-menu .tool-btn { width: 100%; justify-content: flex-start; }
   .tool-btn {
     display: flex; align-items: center; gap: 4px;
     padding: 6px 9px; border-radius: 8px; flex-shrink: 0;
@@ -498,3 +520,34 @@
     #questMini { display: none; }
     .tool-btn { padding: 7px 9px; font-size: 12px; }
   }
+
+  /* Save Manager & Offline Banner */
+  .sm-summary {
+    font-size: 12.5px; color: var(--text);
+    background: rgba(14, 24, 16, 0.92); border: 1px solid #2e4d31;
+    border-radius: 8px; padding: 8px 10px;
+  }
+  .sm-sec-title { font-size: 11.5px; font-weight: 800; color: var(--amber); margin: 10px 0 6px; }
+  .sm-list { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto; }
+  .sm-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(10, 18, 12, 0.92); border: 1px solid #2f4f33;
+    border-radius: 8px; padding: 7px 10px; font-size: 12px;
+  }
+  .sm-row.sm-invalid { border-color: #7f1d1d; color: #fca5a5; }
+  .sm-lbl { font-weight: 800; color: var(--text); }
+  .sm-meta { font-size: 11px; color: var(--muted); }
+  .sm-empty { font-size: 11.5px; color: var(--muted); padding: 10px; text-align: center; border: 1px dashed #2e4d31; border-radius: 8px; }
+  .sm-confirm {
+    margin: 8px 0; padding: 10px; border-radius: 8px;
+    background: rgba(69, 26, 3, 0.45); border: 1px solid var(--amber);
+  }
+  .sm-footer { margin-top: 10px; padding-top: 8px; border-top: 1px solid #253d28; display: flex; justify-content: flex-end; }
+  .offline-banner {
+    position: absolute; left: 10px; bottom: 54px; z-index: 55;
+    padding: 4px 10px; border-radius: 6px;
+    background: rgba(120, 53, 15, 0.94); border: 1px solid var(--amber);
+    color: #fef3c7; font-size: 11px; font-weight: 700;
+    pointer-events: none;
+  }
+

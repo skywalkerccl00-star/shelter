@@ -83,7 +83,14 @@
     elev3d.inlineCam.projectionMatrixInverse.copy(elev3d.inlineCam.projectionMatrix).invert();
 
     elev3d.renderer.render(elev3d.scene, elev3d.inlineCam);
-    ctx.drawImage(elev3d.renderer.domElement, scrLeft, scrTop, scrW2D, scrH2D);
+    // Keep WebGL canvas layered natively inside #inline3dLayer — zero WebGL->2D copy!
+    const inlineHost = document.getElementById('inline3dLayer');
+    if (inlineHost && elev3d.renderer.domElement.parentNode !== inlineHost) {
+      elev3d.renderer.domElement.style.width = '100%';
+      elev3d.renderer.domElement.style.height = '100%';
+      elev3d.renderer.domElement.style.display = 'block';
+      inlineHost.appendChild(elev3d.renderer.domElement);
+    }
   }
 
   function refreshElev3DModalButtons() {
@@ -186,6 +193,13 @@
     modal.classList.remove('show');
     if (elev3d.renderer && elev3d.renderer.domElement.parentNode) {
       elev3d.renderer.domElement.parentNode.removeChild(elev3d.renderer.domElement);
+    }
+    const inlineHost = document.getElementById('inline3dLayer');
+    if (elev3d.renderer && inlineHost) {
+      elev3d.renderer.domElement.style.width = '100%';
+      elev3d.renderer.domElement.style.height = '100%';
+      elev3d.renderer.domElement.style.display = 'block';
+      inlineHost.appendChild(elev3d.renderer.domElement);
     }
     elev3d.inlineW = 0; elev3d.inlineH = 0;
   }
@@ -395,7 +409,12 @@
       ctx.fillStyle = '#facc15'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('★', x, headTop - 4);
     }
-    if (d.hp < 95 || d.rad > 2) {
+    if (d.downed) {
+      ctx.fillStyle = '#ef4444';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🚑 昏迷', x, headTop - 13);
+    } else if (d.hp < 95 || d.rad > 2) {
       const bw = 24;
       ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw*0.5, headTop - 10, bw, 4);
       ctx.fillStyle = '#4ade80'; ctx.fillRect(x - bw*0.5, headTop - 10, bw * clamp(d.hp / d.maxHp, 0, 1), 4);
@@ -640,23 +659,53 @@
 
   function render() {
     const { canvasW: w, canvasH: h } = layout;
-    ctx.save();
-    // Base dark backdrop + true screen-space distant sky BEFORE foreground camera transform!
-    ctx.fillStyle = '#0b0e0c';
-    ctx.fillRect(0, 0, w, h);
-    if (typeof elev3dReady === 'function' && elev3dReady()) {
-      drawDistantSkyBackdrop(w, h);
+    const use3D = typeof elev3dReady === 'function' && elev3dReady() && !elev3d.modalOpen && !fpsState.open;
+    const sxShake = cameraShake > 0.2 ? rand(-cameraShake, cameraShake) : 0;
+    const syShake = cameraShake > 0.2 ? rand(-cameraShake, cameraShake) : 0;
+    const inlineHost = document.getElementById('inline3dLayer');
+    if (inlineHost) {
+      inlineHost.style.transform = (sxShake || syShake) ? `translate(${sxShake.toFixed(1)}px, ${syShake.toFixed(1)}px)` : '';
     }
-    if (cameraShake > 0.2) ctx.translate(rand(-cameraShake, cameraShake), rand(-cameraShake, cameraShake));
-    ctx.translate(w * 0.5, h * 0.5);
-    ctx.scale(cam.zoom, cam.zoom);
-    ctx.translate(-w * 0.5 - cam.x, -h * 0.5 - cam.y);
-    drawSkyAndGround(w, h);
-    if (elev3dReady()) {
+
+    if (use3D && bgCtx) {
+      // Draw sky + rock strata on bottom #bgCanvas behind native WebGL layer
+      const prevCtx = ctx;
+      ctx = bgCtx;
+      try {
+        ctx.save();
+        ctx.fillStyle = '#0b0e0c';
+        ctx.fillRect(0, 0, w, h);
+        drawDistantSkyBackdrop(w, h);
+        if (sxShake || syShake) ctx.translate(sxShake, syShake);
+        ctx.translate(w * 0.5, h * 0.5);
+        ctx.scale(cam.zoom, cam.zoom);
+        ctx.translate(-w * 0.5 - cam.x, -h * 0.5 - cam.y);
+        drawSkyAndGround(w, h);
+        ctx.restore();
+      } finally {
+        ctx = prevCtx;
+      }
+
       renderVault3DInline();
-      // Keep clean selection outline + ready icon + progress bar overlays on front plane
+
+      // Clear top transparent 2D overlay canvas for HUD outlines, badges, dwellers & VFX
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      if (sxShake || syShake) ctx.translate(sxShake, syShake);
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-w * 0.5 - cam.x, -h * 0.5 - cam.y);
       for (const r of state.rooms) drawRoomOverlay3D(r);
     } else {
+      if (bgCtx) bgCtx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.fillStyle = '#0b0e0c';
+      ctx.fillRect(0, 0, w, h);
+      if (sxShake || syShake) ctx.translate(sxShake, syShake);
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-w * 0.5 - cam.x, -h * 0.5 - cam.y);
+      drawSkyAndGround(w, h);
       for (const r of state.rooms) drawRoom(r);
     }
     drawElevatorCab();
@@ -720,8 +769,18 @@
         drawEllenDweller(d, d.x, d.y, d.id === selectedDwellerId);
       } else if (elev3dReady() && elev3d.dwellersGroup) {
         drawDwellerBadgesOnly(d, d.x, d.y, d.id === selectedDwellerId);
+        continue;
       } else {
         drawDweller(d, d.x, d.y, d.id === selectedDwellerId);
+      }
+      if (d.downed) {
+        const dh = getDwellerVisualHeight() * getDwellerHeightScale(d);
+        ctx.save();
+        ctx.fillStyle = '#ef4444';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🚑 昏迷', d.x, d.y - dh - 13);
+        ctx.restore();
       }
     }
     if (draggingDwellerId) {
