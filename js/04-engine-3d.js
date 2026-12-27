@@ -3741,10 +3741,127 @@
     return g;
   }
 
+  let customContactShadowTex = null;
+  let customContactShadowGeo = null;
+  let customContactShadowMat = null;
+
+  function ensureCustomContactShadow() {
+    if (!customContactShadowTex) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext('2d');
+      if (g) {
+        const grad = g.createRadialGradient(64, 64, 8, 64, 64, 62);
+        grad.addColorStop(0, 'rgba(0,0,0,0.48)');
+        grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 128, 128);
+      }
+      customContactShadowTex = new THREE.CanvasTexture(c);
+      customContactShadowGeo = new THREE.PlaneGeometry(0.95, 0.95);
+      customContactShadowMat = new THREE.MeshBasicMaterial({
+        map: customContactShadowTex,
+        transparent: true,
+        depthWrite: false,
+      });
+    }
+    const shadow = new THREE.Mesh(customContactShadowGeo, customContactShadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(0, 0.015, 0);
+    shadow.renderOrder = 2;
+    shadow.userData = { isContactShadow: true, isSharedGLBAsset: true };
+    return shadow;
+  }
+
+  function convertToUnlitAnimeMaterial(orig, isSkinned) {
+    if (!orig) return orig;
+    if (Array.isArray(orig)) {
+      return orig.map(m => convertToUnlitAnimeMaterial(m, isSkinned));
+    }
+    const hasMap = Boolean(orig.map);
+    if (hasMap && typeof THREE.sRGBEncoding !== 'undefined') {
+      orig.map.encoding = THREE.sRGBEncoding;
+      orig.map.needsUpdate = true;
+    }
+    const baseColor = hasMap
+      ? new THREE.Color(0xe6ecf0)
+      : (orig.color && typeof orig.color.clone === 'function'
+          ? orig.color.clone().multiplyScalar(0.92)
+          : new THREE.Color(0xe6ecf0));
+    const mat = new THREE.MeshBasicMaterial({
+      color: baseColor,
+      map: hasMap ? orig.map : null,
+      transparent: Boolean(orig.transparent),
+      opacity: typeof orig.opacity === 'number' ? orig.opacity : 1,
+      alphaTest: typeof orig.alphaTest === 'number' ? orig.alphaTest : 0,
+      depthWrite: typeof orig.depthWrite === 'boolean' ? orig.depthWrite : !orig.transparent,
+      side: typeof orig.side !== 'undefined' ? orig.side : THREE.FrontSide,
+      skinning: Boolean(isSkinned || orig.skinning),
+      morphTargets: Boolean(orig.morphTargets),
+    });
+    if (orig.name) mat.name = orig.name;
+    mat.userData = { isSharedGLBAsset: true };
+    return mat;
+  }
+
+  function shouldAddAnimeOutline(node) {
+    if (!node || !node.isMesh || !node.geometry) return false;
+    const name = String(node.name || '');
+    if (/(eye|iris|pupil|brow|lash|mouth|glass|halo|alpha|fx|effect|shadow|glow|outline)/i.test(name)) {
+      return false;
+    }
+    const pos = node.geometry.attributes && node.geometry.attributes.position;
+    if (!pos || pos.count === 0 || pos.count > 40000) return false;
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const m of mats) {
+      if (!m) continue;
+      if (m.transparent || (typeof m.alphaTest === 'number' && m.alphaTest > 0.05)) return false;
+    }
+    return true;
+  }
+
+  function makeCustomOutlineMesh(node, outlineMat, outlineSkinMat, modelScale) {
+    const isSkinned = Boolean(node.isSkinnedMesh && node.skeleton);
+    const mat = isSkinned ? outlineSkinMat : outlineMat;
+    let outMesh;
+    if (isSkinned) {
+      const geo = node.geometry.clone();
+      const pos = geo.attributes.position;
+      const norm = geo.attributes.normal;
+      if (pos && norm) {
+        const thick = 0.007 / Math.max(0.0001, modelScale || 1);
+        for (let i = 0; i < pos.count; i++) {
+          pos.setXYZ(
+            i,
+            pos.getX(i) + norm.getX(i) * thick,
+            pos.getY(i) + norm.getY(i) * thick,
+            pos.getZ(i) + norm.getZ(i) * thick
+          );
+        }
+        pos.needsUpdate = true;
+      }
+      outMesh = new THREE.SkinnedMesh(geo, mat);
+      outMesh.bind(node.skeleton, node.bindMatrix);
+      outMesh.frustumCulled = false;
+    } else {
+      outMesh = new THREE.Mesh(node.geometry, mat);
+      outMesh.scale.setScalar(1.015);
+    }
+    outMesh.name = `${node.name || 'mesh'}_outline`;
+    outMesh.castShadow = false;
+    outMesh.receiveShadow = false;
+    outMesh.renderOrder = 0;
+    outMesh.userData = { isOutlineHull: true, isSharedGLBAsset: true };
+    return outMesh;
+  }
+
   function makeCustomGLBDweller3D(template) {
     const g = new THREE.Group();
     const clone = template.clone(true);
     g.add(clone);
+    g.add(ensureCustomContactShadow());
     g.userData = { isCustomGLB: true, baseScale: template.userData.baseScale || 1 };
     return g;
   }
@@ -3766,19 +3883,53 @@
           const box = new THREE.Box3().setFromObject(model);
           const size = new THREE.Vector3(); box.getSize(size);
           const center = new THREE.Vector3(); box.getCenter(center);
-          // Auto-normalize ANY GLB (cm or m) to exact 1.68m Vault adult height, feet at y = 0!
+          // Auto-normalize ANY GLB (cm or m) to exact 1.60m Vault adult height, feet at y = 0!
           const targetH = 1.60;
           const sc = targetH / Math.max(0.001, size.y);
           model.scale.setScalar(sc);
           model.position.set(-center.x * sc, -box.min.y * sc, -center.z * sc);
           model.userData.baseScale = sc;
+
+          const outlineTargets = [];
           model.traverse(node => {
-            if (node.isMesh) {
-              node.castShadow = true;
-              node.receiveShadow = true;
-              if (node.material) node.material.side = THREE.FrontSide;
-            }
+            if (!node.isMesh) return;
+            node.castShadow = false;
+            node.receiveShadow = false;
+            node.material = convertToUnlitAnimeMaterial(node.material, Boolean(node.isSkinnedMesh));
+            if (node.isSkinnedMesh) node.frustumCulled = false;
+            if (shouldAddAnimeOutline(node)) outlineTargets.push(node);
           });
+
+          if (outlineTargets.length > 0) {
+            const outlineMat = new THREE.MeshBasicMaterial({
+              color: 0x1b2028,
+              side: THREE.BackSide,
+              transparent: true,
+              opacity: 0.72,
+            });
+            const outlineSkinMat = new THREE.MeshBasicMaterial({
+              color: 0x1b2028,
+              side: THREE.BackSide,
+              transparent: true,
+              opacity: 0.72,
+              skinning: true,
+            });
+            outlineMat.userData = { isSharedGLBAsset: true };
+            outlineSkinMat.userData = { isSharedGLBAsset: true };
+            for (const target of outlineTargets) {
+              if (!target.parent) continue;
+              const outMesh = makeCustomOutlineMesh(target, outlineMat, outlineSkinMat, sc);
+              outMesh.position.copy(target.position);
+              outMesh.quaternion.copy(target.quaternion);
+              if (!target.isSkinnedMesh) {
+                outMesh.scale.copy(target.scale).multiplyScalar(1.015);
+              } else {
+                outMesh.scale.copy(target.scale);
+              }
+              target.parent.add(outMesh);
+            }
+          }
+
           elev3d.customGLBTemplate = model;
           elev3d.customGLBName = file.name.replace(/\.glb$|\.gltf$/i, '');
           // Clear cached meshes so hero dweller (Ellen or first resident) swaps instantly!
@@ -3833,7 +3984,10 @@
       const wantCustom = !!(elev3d.customGLBTemplate && d.id === heroId);
       let entry = elev3d.dwellerMeshes.get(d.id);
       if (!entry || entry.wantCustom !== wantCustom || (!wantCustom && entry.outfitKey !== (d.outfit || 'vault'))) {
-        if (entry) { dg.remove(entry.obj); disposeObject3D(entry.obj); }
+        if (entry) {
+          dg.remove(entry.obj);
+          if (!entry.wantCustom) disposeObject3D(entry.obj);
+        }
         const obj = wantCustom ? makeCustomGLBDweller3D(elev3d.customGLBTemplate) : makeProceduralDweller3D(d);
         dg.add(obj);
         entry = { obj, wantCustom, outfitKey: d.outfit || 'vault' };
@@ -3842,21 +3996,26 @@
       const rm = getRoomById(d.roomId);
       const cellX = (d.x - layout.x0) / Math.max(1, layout.cellW);
       const wx = (cellX - COLS * 0.5) * elev3d.UNIT_W;
-      const yFloor = rm ? (roomCellBounds3D(rm.row).yBot + 0.14) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + 0.14);
-      const bob = Math.abs(Math.sin(d.walkPhase || 0)) * 0.06;
+      const floorPad = wantCustom ? 0.12 : 0.14;
+      const yFloor = rm ? (roomCellBounds3D(rm.row).yBot + floorPad) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + floorPad);
+      const bob = Math.abs(Math.sin(d.walkPhase || 0)) * (wantCustom ? 0.035 : 0.06);
       const hs = getDwellerHeightScale(d);
       const _hsEff = hs * (wantCustom ? 1.0 : (1.60 / 1.70));
       entry.obj.scale.set(_hsEff, _hsEff, _hsEff);
       // Split residents into two distinct depth activity lanes (front walkway vs back workspace)
       const isBackLane = !wantCustom && ((d.id || 0) % 2 === 1);
       const laneOffset = (((d.id || 0) >> 1) % 3 - 1) * 0.12;
-      const wz = wantCustom ? 0.52 : (isBackLane ? (-0.62 + laneOffset) : (0.62 + laneOffset));
+      const wz = wantCustom ? 0.74 : (isBackLane ? (-0.62 + laneOffset) : (0.62 + laneOffset));
       entry.obj.position.set(wx, yFloor + bob, wz);
-      const targetYaw = (d.dir && d.dir < 0) ? -Math.PI * 0.45 : (d.dir && d.dir > 0) ? Math.PI * 0.45 : 0;
+      const moving = Math.abs((d.targetX || d.x) - d.x) > 1.5;
+      const targetYaw = wantCustom
+        ? (moving
+            ? ((d.dir && d.dir < 0) ? -Math.PI * 0.35 : (d.dir && d.dir > 0) ? Math.PI * 0.35 : 0)
+            : ((d.dir && d.dir < 0) ? -0.22 : (d.dir && d.dir > 0) ? 0.22 : 0))
+        : ((d.dir && d.dir < 0) ? -Math.PI * 0.45 : (d.dir && d.dir > 0) ? Math.PI * 0.45 : 0);
       entry.obj.rotation.y += (targetYaw - entry.obj.rotation.y) * 0.18;
 
       if (!wantCustom && entry.obj.userData.legLPivot) {
-        const moving = Math.abs((d.targetX || d.x) - d.x) > 1.5;
         const swing = moving ? Math.sin(d.walkPhase || 0) * 0.55 : Math.sin(globalT * 1.8 + d.id) * 0.04;
         entry.obj.userData.legLPivot.rotation.x = swing;
         entry.obj.userData.legRPivot.rotation.x = -swing;
@@ -3868,7 +4027,7 @@
     for (const [id, entry] of elev3d.dwellerMeshes) {
       if (!activeIds.has(id)) {
         dg.remove(entry.obj);
-        disposeObject3D(entry.obj);
+        if (!entry.wantCustom) disposeObject3D(entry.obj);
         elev3d.dwellerMeshes.delete(id);
       }
     }

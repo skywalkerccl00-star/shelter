@@ -1,6 +1,7 @@
 // Vault 42 Modular Runtime Entry (bundled by Vite, backed by typed src/core & src/render3d)
 import { createVault3DEngine } from "../render3d/engine.js";
 import { afterDraw } from "../render3d/quality";
+import { createSpineSpriteCache, SEELE_FORM_META } from "./spine-sprite-cache";
 
 export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, initialQualityTier, initialCharacterStyle }) {
 // ==================== CONFIG ====================
@@ -25,6 +26,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   const WEAPONS = [
     { id:'ellen_shears', name:'巨型剪刀刃', dmg:22, atkType:'物理', crit:22, cdmg:65, icon:'✂️', rarity:'legend' },
     { id:'seele_scythe', name:'蓝蝴蝶镰刀', dmg:24, atkType:'量子', crit:24, cdmg:70, icon:'🦋', rarity:'legend' },
+    { id:'dark_seele_claw', name:'彼岸猩红爪', dmg:26, atkType:'量子', crit:28, cdmg:75, icon:'🩸', rarity:'legend' },
+    { id:'logic_reason', name:'「逻辑与理性」', dmg:25, atkType:'能量', crit:24, cdmg:72, icon:'🔫', rarity:'legend' },
     { id:'fist',    name:'徒手',       dmg:3,  atkType:'物理', crit:0,  cdmg:0,  icon:'👊', rarity:'common' },
     { id:'pistol',  name:'10mm手枪',   dmg:6,  atkType:'物理', crit:5,  cdmg:10, icon:'🔫', rarity:'common' },
     { id:'shotgun', name:'霰弹枪',     dmg:10, atkType:'物理', crit:8,  cdmg:25, icon:'💥', rarity:'rare' },
@@ -63,7 +66,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
 
     const MALE_NAMES = ['林默','陈昊','赵凯','周铭','张毅','王烁','陆远','吴越','孙浩','郑航','马俊','许诺','沈舟','叶凡'];
   const FEMALE_NAMES = ['苏晴','林溪','顾瑶','沈薇','唐欣','白露','叶知','程夏','许安','宋琪','安然','温宁','楚灵'];
-  const LEGEND_NAMES = ['艾莲','希儿','核爆老兵·凯撒','蓝衣博士·艾琳','废土传奇·零号','辐射猎手·诺拉'];
+  const LEGEND_NAMES = ['艾莲','希儿','黑希儿','优香','核爆老兵·凯撒','蓝衣博士·艾琳','废土传奇·零号','辐射猎手·诺拉'];
   const HAIR_COLORS = ['#2b1b12','#5a3a22','#a8763e','#d4b46a','#1f2937','#7c2d12','#4c1d95'];
   const SKIN_COLORS = ['#f6d5b8','#e8bc96','#d6a17a','#f0cfb0','#c88e65'];
 
@@ -961,89 +964,84 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
 
   // ==================== DWELLER PROFILE CARD ====================
   function renderSeeleFullBodySVG(d) {
+    const isDark = d && (d.uniqueLook === 'dark_seele' || d.name === '黑希儿');
+    const form = isDark ? '03' : (d && (d.seeleForm === '02' || d.seeleForm === '04') ? d.seeleForm : '01');
+    const pal = form === '03'
+      ? { h1:'#27212e', h2:'#18141c', h3:'#09090b', d1:'#27272a', d2:'#18181b', d3:'#09090b', stroke:'#ef4444', trim:'#991b1b', eye:'#ef4444', bow:'#e11d48', glow:'rgba(239,68,68,0.42)', clip:'#ef4444', b1:'#fda4af', b2:'#ef4444' }
+      : form === '02'
+        ? { h1:'#334155', h2:'#1e293b', h3:'#0f172a', d1:'#f8fafc', d2:'#e2e8f0', d3:'#cbd5e1', stroke:'#3b82f6', trim:'#dbeafe', eye:'#2563eb', bow:'#3b82f6', glow:'rgba(96,165,250,0.40)', clip:'#e2e8f0', b1:'#bfdbfe', b2:'#60a5fa' }
+        : form === '04'
+          ? { h1:'#818cf8', h2:'#6366a8', h3:'#312e81', d1:'#eef2ff', d2:'#cbd5f5', d3:'#93c5fd', stroke:'#7dd3fc', trim:'#e0f2fe', eye:'#60a5fa', bow:'#7dd3fc', glow:'rgba(125,211,252,0.48)', clip:'#7dd3fc', b1:'#e0f2fe', b2:'#7dd3fc' }
+          : { h1:'#312e81', h2:'#1e1b4b', h3:'#0f172a', d1:'#1e3a8a', d2:'#172554', d3:'#0f172a', stroke:'#60a5fa', trim:'#e0f2fe', eye:'#38bdf8', bow:'#38bdf8', glow:'rgba(56,189,248,0.45)', clip:'#38bdf8', b1:'#7dd3fc', b2:'#38bdf8' };
     return `<svg viewBox="0 0 110 135" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;display:block;overflow:visible">
       <defs>
-        <linearGradient id="seHair" x1="0" y1="0" x2="0.4" y2="1">
-          <stop offset="0%" stop-color="#312e81"/>
-          <stop offset="55%" stop-color="#1e1b4b"/>
-          <stop offset="100%" stop-color="#0f172a"/>
+        <linearGradient id="seHair_${form}" x1="0" y1="0" x2="0.4" y2="1">
+          <stop offset="0%" stop-color="${pal.h1}"/>
+          <stop offset="55%" stop-color="${pal.h2}"/>
+          <stop offset="100%" stop-color="${pal.h3}"/>
         </linearGradient>
-        <linearGradient id="seDress" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#1e3a8a"/>
-          <stop offset="60%" stop-color="#172554"/>
-          <stop offset="100%" stop-color="#0f172a"/>
+        <linearGradient id="seDress_${form}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${pal.d1}"/>
+          <stop offset="60%" stop-color="${pal.d2}"/>
+          <stop offset="100%" stop-color="${pal.d3}"/>
         </linearGradient>
-        <linearGradient id="seBlade" x1="0" y1="0" x2="1" y2="0.6">
-          <stop offset="0%" stop-color="#e0f2fe"/>
-          <stop offset="45%" stop-color="#38bdf8"/>
-          <stop offset="100%" stop-color="#6366f1"/>
+        <linearGradient id="seBlade_${form}" x1="0" y1="0" x2="1" y2="0.6">
+          <stop offset="0%" stop-color="${pal.trim}"/>
+          <stop offset="45%" stop-color="${pal.eye}"/>
+          <stop offset="100%" stop-color="${pal.stroke}"/>
         </linearGradient>
-        <radialGradient id="seGlow" cx="50%" cy="45%" r="50%">
-          <stop offset="0%" stop-color="rgba(56,189,248,0.45)"/>
-          <stop offset="100%" stop-color="rgba(56,189,248,0)"/>
+        <radialGradient id="seGlow_${form}" cx="50%" cy="45%" r="50%">
+          <stop offset="0%" stop-color="${pal.glow}"/>
+          <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
         </radialGradient>
       </defs>
-      <!-- Ambient quantum glow -->
-      <circle cx="55" cy="64" r="46" fill="url(#seGlow)"/>
-      <!-- Iconic Blue Butterfly Scythe behind Seele -->
+      <circle cx="55" cy="64" r="46" fill="url(#seGlow_${form})"/>
       <g>
         <line x1="22" y1="126" x2="88" y2="20" stroke="#475569" stroke-width="3.6" stroke-linecap="round"/>
-        <line x1="22" y1="126" x2="88" y2="20" stroke="#93c5fd" stroke-width="1" stroke-linecap="round" opacity="0.65"/>
-        <path d="M88 20 C68 6, 36 8, 18 28 C38 22, 60 22, 76 34 Z" fill="url(#seBlade)" stroke="#bae6fd" stroke-width="1.2"/>
-        <circle cx="88" cy="20" r="4" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="1.2"/>
+        <line x1="22" y1="126" x2="88" y2="20" stroke="${pal.b1}" stroke-width="1" stroke-linecap="round" opacity="0.65"/>
+        <path d="M88 20 C68 6, 36 8, 18 28 C38 22, 60 22, 76 34 Z" fill="url(#seBlade_${form})" stroke="${pal.trim}" stroke-width="1.2"/>
+        <circle cx="88" cy="20" r="4" fill="${pal.eye}" stroke="${pal.trim}" stroke-width="1.2"/>
       </g>
-      <!-- Flowing back indigo hair -->
-      <path d="M31 44 C26 68, 22 92, 29 108 C35 96, 38 78, 40 66 Z" fill="url(#seHair)"/>
-      <path d="M79 44 C84 68, 88 92, 81 108 C75 96, 72 78, 70 66 Z" fill="url(#seHair)"/>
-      <!-- Boots & Legs -->
+      <path d="M31 44 C26 68, 22 92, 29 108 C35 96, 38 78, 40 66 Z" fill="url(#seHair_${form})"/>
+      <path d="M79 44 C84 68, 88 92, 81 108 C75 96, 72 78, 70 66 Z" fill="url(#seHair_${form})"/>
+      ${form === '04' ? `<path d="M24 44 C18 78, 20 112, 30 124 L80 124 C90 112, 92 78, 86 44 Z" fill="url(#seHair_${form})" opacity="0.92"/>` : ''}
       <rect x="44" y="96" width="8" height="24" rx="3" fill="#fde6d8"/>
       <rect x="58" y="96" width="8" height="24" rx="3" fill="#fde6d8"/>
       <path d="M43 108 h10 v17 c0 3 -2 4 -5 4 s-5 -1 -5 -4 z" fill="#1e293b"/>
       <path d="M57 108 h10 v17 c0 3 -2 4 -5 4 s-5 -1 -5 -4 z" fill="#1e293b"/>
-      <rect x="43" y="109" width="10" height="2.4" fill="#38bdf8"/>
-      <rect x="57" y="109" width="10" height="2.4" fill="#38bdf8"/>
-      <!-- Navy & Cyan Layered Dress -->
-      <path d="M40 72 L70 72 L81 101 Q55 108 29 101 Z" fill="url(#seDress)" stroke="#60a5fa" stroke-width="1.1"/>
-      <path d="M36 97 Q55 105 74 97 L77 102 Q55 110 33 102 Z" fill="#e0f2fe" opacity="0.82"/>
-      <!-- Torso & Collar -->
-      <path d="M43 56 L67 56 L70 75 L40 75 Z" fill="#1e3a8a"/>
+      <rect x="43" y="109" width="10" height="2.4" fill="${pal.eye}"/>
+      <rect x="57" y="109" width="10" height="2.4" fill="${pal.eye}"/>
+      <path d="M40 72 L70 72 L81 101 Q55 108 29 101 Z" fill="url(#seDress_${form})" stroke="${pal.stroke}" stroke-width="1.1"/>
+      <path d="M36 97 Q55 105 74 97 L77 102 Q55 110 33 102 Z" fill="${pal.trim}" opacity="0.82"/>
+      <path d="M43 56 L67 56 L70 75 L40 75 Z" fill="${pal.d1}"/>
       <path d="M47 56 L55 68 L63 56 Z" fill="#f8fafc"/>
-      <!-- Ribbon bow at chest -->
-      <path d="M55 63 L48 59 L48 67 Z M55 63 L62 59 L62 67 Z" fill="#38bdf8"/>
-      <circle cx="55" cy="63" r="2.2" fill="#e0f2fe"/>
-      <!-- Arms -->
-      <path d="M43 58 L33 76 L39 79 L46 65 Z" fill="#1e3a8a"/>
-      <path d="M67 58 L77 76 L71 79 L64 65 Z" fill="#1e3a8a"/>
+      <path d="M55 63 L48 59 L48 67 Z M55 63 L62 59 L62 67 Z" fill="${pal.bow}"/>
+      <circle cx="55" cy="63" r="2.2" fill="${pal.trim}"/>
+      <path d="M43 58 L33 76 L39 79 L46 65 Z" fill="${pal.d1}"/>
+      <path d="M67 58 L77 76 L71 79 L64 65 Z" fill="${pal.d1}"/>
       <circle cx="35.5" cy="78" r="3.4" fill="#fde6d8"/>
       <circle cx="74.5" cy="78" r="3.4" fill="#fde6d8"/>
-      <!-- Neck & Face -->
       <rect x="51.5" y="48" width="7" height="10" fill="#fde6d8"/>
       <ellipse cx="55" cy="39" rx="14.5" ry="15.5" fill="#fff0e6"/>
-      <!-- Soft blush -->
       <ellipse cx="46" cy="43" rx="3" ry="1.6" fill="#fda4af" opacity="0.45"/>
       <ellipse cx="64" cy="43" rx="3" ry="1.6" fill="#fda4af" opacity="0.45"/>
-      <!-- Luminous Cerulean Eyes -->
       <ellipse cx="49" cy="40" rx="2.9" ry="3.7" fill="#0f172a"/>
       <ellipse cx="61" cy="40" rx="2.9" ry="3.7" fill="#0f172a"/>
-      <ellipse cx="49" cy="41.2" rx="2.1" ry="2.2" fill="#38bdf8"/>
-      <ellipse cx="61" cy="41.2" rx="2.1" ry="2.2" fill="#38bdf8"/>
+      <ellipse cx="49" cy="41.2" rx="2.1" ry="2.2" fill="${pal.eye}"/>
+      <ellipse cx="61" cy="41.2" rx="2.1" ry="2.2" fill="${pal.eye}"/>
       <circle cx="48" cy="38.2" r="1.2" fill="#ffffff"/>
       <circle cx="60" cy="38.2" r="1.2" fill="#ffffff"/>
-      <!-- Subtle smile -->
-      <path d="M52.5 47 Q55 49 57.5 47" stroke="#9f1239" stroke-width="1.2" fill="none" stroke-linecap="round"/>
-      <!-- Front bangs & bob hair -->
-      <path d="M36 42 C34 25, 44 17, 55 17 C66 17, 76 25, 74 42 C72 34, 67 28, 63 27 L61 36 L55 28 L49 36 L47 27 C42 29, 38 35, 36 42 Z" fill="url(#seHair)"/>
-      <path d="M40 24 Q55 18 70 24" stroke="#6366f1" stroke-width="1.4" fill="none" opacity="0.55"/>
-      <!-- Glowing Blue Butterfly Hairclip -->
-      <g transform="translate(69,24) rotate(18)">
-        <path d="M0 0 C-7 -7, -11 1, -2 2 Z M0 0 C7 -7, 11 1, 2 2 Z M0 1 C-6 3, -7 9, -1 5 Z M0 1 C6 3, 7 9, 1 5 Z" fill="#38bdf8" stroke="#e0f2fe" stroke-width="0.6"/>
+      <path d="M52.5 47 Q55 ${form === '03' ? 45.5 : 49} 57.5 47" stroke="#9f1239" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+      <path d="M36 42 C34 25, 44 17, 55 17 C66 17, 76 25, 74 42 C72 34, 67 28, 63 27 L61 36 L55 28 L49 36 L47 27 C42 29, 38 35, 36 42 Z" fill="url(#seHair_${form})"/>
+      <path d="M40 24 Q55 18 70 24" stroke="${pal.stroke}" stroke-width="1.4" fill="none" opacity="0.55"/>
+      <g transform="translate(${form === '02' ? 69 : 41},24) rotate(${form === '02' ? 18 : -18})">
+        <path d="M0 0 C-7 -7, -11 1, -2 2 Z M0 0 C7 -7, 11 1, 2 2 Z M0 1 C-6 3, -7 9, -1 5 Z M0 1 C6 3, 7 9, 1 5 Z" fill="${pal.clip}" stroke="${pal.trim}" stroke-width="0.6"/>
       </g>
-      <!-- Floating mini blue butterflies -->
       <g transform="translate(22,48) rotate(-18) scale(0.75)" opacity="0.9">
-        <path d="M0 0 C-7 -6, -9 2, -1 2 Z M0 0 C7 -6, 9 2, 1 2 Z" fill="#7dd3fc"/>
+        <path d="M0 0 C-7 -6, -9 2, -1 2 Z M0 0 C7 -6, 9 2, 1 2 Z" fill="${pal.b1}"/>
       </g>
       <g transform="translate(88,68) rotate(22) scale(0.65)" opacity="0.85">
-        <path d="M0 0 C-7 -6, -9 2, -1 2 Z M0 0 C7 -6, 9 2, 1 2 Z" fill="#38bdf8"/>
+        <path d="M0 0 C-7 -6, -9 2, -1 2 Z M0 0 C7 -6, 9 2, 1 2 Z" fill="${pal.b2}"/>
       </g>
     </svg>`;
   }
@@ -1198,9 +1196,83 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     </svg>`;
   }
 
+  function renderYuukaFullBodySVG() {
+    return `<svg class="dc-fullbody-svg" viewBox="0 0 110 132" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="ykHair" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#4c4878"/>
+          <stop offset="100%" stop-color="#2c2952"/>
+        </linearGradient>
+        <linearGradient id="ykJacket" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1e293b"/>
+          <stop offset="100%" stop-color="#0f172a"/>
+        </linearGradient>
+        <linearGradient id="ykHalo" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#38bdf8"/>
+          <stop offset="50%" stop-color="#e0f2fe"/>
+          <stop offset="100%" stop-color="#22d3ee"/>
+        </linearGradient>
+      </defs>
+      <g>
+        <!-- Floor shadow -->
+        <ellipse cx="55" cy="124" rx="22" ry="4" fill="rgba(15,23,42,0.35)"/>
+        <!-- Glowing cyan Millennium halo -->
+        <ellipse cx="55" cy="13" rx="20" ry="4.6" fill="none" stroke="url(#ykHalo)" stroke-width="2.4"/>
+        <ellipse cx="55" cy="13" rx="13" ry="2.2" fill="none" stroke="#7dd3fc" stroke-width="1.2" opacity="0.85"/>
+        <!-- Twin-tails -->
+        <path d="M36,30 C22,38 17,64 25,92 C28,84 31,72 34,62 Z" fill="url(#ykHair)" stroke="#1e1b4b" stroke-width="0.8"/>
+        <path d="M74,30 C88,38 93,64 85,92 C82,84 79,72 76,62 Z" fill="url(#ykHair)" stroke="#1e1b4b" stroke-width="0.8"/>
+        <!-- Hair ties -->
+        <rect x="31" y="29" width="7" height="4" rx="2" fill="#38bdf8"/>
+        <rect x="72" y="29" width="7" height="4" rx="2" fill="#38bdf8"/>
+        <!-- Legs & loafers -->
+        <rect x="44" y="92" width="8.5" height="24" rx="4" fill="#fde6d2"/>
+        <rect x="57.5" y="92" width="8.5" height="24" rx="4" fill="#fde6d2"/>
+        <rect x="43.5" y="106" width="9.5" height="11" rx="2" fill="#f8fafc"/>
+        <rect x="57" y="106" width="9.5" height="11" rx="2" fill="#f8fafc"/>
+        <ellipse cx="48" cy="120" rx="6.5" ry="3.5" fill="#1e293b"/>
+        <ellipse cx="62" cy="120" rx="6.5" ry="3.5" fill="#1e293b"/>
+        <!-- Pleated skirt -->
+        <path d="M38,79 L72,79 L77,95 L33,95 Z" fill="#1e293b" stroke="#0f172a" stroke-width="0.9"/>
+        <path d="M40,92 L70,92" stroke="#38bdf8" stroke-width="1.3"/>
+        <!-- Shirt & Millennium blazer -->
+        <path d="M39,51 L71,51 L75,80 L35,80 Z" fill="url(#ykJacket)" stroke="#0f172a" stroke-width="0.9"/>
+        <path d="M48,51 L62,51 L58,72 L52,72 Z" fill="#f8fafc"/>
+        <path d="M53.5,52 L56.5,52 L57.5,64 L55,67 L52.5,64 Z" fill="#2563eb"/>
+        <path d="M43,53 L47,53 L46,56 L42,56 Z" fill="#38bdf8"/>
+        <!-- Arms -->
+        <path d="M39,53 L31,73 L36,76 L43,59 Z" fill="#1e293b"/>
+        <path d="M71,53 L79,73 L74,76 L67,59 Z" fill="#1e293b"/>
+        <circle cx="33.5" cy="75.5" r="3.2" fill="#fde6d2"/>
+        <circle cx="76.5" cy="75.5" r="3.2" fill="#fde6d2"/>
+        <!-- Head & face -->
+        <path d="M40,29 C40,21 70,21 70,29 C70,41 63.5,48 55,48 C46.5,48 40,41 40,29 Z" fill="#fde6d2" stroke="#c89e82" stroke-width="0.7"/>
+        <ellipse cx="45.5" cy="39" rx="3" ry="1.4" fill="#fca5a5" opacity="0.4"/>
+        <ellipse cx="64.5" cy="39" rx="3" ry="1.4" fill="#fca5a5" opacity="0.4"/>
+        <!-- Bright violet-blue eyes -->
+        <ellipse cx="48" cy="34.5" rx="2.6" ry="3" fill="#4f46e5"/>
+        <circle cx="48" cy="34.8" r="1.2" fill="#1e1b4b"/>
+        <circle cx="47.2" cy="33.4" r="0.9" fill="#fff"/>
+        <ellipse cx="62" cy="34.5" rx="2.6" ry="3" fill="#4f46e5"/>
+        <circle cx="62" cy="34.8" r="1.2" fill="#1e1b4b"/>
+        <circle cx="61.2" cy="33.4" r="0.9" fill="#fff"/>
+        <path d="M44.5,31.2 Q48,29.5 51.2,31.5" fill="none" stroke="#1e1b4b" stroke-width="1.3" stroke-linecap="round"/>
+        <path d="M58.8,31.5 Q62,29.5 65.5,31.2" fill="none" stroke="#1e1b4b" stroke-width="1.3" stroke-linecap="round"/>
+        <path d="M52,42 Q55,44 58,42" fill="none" stroke="#9f1239" stroke-width="1" stroke-linecap="round"/>
+        <!-- Bangs -->
+        <path d="M37,29 C40,19 70,19 73,29 L70,35 L66,27 L61,34 L55,25 L49,34 L44,27 L40,35 Z" fill="url(#ykHair)" stroke="#1e1b4b" stroke-width="0.8"/>
+      </g>
+    </svg>`;
+  }
+
   function renderDwellerFullBodySVG(d) {
-    if (d && (d.uniqueLook === 'seele' || d.name === '希儿')) return renderSeeleFullBodySVG(d);
+    if (d && (d.uniqueLook === 'dark_seele' || d.name === '黑希儿' || d.uniqueLook === 'seele' || d.name === '希儿')) return renderSeeleFullBodySVG(d);
     if (d && (d.uniqueLook === 'ellen' || d.name === '艾莲')) return renderEllenFullBodySVG(d);
+    if (d && (d.uniqueLook === 'yuuka' || d.name === '优香')) {
+      const portraitUrl = typeof captureDwellerPortrait === 'function' ? captureDwellerPortrait(d) : null;
+      if (portraitUrl) return `<img class="cdx-portrait-img" style="width:100%;height:100%;object-fit:cover;border-radius:6px;" src="${portraitUrl}" alt="${d.name || '优香'}" />`;
+      return renderYuukaFullBodySVG();
+    }
     const o = getOutfit(d.outfit);
     const pt = getPet(d.pet);
     const ot = getOther(d.other);
@@ -1365,6 +1437,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
         </div>
       </div>
 
+      ${(d.uniqueLook === 'seele' || d.name === '希儿') && d.uniqueLook !== 'dark_seele' && d.name !== '黑希儿' ? `
+      <div class="seele-form-row">
+        <span class="seele-form-lbl">🦋 形态切换：</span>
+        ${[['01','蓝紫日常'],['02','表希儿·白裙'],['04','生死律装']].map(([id, lbl]) =>
+          `<button type="button" class="seele-form-btn${(d.seeleForm || '01') === id ? ' active' : ''}" data-seele-form="${id}">${lbl}</button>`
+        ).join('')}
+      </div>` : ''}
       <div class="insp-btns">
         <button class="insp-btn" id="dcBtnHeal" ${state.stim <= 0 || (!d.downed && d.hp >= d.maxHp) ? 'disabled' : ''} ${d.downed ? 'style="border-color:#ef4444;color:#fca5a5;"' : ''}>${d.downed ? '🚑 急救' : '💉 治疗针'} (${state.stim})</button>
         <button class="insp-btn" id="dcBtnRad" ${(state.radaway || 0) <= 0 || (d.rad || 0) <= 0 ? 'disabled' : ''} style="border-color:#a3e635;color:#bef264;">☢ 消辐宁 (${state.radaway || 0})</button>
@@ -1374,6 +1453,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       </div>
     `;
 
+    body.querySelectorAll('[data-seele-form]').forEach(btn => {
+      btn.onclick = () => { sfx.click(); setSeeleForm(btn.getAttribute('data-seele-form')); };
+    });
     document.getElementById('dcGearW').onclick = () => openGearModal(d.id, 'weapon');
     document.getElementById('dcGearO').onclick = () => openGearModal(d.id, 'outfit');
     document.getElementById('dcGearP').onclick = () => openGearModal(d.id, 'pet');
@@ -1654,7 +1736,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
           let extra = '';
           if (isElite) {
             if (Math.random() < 0.5) {
-              const rareW = pick(WEAPONS.filter(x => x.rarity === 'rare' || x.rarity === 'legend').filter(x => x.id !== 'ellen_shears' && x.id !== 'seele_scythe'));
+              const rareW = pick(WEAPONS.filter(x => x.rarity === 'rare' || x.rarity === 'legend').filter(x => x.id !== 'ellen_shears' && x.id !== 'seele_scythe' && x.id !== 'dark_seele_claw' && x.id !== 'logic_reason'));
               state.invWeapons.push(rareW.id);
               extra = ` + ${rareW.icon}${rareW.name}`;
             } else {
@@ -1735,7 +1817,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
           const rx = layout.x0 + r.col * layout.cellW + 18;
           const rw = Math.max(10, r.width * layout.cellW - 36);
           const ty = r.row === 0 ? layout.groundY - 6 : layout.groundY + r.row * layout.cellH - 6;
-          if (!d.downed) {
+          const drivenBy3DWander = isYuukaGLBReady?.() && (d.uniqueLook === 'yuuka' || d.name === '优香');
+          if (!d.downed && !drivenBy3DWander) {
             d.moodTick -= sdt;
             if (d.moodTick <= 0) {
               d.moodTick = rand(4.5, 9.5);
@@ -1745,9 +1828,18 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
                 d.sayTimer = 2.8;
               }
             }
+          } else if (!d.downed && drivenBy3DWander) {
+            d.moodTick -= sdt;
+            if (d.moodTick <= 0) {
+              d.moodTick = rand(5.5, 10.5);
+              if (Math.random() < 0.18 && !d.sayTimer) {
+                d.say = pick(r.incident ? SPEECH_LINES.incident : (SPEECH_LINES[r.type] || ['计算完毕！']));
+                d.sayTimer = 2.8;
+              }
+            }
           }
-          if (!d.x) { d.x = d.targetX || rx + rw * 0.5; d.y = ty; }
-          if (!d.downed) d.x += (d.targetX - d.x) * Math.min(1, sdt * 0.85);
+          if (!d.x) { d.x = d.targetX || rx + rw * 0.5; d.targetX = d.x; d.y = ty; }
+          if (!d.downed && !drivenBy3DWander) d.x += (d.targetX - d.x) * Math.min(1, sdt * 0.85);
           d.y += (ty - d.y) * Math.min(1, sdt * 2.0);
         }
       } else if (d.status === 'wasteland' && d.waste) {
@@ -1795,7 +1887,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
                 d.waste.gear.push(pt.icon + pt.name);
                 dropTxt = ` +${pt.name}`;
               } else if (rRoll < 0.50) {
-                const w = pick(WEAPONS.filter(x => x.id !== 'fist' && x.id !== 'ellen_shears' && x.id !== 'seele_scythe'));
+                const w = pick(WEAPONS.filter(x => x.id !== 'fist' && x.id !== 'ellen_shears' && x.id !== 'seele_scythe' && x.id !== 'dark_seele_claw' && x.id !== 'logic_reason'));
                 state.invWeapons.push(w.id);
                 d.waste.gear.push(w.icon + w.name);
                 dropTxt = ` +${w.name}`;
@@ -1881,6 +1973,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     sfx,
     initialQualityTier,
     initialCharacterStyle,
+    onGLBCharacterReady: (charId) => {
+      clearPortraitCache();
+      if (charId === 'yuuka' && document.getElementById('codexModal')?.classList.contains('show')) {
+        renderCodexModal();
+      }
+      if (charId === 'yuuka' && document.getElementById('dwellerCardModal')?.classList.contains('show')) {
+        const y = state.dwellers.find(x => x.uniqueLook === 'yuuka' || x.name === '优香');
+        if (y && selectedDwellerId === y.id) openDwellerCard(y.id);
+      }
+    },
   });
   const {
     elev3d,
@@ -1902,6 +2004,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     stepElev3DRig,
     triggerGLBFilePicker,
     loadCustomGLBFromFile,
+    loadYuukaGLB,
+    isYuukaGLBReady,
     VAULT_FLOOR_THICK,
     VAULT_CEIL_THICK,
     VAULT_WALL_THICK,
@@ -3466,7 +3570,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   }
 
   function drawDweller(d, x, y, highlight = false) {
-    if (d && (d.uniqueLook === 'seele' || d.name === '希儿')) { drawSeeleDweller(d, x, y, highlight); return; }
+    if (d && (d.uniqueLook === 'dark_seele' || d.name === '黑希儿' || d.uniqueLook === 'seele' || d.name === '希儿')) { drawSeeleDweller(d, x, y, highlight); return; }
     if (d && (d.uniqueLook === 'ellen' || d.name === '艾莲')) { drawEllenDweller(d, x, y, highlight); return; }
     ctx.save();
     const bob = Math.abs(Math.sin(d.walkPhase)) * 2;
@@ -3736,8 +3840,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     for (const d of state.dwellers) {
       if (d.status !== 'vault' || d.id === draggingDwellerId || !d.x) continue;
       const isEllen = (d.uniqueLook === 'ellen' || d.name === '艾莲');
-      const isSeele = (d.uniqueLook === 'seele' || d.name === '希儿');
-      if (isSeele) {
+      const isDarkSeele = (d.uniqueLook === 'dark_seele' || d.name === '黑希儿');
+      const isSeele = !isDarkSeele && (d.uniqueLook === 'seele' || d.name === '希儿');
+      if (isSeele || isDarkSeele) {
         drawSeeleDweller(d, d.x, d.y, d.id === selectedDwellerId);
       } else if (isEllen && !(elev3d.customGLBTemplate && elev3d.dwellerMeshes.has(d.id))) {
         drawEllenDweller(d, d.x, d.y, d.id === selectedDwellerId);
@@ -4818,7 +4923,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     const dt = Math.min(0.05, Math.max(0, (t - lastT) / 1000 || 0.016));
     lastT = t;
     fixedLoop.advance(dt, stepDt => stepSim(stepDt), 1);
-    if (fpsState.open) renderFPSFrame(dt); else render();
+    if (fpsState.open) {
+      renderFPSFrame(dt);
+    } else {
+      render();
+    }
     scheduleNextFrame();
   }
   window.addEventListener('resize', () => {
@@ -4958,19 +5067,27 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
 
       let avatarHtml = `<span class="cdx-icon">${unlocked ? item.icon : '❓'}</span>`;
       if (unlocked && codexTab === 'dweller') {
+        const isDarkItem = item.id === '黑希儿';
+        const isSeeleItem = item.id === '希儿';
+        const isYuukaItem = item.id === '优香';
         const portraitUrl = captureDwellerPortrait(dwellerCur || {
           name: item.name,
-          gender: (item.gender === '女' || item.id === '艾莲' || item.id === '希儿') ? 'F' : 'M',
-          uniqueLook: item.id === '艾莲' ? 'ellen' : (item.id === '希儿' ? 'seele' : undefined),
+          gender: (item.gender === '女' || item.id === '艾莲' || isSeeleItem || isDarkItem || isYuukaItem) ? 'F' : 'M',
+          uniqueLook: item.id === '艾莲' ? 'ellen' : (isDarkItem ? 'dark_seele' : (isSeeleItem ? 'seele' : (isYuukaItem ? 'yuuka' : undefined))),
+          seeleForm: isSeeleItem ? '01' : undefined,
           outfit: item.id === '艾莲' ? 'maid' : 'vault',
-          weapon: item.id === '艾莲' ? 'ellen_shears' : (item.id === '希儿' ? 'seele_scythe' : 'fist'),
+          weapon: item.id === '艾莲' ? 'ellen_shears' : (isDarkItem ? 'dark_seele_claw' : (isSeeleItem ? 'seele_scythe' : (isYuukaItem ? 'logic_reason' : 'fist'))),
         });
         if (portraitUrl) {
           avatarHtml = `<img class="cdx-portrait-img" src="${portraitUrl}" alt="${item.name}" />`;
         } else if (item.id === '艾莲') {
           avatarHtml = `<div class="cdx-ellen-thumb">${renderEllenFullBodySVG({})}</div>`;
-        } else if (item.id === '希儿') {
-          avatarHtml = `<div class="cdx-ellen-thumb">${renderSeeleFullBodySVG({})}</div>`;
+        } else if (isDarkItem) {
+          avatarHtml = `<div class="cdx-ellen-thumb">${renderSeeleFullBodySVG({ uniqueLook: 'dark_seele', name: '黑希儿' })}</div>`;
+        } else if (isSeeleItem) {
+          avatarHtml = `<div class="cdx-ellen-thumb">${renderSeeleFullBodySVG(dwellerCur || { uniqueLook: 'seele', name: '希儿', seeleForm: '01' })}</div>`;
+        } else if (isYuukaItem) {
+          avatarHtml = `<div class="cdx-ellen-thumb">${renderYuukaFullBodySVG()}</div>`;
         }
       }
 
@@ -5062,182 +5179,92 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   document.getElementById('codexModal').addEventListener('click', e => { if (e.target.id === 'codexModal') closeCodexModal(); });
 
 
-  // === LAZY-LOADED SPINE 2D SKELETAL CHARACTER: 希儿 (SeeleSpine01, Spine 4.1.24) ===
-  const SEELE_SPINE_ASSETS = {
-    atlasUrl: 'assets/spine/SeeleSpine01.atlas',
-    skelUrl: 'assets/spine/SeeleSpine01.skel',
-    webpUrl: 'assets/spine/SeeleSpine01.webp'
-  };
-
-  const seeleSpine = {
-    ready: false,
-    loading: false,
-    failed: false,
-    canvas: null,
-    ctx: null,
-    renderer: null,
-    skeleton: null,
-    state: null,
-    lastT: 0,
-    bounds: null,
-    animName: 'Attack'
-  };
-
-  function initSeeleSpine() {
-    if (seeleSpine.ready || seeleSpine.loading || seeleSpine.failed) return;
-    if (typeof spine === 'undefined' || !spine.TextureAtlas || !spine.SkeletonBinary) {
-      // Retry softly if CDN script is still loading
-      setTimeout(() => { if (!seeleSpine.ready && !seeleSpine.failed) initSeeleSpine(); }, 800);
-      return;
+  // === SPRITE-STRIP BAKED MULTI-FORM SPINE 4.1.24 CHARACTERS: 希儿 (01/02/04) & 黑希儿 (03) ===
+  // Eliminates live Canvas2D MeshAttachment triangle clipping (~3,500 calls/frame -> 1 drawImage blit/char)
+  const spineSpriteCache = createSpineSpriteCache(
+    () => (typeof spine !== 'undefined' ? spine : null),
+    {
+      frameSize: 192,
+      bakeIntervalMs: 16,
+      maxCachedForms: 2,
+      isLowTier: () => elev3d?.qualityProfile?.effectiveTier === 'low',
     }
-    seeleSpine.loading = true;
-    const loadImg = url => new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = url;
-    });
+  );
 
-    Promise.all([
-      fetch(SEELE_SPINE_ASSETS.atlasUrl).then(r => { if (!r.ok) throw new Error('atlas HTTP ' + r.status); return r.text(); }),
-      fetch(SEELE_SPINE_ASSETS.skelUrl).then(r => { if (!r.ok) throw new Error('skel HTTP ' + r.status); return r.arrayBuffer(); }),
-      loadImg(SEELE_SPINE_ASSETS.webpUrl)
-    ]).then(([atlasTxt, skelBuf, img]) => {
-      try {
-        const c = document.createElement('canvas');
-        c.width = 280; c.height = 280;
-        const cctx = c.getContext('2d');
-
-        // Build Spine 4.1 TextureAtlas backed by lazily fetched WebP image
-        const atlas = new spine.TextureAtlas(atlasTxt);
-        for (const page of atlas.pages) {
-          page.setTexture(new spine.CanvasTexture(img));
-        }
-
-        const atlasLoader = new spine.AtlasAttachmentLoader(atlas);
-        const skelBin = new spine.SkeletonBinary(atlasLoader);
-        skelBin.scale = 0.25;
-        const skelData = skelBin.readSkeletonData(new Uint8Array(skelBuf));
-
-        const skeleton = new spine.Skeleton(skelData);
-        const stateData = new spine.AnimationStateData(skelData);
-        const animState = new spine.AnimationState(stateData);
-
-        const preferred = skelData.animations.find(a => /attack|idle|stand|loop/i.test(a.name)) || skelData.animations[0];
-        const animName = preferred ? preferred.name : '';
-        if (animName) animState.setAnimation(0, animName, true);
-
-        skeleton.setToSetupPose();
-        skeleton.updateWorldTransform();
-        const offset = new spine.Vector2();
-        const size = new spine.Vector2();
-        skeleton.getBounds(offset, size, []);
-
-        const renderer = new spine.SkeletonRenderer(cctx);
-        renderer.triangleRendering = true;
-
-        seeleSpine.canvas = c;
-        seeleSpine.ctx = cctx;
-        seeleSpine.bounds = { x: offset.x, y: offset.y, w: Math.max(10, size.x), h: Math.max(10, size.y) };
-        seeleSpine.animName = animName;
-
-        // Bake a single crisp static pose ONCE (zero per-frame Spine CPU triangle overhead!)
-        if (animName) { animState.update(0.18); animState.apply(skeleton); }
-        skeleton.updateWorldTransform();
-        const b = seeleSpine.bounds;
-        const sc = Math.min((c.width * 0.86) / b.w, (c.height * 0.88) / b.h);
-        const cx = b.x + b.w * 0.5;
-        cctx.setTransform(1, 0, 0, 1, 0, 0);
-        cctx.clearRect(0, 0, c.width, c.height);
-        cctx.save();
-        cctx.translate(c.width * 0.5, c.height - 12);
-        cctx.scale(sc, -sc);
-        cctx.translate(-cx, -b.y);
-        renderer.draw(skeleton);
-        cctx.restore();
-
-        // Release runtime objects so GC can reclaim them immediately
-        seeleSpine.renderer = null;
-        seeleSpine.skeleton = null;
-        seeleSpine.state = null;
-        seeleSpine.lastT = performance.now();
-        seeleSpine.loading = false;
-        seeleSpine.ready = true;
-      } catch (err) {
-        console.warn('Seele Spine init failed:', err);
-        seeleSpine.loading = false;
-        seeleSpine.failed = true;
-      }
-    }).catch(err => {
-      console.warn('Seele Spine asset fetch failed:', err);
-      seeleSpine.loading = false;
-      seeleSpine.failed = true;
-    });
+  function getActiveSeeleFormKey() {
+    const seele = state.dwellers.find(d => d.uniqueLook === 'seele' || d.name === '希儿');
+    const f = seele && seele.seeleForm;
+    return f === '02' || f === '04' ? f : '01';
   }
 
-  function stepSeeleSpineCanvas() {
-    if (!seeleSpine.ready || !seeleSpine.state || !seeleSpine.skeleton || !seeleSpine.renderer) return;
-    const now = performance.now();
-    const dt = Math.min(0.05, Math.max(0.001, (now - seeleSpine.lastT) / 1000));
-    seeleSpine.lastT = now;
+  function initSeeleSpine() {
+    const activeForm = getActiveSeeleFormKey();
+    const keep = [activeForm, '03'];
+    spineSpriteCache.ensureForm(activeForm, keep);
+    spineSpriteCache.ensureForm('03', keep);
+  }
 
-    const cctx = seeleSpine.ctx;
-    const cw = seeleSpine.canvas.width, ch = seeleSpine.canvas.height;
-    cctx.setTransform(1, 0, 0, 1, 0, 0);
-    cctx.clearRect(0, 0, cw, ch);
-
-    seeleSpine.state.update(dt);
-    seeleSpine.state.apply(seeleSpine.skeleton);
-    seeleSpine.skeleton.updateWorldTransform();
-
-    // Auto-frame skeleton inside the 280x280 offscreen canvas with feet near bottom
-    const b = seeleSpine.bounds;
-    const sc = Math.min((cw * 0.86) / b.w, (ch * 0.88) / b.h);
-    const cx = b.x + b.w * 0.5;
-    cctx.save();
-    cctx.translate(cw * 0.5, ch - 12);
-    cctx.scale(sc, -sc);
-    cctx.translate(-cx, -b.y);
-    seeleSpine.renderer.draw(seeleSpine.skeleton);
-    cctx.restore();
+  function setSeeleForm(formId) {
+    if (!['01', '02', '04'].includes(formId)) return;
+    const seele = state.dwellers.find(d => d.uniqueLook === 'seele' || d.name === '希儿');
+    if (!seele) return;
+    seele.seeleForm = formId;
+    spineSpriteCache.ensureForm(formId, [formId, '03']);
+    clearPortraitCache();
+    syncVault3DDwellers();
+    saveGame();
+    const meta = SEELE_FORM_META[formId];
+    toast(`🦋 希儿已切换为：${meta ? meta.label : formId}`);
+    if (document.getElementById('dwellerCardModal')?.classList.contains('show')) {
+      openDwellerCard(seele.id);
+    }
+    if (document.getElementById('codexModal')?.classList.contains('show')) {
+      renderCodexModal();
+    }
   }
 
   function drawSeeleDweller(d, x, y, highlight = false) {
+    const isDark = d && (d.uniqueLook === 'dark_seele' || d.name === '黑希儿');
+    const formKey = isDark ? '03' : (d && (d.seeleForm === '02' || d.seeleForm === '04') ? d.seeleForm : '01');
+    const rm = d ? getRoomById(d.roomId) : null;
+    const animSlot = (rm && rm.incident)
+      ? 'attack'
+      : (d && !d.downed && Math.abs((d.targetX || d.x) - d.x) > 1.5 ? 'walk' : 'idle');
+    const activeForm = getActiveSeeleFormKey();
+    const frame = spineSpriteCache.getFrame(formKey, animSlot, globalT + ((d && d.id) || 0) * 0.37, [activeForm, '03']);
     ctx.save();
     const dh = getDwellerVisualHeight() * 1.18;
-    const bob = Math.abs(Math.sin(d.walkPhase || 0)) * 1.6;
+    const bob = Math.abs(Math.sin(d.walkPhase || 0)) * 1.4;
     const py = y - bob;
 
-    // Ground contact shadow
-    ctx.fillStyle = highlight ? 'rgba(96,165,250,0.48)' : 'rgba(0,0,0,0.45)';
+    ctx.fillStyle = highlight
+      ? (isDark ? 'rgba(244,63,94,0.52)' : 'rgba(96,165,250,0.48)')
+      : 'rgba(0,0,0,0.45)';
     ctx.beginPath(); ctx.ellipse(x, y + 1, 14, 4.2, 0, 0, Math.PI * 2); ctx.fill();
 
-    if (highlight) {
-      ctx.strokeStyle = '#60a5fa';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.ellipse(x, y + 1, 18, 5.5, 0, 0, Math.PI * 2); ctx.fill();
-    }
-
-    if (seeleSpine.ready && seeleSpine.canvas) {
+    if (frame) {
       ctx.save();
       ctx.translate(x, py + 4);
       if (d.dir && d.dir < 0) ctx.scale(-1, 1);
-      ctx.drawImage(seeleSpine.canvas, -dh * 0.62, -dh, dh * 1.24, dh * 1.12);
+      ctx.drawImage(frame.canvas, frame.sx, frame.sy, frame.sw, frame.sh, -dh * 0.62, -dh, dh * 1.24, dh * 1.12);
       ctx.restore();
     } else {
-      // Crisp stylized fallback while Spine 4.1 assets finish lazy-loading
       ctx.save();
       ctx.translate(x, py);
-      ctx.fillStyle = '#1e293b'; ctx.fillRect(-5, -dh * 0.55, 10, dh * 0.55);
-      ctx.fillStyle = '#38bdf8'; ctx.fillRect(-7, -dh * 0.42, 14, dh * 0.14);
+      ctx.fillStyle = isDark ? '#18181b' : '#1e293b'; ctx.fillRect(-5, -dh * 0.55, 10, dh * 0.55);
+      ctx.fillStyle = isDark ? '#ef4444' : (formKey === '02' ? '#60a5fa' : '#38bdf8');
+      ctx.fillRect(-7, -dh * 0.42, 14, dh * 0.14);
       ctx.fillStyle = '#f5e1d0'; ctx.beginPath(); ctx.arc(0, -dh * 0.68, 7.2, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#312e81'; ctx.beginPath(); ctx.arc(0, -dh * 0.72, 7.6, Math.PI * 0.9, Math.PI * 2.1); ctx.fill();
+      ctx.fillStyle = isDark ? '#1f1722' : '#312e81';
+      ctx.beginPath(); ctx.arc(0, -dh * 0.72, 7.6, Math.PI * 0.9, Math.PI * 2.1); ctx.fill();
       ctx.restore();
     }
 
     const headTop = py - dh * 0.96;
-    ctx.fillStyle = '#93c5fd'; ctx.font = 'bold 10.5px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('🦋★', x, headTop - 3);
+    ctx.fillStyle = isDark ? '#fb7185' : (formKey === '04' ? '#bae6fd' : '#93c5fd');
+    ctx.font = 'bold 10.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isDark ? '🩸★' : '🦋★', x, headTop - 3);
     if (d.hp < 95 || d.rad > 2) {
       const bw = 24;
       ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw, 3.8);
@@ -5255,7 +5282,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   }
 
   function ensureSeeleInVault() {
-    if (state.dwellers.some(d => d.uniqueLook === 'seele' || d.name === '希儿')) return;
+    const existing = state.dwellers.find(d => d.uniqueLook === 'seele' || d.name === '希儿');
+    if (existing) {
+      if (!existing.seeleForm) existing.seeleForm = '01';
+      return;
+    }
     const room = state.rooms.find(r => r.type === 'science') || state.rooms.find(r => r.type === 'power') || state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door') || state.rooms[0];
     const seele = makeDweller({
       name: '希儿',
@@ -5268,6 +5299,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       outfit: 'vault'
     });
     seele.uniqueLook = 'seele';
+    seele.seeleForm = '01';
     seele.weapon = 'seele_scythe';
     seele.special = { S:8, P:7, E:6, C:6, I:7, A:9, L:8 };
     seele.say = '随蝴蝶一起消散吧…';
@@ -5278,6 +5310,60 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     }
     if (state.codex && state.codex.weapon && !state.codex.weapon.includes('seele_scythe')) {
       state.codex.weapon.push('seele_scythe');
+    }
+  }
+
+  function ensureDarkSeeleInVault() {
+    if (state.dwellers.some(d => d.uniqueLook === 'dark_seele' || d.name === '黑希儿')) return;
+    const room = state.rooms.find(r => r.type === 'gym') || state.rooms.find(r => r.type === 'power') || state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door') || state.rooms[0];
+    const dark = makeDweller({
+      name: '黑希儿',
+      gender: 'F',
+      legend: true,
+      uniqueLook: 'dark_seele',
+      roomId: room ? room.id : null,
+      special: { S:9, P:7, E:7, C:5, I:6, A:9, L:7 },
+      weapon: 'dark_seele_claw',
+      outfit: 'vault'
+    });
+    dark.uniqueLook = 'dark_seele';
+    dark.weapon = 'dark_seele_claw';
+    dark.special = { S:9, P:7, E:7, C:5, I:6, A:9, L:7 };
+    dark.say = '终于轮到我出来活动了！';
+    dark.sayTimer = 5.5;
+    state.dwellers.push(dark);
+    if (state.codex && state.codex.dweller && !state.codex.dweller.includes('黑希儿')) {
+      state.codex.dweller.push('黑希儿');
+    }
+    if (state.codex && state.codex.weapon && !state.codex.weapon.includes('dark_seele_claw')) {
+      state.codex.weapon.push('dark_seele_claw');
+    }
+  }
+
+  function ensureYuukaInVault() {
+    if (state.dwellers.some(d => d.uniqueLook === 'yuuka' || d.name === '优香')) return;
+    const room = state.rooms.find(r => r.type === 'radio') || state.rooms.find(r => r.type === 'science') || state.rooms.find(r => r.type === 'power') || state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door') || state.rooms[0];
+    const yuuka = makeDweller({
+      name: '优香',
+      gender: 'F',
+      legend: true,
+      uniqueLook: 'yuuka',
+      roomId: room ? room.id : null,
+      special: { S:6, P:8, E:6, C:8, I:10, A:7, L:7 },
+      weapon: 'logic_reason',
+      outfit: 'vault'
+    });
+    yuuka.uniqueLook = 'yuuka';
+    yuuka.weapon = 'logic_reason';
+    yuuka.special = { S:6, P:8, E:6, C:8, I:10, A:7, L:7 };
+    yuuka.say = '计算完毕！一切都在计划之中。';
+    yuuka.sayTimer = 5.5;
+    state.dwellers.push(yuuka);
+    if (state.codex && state.codex.dweller && !state.codex.dweller.includes('优香')) {
+      state.codex.dweller.push('优香');
+    }
+    if (state.codex && state.codex.weapon && !state.codex.weapon.includes('logic_reason')) {
+      state.codex.weapon.push('logic_reason');
     }
   }
 
@@ -5310,6 +5396,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     autoLandscapeCheck();
     ensureEllenInVault();
     ensureSeeleInVault();
+    ensureDarkSeeleInVault();
+    ensureYuukaInVault();
     if (typeof runOfflineProgressIfNeeded === 'function') runOfflineProgressIfNeeded();
     ensureCodex(); updateCodexBadge();
     initElev3D();
@@ -5317,8 +5405,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     if (rafId) cancelAnimationFrame(rafId);
     lastT = performance.now();
     rafId = requestAnimationFrame(loop);
-    // Lazy-load Spine assets after first frame paints so initial boot stays instantaneous
+    // Lazy-load Spine & GLB assets after first frame paints so initial boot stays instantaneous
     setTimeout(initSeeleSpine, 60);
+    setTimeout(() => { if (!isYuukaGLBReady?.()) loadYuukaGLB?.(); }, 120);
     const initSettings = saveRepo.loadSettings();
     sfx.muted = Boolean(initSettings.muted);
     const muteBtn = document.getElementById('btnMute');
@@ -5349,6 +5438,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       powerOnline = state.power > 0.5;
       ensureEllenInVault();
       ensureSeeleInVault();
+      ensureDarkSeeleInVault();
+      ensureYuukaInVault();
       ensureCodex();
       updateCodexBadge();
       if (elev3d) elev3d.roomSig = "";

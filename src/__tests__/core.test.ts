@@ -26,7 +26,9 @@ import {
   wrapEnvelope,
 } from '../core/save-repository';
 import { resolveQualityProfile } from '../render3d/quality';
-import { CHARACTER_PROFILES, UNIFIED_ACTIONS } from '../render3d/character-style';
+import { CHARACTER_MANIFEST_SLOTS, CHARACTER_PROFILES, UNIFIED_ACTIONS } from '../render3d/character-style';
+import { pickBakedFrameIndex, resolveSpineFrameBudget } from '../runtime/spine-sprite-cache';
+import { createRoomWanderState3D, pickYuukaAnimName, stepRoomWander3D } from '../render3d/glb-character';
 import type { GameEventMap, GameState } from '../types/game';
 
 function makeSampleState(): GameState {
@@ -293,5 +295,104 @@ describe('Anime / Chibi Character Profiles & Settings', () => {
 
     storage.setItem('vault42_settings_v1', JSON.stringify({ qualityTier: 'high', characterStyle: 'invalid' }));
     expect(repo.loadSettings().characterStyle).toBe('anime');
+  });
+
+  it('registers separate Spine manifest slots for Seele and Dark Seele', () => {
+    expect(CHARACTER_MANIFEST_SLOTS.seele.assets?.spineSkel).toContain('SeeleSpine01.skel');
+    expect(CHARACTER_MANIFEST_SLOTS.dark_seele.assets?.spineSkel).toContain('SeeleSpine03.skel');
+  });
+});
+
+describe('Spine sprite-strip cache helpers', () => {
+  it('reduces baked frame counts on low quality tier', () => {
+    const low = resolveSpineFrameBudget(true);
+    const normal = resolveSpineFrameBudget(false);
+    expect(low.idle).toBeLessThan(normal.idle);
+    expect(low.walk).toBeLessThan(normal.walk);
+    expect(low.attack).toBeLessThan(normal.attack);
+    expect(low.idle).toBe(6);
+    expect(normal.idle).toBe(10);
+  });
+
+  it('wraps elapsed time cleanly and clamps during incremental baking', () => {
+    expect(pickBakedFrameIndex(0, 2.0, 10, 10)).toBe(0);
+    expect(pickBakedFrameIndex(1.0, 2.0, 10, 10)).toBe(5);
+    expect(pickBakedFrameIndex(2.2, 2.0, 10, 10)).toBe(1);
+    expect(pickBakedFrameIndex(-0.2, 2.0, 10, 10)).toBe(9);
+    // Incremental baking safety: clamp to bakedCount - 1 while strip fills in
+    expect(pickBakedFrameIndex(1.8, 2.0, 3, 10)).toBe(2);
+    expect(pickBakedFrameIndex(1.0, 2.0, 1, 10)).toBe(0);
+    expect(pickBakedFrameIndex(1.0, 0, 5, 10)).toBe(0);
+  });
+});
+
+describe('Yuuka 3D GLB character integration', () => {
+  it('registers a gltf3d manifest slot pointing to Yuuka.glb', () => {
+    expect(CHARACTER_MANIFEST_SLOTS.yuuka).toBeDefined();
+    expect(CHARACTER_MANIFEST_SLOTS.yuuka.renderMode).toBe('gltf3d');
+    expect(CHARACTER_MANIFEST_SLOTS.yuuka.assets?.chibiGlb).toContain('Yuuka.glb');
+  });
+
+  it('picks appropriate skeletal animation clips and falls back safely', () => {
+    const clips = [
+      'Cafe_Idle',
+      'Cafe_Walk',
+      'Public01',
+      'Normal_Attack_Ing',
+      'Vital_Panic',
+      'Vital_Dying_Ing',
+      'Victory_Start',
+    ];
+    expect(pickYuukaAnimName('idle', clips)).toBe('Cafe_Idle');
+    expect(pickYuukaAnimName('walk', clips)).toBe('Cafe_Walk');
+    expect(pickYuukaAnimName('work', clips)).toBe('Public01');
+    expect(pickYuukaAnimName('attack', clips)).toBe('Normal_Attack_Ing');
+    expect(pickYuukaAnimName('hit', clips)).toBe('Vital_Panic');
+    expect(pickYuukaAnimName('downed', clips)).toBe('Vital_Dying_Ing');
+    expect(pickYuukaAnimName('happy', clips)).toBe('Victory_Start');
+    expect(pickYuukaAnimName('attack', ['Cafe_Idle'])).toBe('Cafe_Idle');
+    expect(pickYuukaAnimName('idle', ['CustomClip'])).toBe('CustomClip');
+    expect(pickYuukaAnimName('idle', [])).toBeNull();
+  });
+
+  it('wanders smoothly across both X and Z within room bounds and cycles walk/pause actions', () => {
+    const w = createRoomWanderState3D(10);
+    const bounds = { minX: -1.5, maxX: 1.5, minZ: -0.78, maxZ: 0.86 };
+    let seed = 0.17;
+    const rand = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+
+    const firstAction = stepRoomWander3D(w, 10, bounds, 0.05, { rand });
+    expect(firstAction).toBe('walk');
+    const startX = w.x;
+    const startZ = w.z;
+
+    let sawPause = false;
+    let sawWalkAgain = false;
+    let minSeenX = startX, maxSeenX = startX, minSeenZ = startZ, maxSeenZ = startZ;
+
+    for (let i = 0; i < 240; i++) {
+      const act = stepRoomWander3D(w, 10, bounds, 0.05, { rand });
+      expect(w.x).toBeGreaterThanOrEqual(bounds.minX - 1e-6);
+      expect(w.x).toBeLessThanOrEqual(bounds.maxX + 1e-6);
+      expect(w.z).toBeGreaterThanOrEqual(bounds.minZ - 1e-6);
+      expect(w.z).toBeLessThanOrEqual(bounds.maxZ + 1e-6);
+      minSeenX = Math.min(minSeenX, w.x);
+      maxSeenX = Math.max(maxSeenX, w.x);
+      minSeenZ = Math.min(minSeenZ, w.z);
+      maxSeenZ = Math.max(maxSeenZ, w.z);
+      if (act !== 'walk') sawPause = true;
+      if (sawPause && act === 'walk') sawWalkAgain = true;
+    }
+
+    // Genuinely moved in BOTH X and Z floor dimensions (not stuck on a 1D line)
+    expect(maxSeenX - minSeenX).toBeGreaterThan(0.5);
+    expect(maxSeenZ - minSeenZ).toBeGreaterThan(0.3);
+    expect(sawPause).toBe(true);
+    expect(sawWalkAgain).toBe(true);
+    expect(stepRoomWander3D(w, 10, bounds, 0.05, { downed: true, rand })).toBe('downed');
+    expect(stepRoomWander3D(w, 10, bounds, 0.05, { incident: true, rand })).toBe('attack');
   });
 });

@@ -1,0 +1,520 @@
+import { SkeletonUtils } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { CharacterAction } from '../types/game';
+
+export const YUUKA_MODEL_URL = '/assets/models/Yuuka.glb';
+
+const YUUKA_ANIM_PRIORITIES: Record<CharacterAction, readonly string[]> = {
+  idle: ['Cafe_Idle', 'Normal_Idle', 'Formation_Idle', 'Stand_Idle'],
+  walk: ['Cafe_Walk', 'Move_Ing'],
+  work: ['Public01', 'Normal_Idle', 'Cafe_Idle'],
+  attack: ['Normal_Attack_Ing', 'Stand_Attack_Ing', 'Normal_Attack_Start', 'Exs'],
+  hit: ['Vital_Panic', 'Normal_Reload'],
+  downed: ['Vital_Dying_Ing', 'Vital_Death', 'Vital_Retreat'],
+  happy: ['Victory_Start', 'Cafe_Reaction', 'Victory_End'],
+};
+
+/** Pure helper: picks the best available skeletal animation clip name for a Vault 42 action */
+export function pickYuukaAnimName(action: CharacterAction, availableNames: readonly string[]): string | null {
+  if (!availableNames.length) return null;
+  const set = new Set(availableNames);
+  const candidates = YUUKA_ANIM_PRIORITIES[action] || YUUKA_ANIM_PRIORITIES.idle;
+  for (const name of candidates) {
+    if (set.has(name)) return name;
+  }
+  if (set.has('Cafe_Idle')) return 'Cafe_Idle';
+  return availableNames[0] || null;
+}
+
+export interface RoomWalkBounds3D {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface RoomWanderState3D {
+  roomId: number | null;
+  x: number;
+  z: number;
+  targetX: number;
+  targetZ: number;
+  yaw: number;
+  mode: 'walk' | 'idle' | 'work' | 'happy';
+  timer: number;
+  speed: number;
+  initialized: boolean;
+}
+
+export function createRoomWanderState3D(roomId: number | null = null): RoomWanderState3D {
+  return {
+    roomId,
+    x: 0,
+    z: 0,
+    targetX: 0,
+    targetZ: 0,
+    yaw: 0,
+    mode: 'walk',
+    timer: 0,
+    speed: 0.78,
+    initialized: false,
+  };
+}
+
+function clampVal(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function pickNextWaypoint(
+  bounds: RoomWalkBounds3D,
+  curX: number,
+  curZ: number,
+  rand: () => number,
+): { x: number; z: number } {
+  const spanX = Math.max(0.05, bounds.maxX - bounds.minX);
+  const spanZ = Math.max(0.05, bounds.maxZ - bounds.minZ);
+  let bestX = bounds.minX + rand() * spanX;
+  let bestZ = bounds.minZ + rand() * spanZ;
+  let bestDist = Math.hypot(bestX - curX, bestZ - curZ);
+  for (let i = 0; i < 4 && bestDist < 0.72; i++) {
+    const cx = bounds.minX + rand() * spanX;
+    const cz = bounds.minZ + rand() * spanZ;
+    const d = Math.hypot(cx - curX, cz - curZ);
+    if (d > bestDist) {
+      bestX = cx;
+      bestZ = cz;
+      bestDist = d;
+    }
+  }
+  return { x: bestX, z: bestZ };
+}
+
+function wrapAngleRad(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+/**
+ * Pure 3D floor-plane room wandering controller.
+ * Moves smoothly across BOTH X and Z inside room bounds at constant walking speed,
+ * turns smoothly toward the movement vector, and cycles walk/idle/work/happy cleanly.
+ */
+export function stepRoomWander3D(
+  w: RoomWanderState3D,
+  roomId: number | null,
+  bounds: RoomWalkBounds3D,
+  dt: number,
+  opts: { downed?: boolean; incident?: boolean; rand?: () => number } = {},
+): CharacterAction {
+  const rand = opts.rand || Math.random;
+  const stepDt = clampVal(dt, 0, 0.1);
+
+  if (!w.initialized || w.roomId !== roomId) {
+    w.roomId = roomId;
+    w.x = (bounds.minX + bounds.maxX) * 0.5 + (rand() - 0.5) * Math.min(0.6, (bounds.maxX - bounds.minX) * 0.4);
+    w.z = (bounds.minZ + bounds.maxZ) * 0.5 + (rand() - 0.5) * Math.min(0.4, (bounds.maxZ - bounds.minZ) * 0.4);
+    w.x = clampVal(w.x, bounds.minX, bounds.maxX);
+    w.z = clampVal(w.z, bounds.minZ, bounds.maxZ);
+    const wp = pickNextWaypoint(bounds, w.x, w.z, rand);
+    w.targetX = wp.x;
+    w.targetZ = wp.z;
+    w.yaw = Math.atan2(w.targetX - w.x, w.targetZ - w.z);
+    w.mode = 'walk';
+    w.timer = 6.0;
+    w.initialized = true;
+  }
+
+  // Clamp inside current room bounds in case room layout resized
+  w.x = clampVal(w.x, bounds.minX, bounds.maxX);
+  w.z = clampVal(w.z, bounds.minZ, bounds.maxZ);
+  w.targetX = clampVal(w.targetX, bounds.minX, bounds.maxX);
+  w.targetZ = clampVal(w.targetZ, bounds.minZ, bounds.maxZ);
+
+  if (opts.downed) return 'downed';
+  if (opts.incident) return 'attack';
+
+  if (w.mode === 'walk') {
+    const dx = w.targetX - w.x;
+    const dz = w.targetZ - w.z;
+    const dist = Math.hypot(dx, dz);
+    w.timer -= stepDt;
+    if (dist <= 0.08 || w.timer <= 0) {
+      // Arrived: pause naturally, then pick next waypoint
+      const r = rand();
+      if (r < 0.65) {
+        w.mode = 'idle';
+        w.timer = 0.9 + rand() * 1.4;
+      } else if (r < 0.88) {
+        w.mode = 'work';
+        w.timer = 1.6 + rand() * 1.4;
+      } else {
+        w.mode = 'happy';
+        w.timer = 1.8 + rand() * 1.0;
+      }
+      return w.mode;
+    }
+    const move = Math.min(dist, w.speed * stepDt);
+    w.x = clampVal(w.x + (dx / dist) * move, bounds.minX, bounds.maxX);
+    w.z = clampVal(w.z + (dz / dist) * move, bounds.minZ, bounds.maxZ);
+    const wantYaw = Math.atan2(dx, dz);
+    w.yaw = wrapAngleRad(w.yaw + wrapAngleRad(wantYaw - w.yaw) * Math.min(1, stepDt * 9.0));
+    return 'walk';
+  }
+
+  w.timer -= stepDt;
+  if (w.timer <= 0) {
+    const wp = pickNextWaypoint(bounds, w.x, w.z, rand);
+    w.targetX = wp.x;
+    w.targetZ = wp.z;
+    w.mode = 'walk';
+    w.timer = 6.5;
+    return 'walk';
+  }
+  return w.mode;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type ThreeLike = any;
+
+export interface GLBCharacterTemplate {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  scene: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  animations: any[];
+  animNames: string[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  clipMap: Map<string, any>;
+  baseScale: number;
+  height: number;
+}
+
+export interface GLBActorInstance {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  root: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mixer: any;
+  currentAction: string | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  actions: Map<string, any>;
+  dispose: () => void;
+}
+
+/**
+ * Computes true animated world-space bounding box for SkinnedMesh + Mesh in Three.js r128
+ * (Box3.setFromObject ignores skeletal skinning in r128, which caused Yuuka to float).
+ */
+function measureAnimatedBodyBounds(THREE: ThreeLike, root: ThreeLike): { bodyBox: ThreeLike; fullBox: ThreeLike } {
+  root.updateMatrixWorld(true);
+  const bodyBox = new THREE.Box3();
+  const fullBox = new THREE.Box3();
+  const v = new THREE.Vector3();
+  const s = new THREE.Vector3();
+  const w = new THREE.Vector4();
+  const idx = new THREE.Vector4();
+  const boneMat = new THREE.Matrix4();
+  const skinned = new THREE.Vector3();
+  const tmpBox = new THREE.Box3();
+
+  root.traverse((node: ThreeLike) => {
+    if (!node.isMesh || !node.visible) return;
+    const name = typeof node.name === 'string' ? node.name : '';
+    if (name.startsWith('Mouth_')) return;
+    // Ignore stowed/hidden weapons & calculator when measuring foot-to-head grounding
+    const isBody = name.includes('Body');
+    const isHalo = name.toLowerCase().includes('halo');
+    if (!isBody && !isHalo) return;
+
+    const pos = node.geometry?.attributes?.position;
+    if (!pos) return;
+
+    tmpBox.makeEmpty();
+    if (node.isSkinnedMesh && node.skeleton && node.geometry.attributes.skinIndex && node.geometry.attributes.skinWeight) {
+      node.skeleton.update();
+      const si = node.geometry.attributes.skinIndex;
+      const sw = node.geometry.attributes.skinWeight;
+      const bones = node.skeleton.bones;
+      const inverses = node.skeleton.boneInverses;
+      const step = Math.max(1, Math.floor(pos.count / 1800));
+      for (let i = 0; i < pos.count; i += step) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(node.bindMatrix);
+        idx.fromBufferAttribute(si, i);
+        w.fromBufferAttribute(sw, i);
+        skinned.set(0, 0, 0);
+        for (let k = 0; k < 4; k++) {
+          const wt = w.getComponent(k);
+          if (wt <= 0.0001) continue;
+          const bIdx = Math.round(idx.getComponent(k));
+          const bone = bones[bIdx];
+          if (!bone) continue;
+          boneMat.multiplyMatrices(bone.matrixWorld, inverses[bIdx]);
+          s.copy(v).applyMatrix4(boneMat).multiplyScalar(wt);
+          skinned.add(s);
+        }
+        skinned.applyMatrix4(node.bindMatrixInverse);
+        tmpBox.expandByPoint(skinned);
+      }
+    } else {
+      node.geometry.computeBoundingBox();
+      if (node.geometry.boundingBox) {
+        tmpBox.copy(node.geometry.boundingBox).applyMatrix4(node.matrixWorld);
+      }
+    }
+
+    if (!tmpBox.isEmpty()) {
+      if (isBody) bodyBox.union(tmpBox);
+      fullBox.union(tmpBox);
+    }
+  });
+
+  if (bodyBox.isEmpty()) {
+    bodyBox.setFromObject(root);
+    fullBox.copy(bodyBox);
+  }
+  return { bodyBox, fullBox };
+}
+
+function makeContactShadowTexture(THREE: ThreeLike): ThreeLike {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext('2d');
+  if (g) {
+    const grad = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(0,0,0,0.48)');
+    grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.userData = { isSharedGLBAsset: true };
+  return tex;
+}
+
+export function createGLBCharacterManager(
+  THREE: ThreeLike,
+  opts: { onReady?: (id: string) => void } = {}
+) {
+  let yuukaTemplate: GLBCharacterTemplate | null = null;
+  let yuukaLoading = false;
+  let yuukaFailed = false;
+  let shadowTex: ThreeLike = null;
+  let shadowMat: ThreeLike = null;
+  let shadowGeo: ThreeLike = null;
+
+  function ensureShadowDisc(): ThreeLike {
+    if (!shadowTex) {
+      shadowTex = makeContactShadowTexture(THREE);
+      shadowMat = new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        depthWrite: false,
+      });
+      shadowMat.userData = { isSharedGLBAsset: true };
+      shadowGeo = new THREE.PlaneGeometry(0.72, 0.72);
+      shadowGeo.rotateX(-Math.PI / 2);
+      shadowGeo.userData = { isSharedGLBAsset: true };
+    }
+    const disc = new THREE.Mesh(shadowGeo, shadowMat);
+    disc.position.set(0, 0.012, 0);
+    disc.renderOrder = 1;
+    disc.userData = { isSharedGLBAsset: true };
+    return disc;
+  }
+
+  function tuneYuukaMaterials(root: ThreeLike) {
+    root.traverse((node: ThreeLike) => {
+      if (!node.isMesh) return;
+      // Avoid z-fighting from stacked duplicate mouth overlay meshes
+      if (typeof node.name === 'string' && node.name.startsWith('Mouth_') && node.name !== 'Mouth_401') {
+        node.visible = false;
+      }
+      node.castShadow = true;
+      node.receiveShadow = true;
+      node.frustumCulled = false; // SkinnedMesh bounds can lag behind skeletal animations
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const m of mats) {
+        if (!m) continue;
+        m.side = THREE.DoubleSide;
+        if (node.isSkinnedMesh) m.skinning = true;
+        if (typeof m.roughness === 'number') m.roughness = 0.92;
+        if (typeof m.metalness === 'number') m.metalness = 0.0;
+        if (m.map && m.emissive && typeof m.emissive.setHex === 'function') {
+          m.emissiveMap = m.map;
+          m.emissive.setHex(0xffffff);
+          const isHalo = typeof node.name === 'string' && node.name.toLowerCase().includes('halo');
+          m.emissiveIntensity = isHalo ? 0.95 : 0.56;
+        }
+        if (m.userData) m.userData.isSharedGLBAsset = true;
+        else m.userData = { isSharedGLBAsset: true };
+        m.needsUpdate = true;
+      }
+      if (node.geometry) {
+        node.geometry.userData = Object.assign({}, node.geometry.userData, { isSharedGLBAsset: true });
+      }
+    });
+  }
+
+  function loadYuuka(url = YUUKA_MODEL_URL): Promise<GLBCharacterTemplate | null> {
+    if (yuukaTemplate) return Promise.resolve(yuukaTemplate);
+    if (yuukaLoading || yuukaFailed) return Promise.resolve(null);
+    if (!THREE || !THREE.GLTFLoader) {
+      yuukaFailed = true;
+      return Promise.resolve(null);
+    }
+
+    yuukaLoading = true;
+    const loader = new THREE.GLTFLoader();
+    return new Promise(resolve => {
+      loader.load(
+        url,
+        (gltf: ThreeLike) => {
+          try {
+            const scene = gltf.scene;
+            const animations: ThreeLike[] = gltf.animations || [];
+            const clipMap = new Map<string, ThreeLike>();
+            const animNames: string[] = [];
+            for (const clip of animations) {
+              if (clip && clip.name) {
+                clipMap.set(clip.name, clip);
+                animNames.push(clip.name);
+              }
+            }
+
+            tuneYuukaMaterials(scene);
+
+            // Pose on Cafe_Idle & measure true skinned body vertices so shoes sit FLUSH at y = 0
+            const idleName = pickYuukaAnimName('idle', animNames);
+            if (idleName && clipMap.has(idleName)) {
+              const tempMixer = new THREE.AnimationMixer(scene);
+              tempMixer.clipAction(clipMap.get(idleName)).play();
+              tempMixer.update(0.05);
+              tempMixer.stopAllAction();
+              tempMixer.uncacheRoot(scene);
+            }
+            const { bodyBox, fullBox } = measureAnimatedBodyBounds(THREE, scene);
+            const sz = new THREE.Vector3();
+            const ctr = new THREE.Vector3();
+            fullBox.getSize(sz);
+            bodyBox.getCenter(ctr);
+
+            const targetH = 1.62;
+            const sc = targetH / Math.max(0.01, sz.y);
+            scene.scale.setScalar(sc);
+            // Ground strictly on animated Yuuka_Original_Body shoe soles (ignoring stowed weapons)
+            scene.position.set(-ctr.x * sc, -bodyBox.min.y * sc, -ctr.z * sc);
+
+            yuukaTemplate = {
+              scene,
+              animations,
+              animNames,
+              clipMap,
+              baseScale: sc,
+              height: targetH,
+            };
+            yuukaLoading = false;
+            if (opts.onReady) opts.onReady('yuuka');
+            resolve(yuukaTemplate);
+          } catch (err) {
+            console.warn('Yuuka GLB init failed:', err);
+            yuukaLoading = false;
+            yuukaFailed = true;
+            resolve(null);
+          }
+        },
+        undefined,
+        (err: unknown) => {
+          console.warn('Yuuka GLB load failed:', err);
+          yuukaLoading = false;
+          yuukaFailed = true;
+          resolve(null);
+        }
+      );
+    });
+  }
+
+  function spawnYuukaActor(): GLBActorInstance | null {
+    if (!yuukaTemplate) return null;
+    const holder = new THREE.Group();
+    const cloned = SkeletonUtils.clone(yuukaTemplate.scene);
+    cloned.traverse((node: ThreeLike) => {
+      if (node.isMesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+        node.frustumCulled = false;
+        if (node.isSkinnedMesh && node.material) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const m of mats) {
+            if (m) m.skinning = true;
+          }
+        }
+      }
+    });
+    holder.add(cloned);
+    holder.add(ensureShadowDisc());
+    holder.userData = { isCustomGLB: true, isSharedGLBAsset: true, glbCharId: 'yuuka', baseScale: yuukaTemplate.baseScale };
+
+    const mixer = new THREE.AnimationMixer(cloned);
+    const actions = new Map<string, ThreeLike>();
+    const defaultAnim = pickYuukaAnimName('walk', yuukaTemplate.animNames);
+    if (defaultAnim && yuukaTemplate.clipMap.has(defaultAnim)) {
+      const act = mixer.clipAction(yuukaTemplate.clipMap.get(defaultAnim));
+      act.play();
+      actions.set(defaultAnim, act);
+    }
+
+    return {
+      root: holder,
+      mixer,
+      currentAction: defaultAnim,
+      actions,
+      dispose() {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(cloned);
+      },
+    };
+  }
+
+  function updateActorAnimation(actor: GLBActorInstance | null | undefined, action: CharacterAction, dt: number) {
+    if (!actor || !yuukaTemplate) return;
+    const want = pickYuukaAnimName(action, yuukaTemplate.animNames);
+    if (want && want !== actor.currentAction && yuukaTemplate.clipMap.has(want)) {
+      const prev = actor.currentAction ? actor.actions.get(actor.currentAction) : null;
+      let next = actor.actions.get(want);
+      if (!next) {
+        next = actor.mixer.clipAction(yuukaTemplate.clipMap.get(want));
+        actor.actions.set(want, next);
+      }
+      if (action === 'downed' && want === 'Vital_Death') {
+        next.setLoop(THREE.LoopOnce, 1);
+        next.clampWhenFinished = true;
+      } else {
+        next.setLoop(THREE.LoopRepeat, Infinity);
+        next.clampWhenFinished = false;
+      }
+      if (prev) prev.fadeOut(0.18);
+      next.reset().fadeIn(0.18).play();
+      actor.currentAction = want;
+    }
+    actor.mixer.update(Math.min(0.08, Math.max(0, dt)));
+  }
+
+  return {
+    loadYuuka,
+    isYuukaReady: () => Boolean(yuukaTemplate),
+    spawnYuukaActor,
+    updateActorAnimation,
+    getYuukaTemplate: () => yuukaTemplate,
+    createPortraitClone: () => {
+      if (!yuukaTemplate) return null;
+      const cloned = SkeletonUtils.clone(yuukaTemplate.scene);
+      const idleName = pickYuukaAnimName('idle', yuukaTemplate.animNames);
+      if (idleName && yuukaTemplate.clipMap.has(idleName)) {
+        const m = new THREE.AnimationMixer(cloned);
+        m.clipAction(yuukaTemplate.clipMap.get(idleName)).play();
+        m.update(0.12);
+        m.stopAllAction();
+        m.uncacheRoot(cloned);
+      }
+      return cloned;
+    },
+  };
+}

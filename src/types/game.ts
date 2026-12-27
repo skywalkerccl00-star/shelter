@@ -160,6 +160,7 @@ export interface DwellerState {
   waste?: WasteState | null;
   legend?: boolean;
   uniqueLook?: string;
+  seeleForm?: '01' | '02' | '04';
   [key: string]: unknown;
 }
 

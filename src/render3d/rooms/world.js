@@ -1,8 +1,17 @@
 // Auto-extracted modular 3D world, elevator shaft, procedural dwellers & GLB loader
+import { SkeletonUtils } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { buildStylizedDweller3D } from '../character-style';
+import { createGLBCharacterManager, createRoomWanderState3D, stepRoomWander3D } from '../glb-character';
 
 export function createWorld3D(THREE, ctx) {
-  const { elev3d, COLS, ROOM_TYPES, getState, getRoomById, getOutfit, getLayout, getSelectedDwellerId, getGlobalT, getCharacterStyle, getShowOutlines, isFpsOpen, roomCellBounds3D, getDwellerHeightScale, disposeObject3D, toast, sfx } = ctx;
+  const { elev3d, COLS, ROOM_TYPES, getState, getRoomById, getOutfit, getLayout, getSelectedDwellerId, getGlobalT, getCharacterStyle, getShowOutlines, isFpsOpen, roomCellBounds3D, getDwellerHeightScale, disposeObject3D, onRefreshModalButtons, toast, sfx } = ctx;
+  const glbChars = createGLBCharacterManager(THREE, {
+    onReady: () => {
+      if (typeof ctx.onGLBCharacterReady === 'function') ctx.onGLBCharacterReady('yuuka');
+      syncVault3DDwellers();
+    },
+  });
+  let lastAnimT = 0;
   const getStateProxy = () => getState();
   const state = new Proxy({}, {
     get(_, prop) { return getStateProxy()?.[prop]; },
@@ -291,11 +300,147 @@ export function createWorld3D(THREE, ctx) {
     });
   }
 
+  let customContactShadowTex = null;
+  let customContactShadowGeo = null;
+  let customContactShadowMat = null;
+
+  function ensureCustomContactShadow() {
+    if (!customContactShadowTex) {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext('2d');
+      if (g) {
+        const grad = g.createRadialGradient(64, 64, 8, 64, 64, 62);
+        grad.addColorStop(0, 'rgba(0,0,0,0.48)');
+        grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 128, 128);
+      }
+      customContactShadowTex = new THREE.CanvasTexture(c);
+      customContactShadowGeo = new THREE.PlaneGeometry(0.95, 0.95);
+      customContactShadowMat = new THREE.MeshBasicMaterial({
+        map: customContactShadowTex,
+        transparent: true,
+        depthWrite: false,
+      });
+    }
+    const shadow = new THREE.Mesh(customContactShadowGeo, customContactShadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(0, 0.015, 0);
+    shadow.renderOrder = 2;
+    shadow.userData = { isContactShadow: true, isSharedGLBAsset: true };
+    return shadow;
+  }
+
+  function convertToUnlitAnimeMaterial(orig, isSkinned) {
+    if (!orig) return orig;
+    if (Array.isArray(orig)) {
+      return orig.map(m => convertToUnlitAnimeMaterial(m, isSkinned));
+    }
+    const hasMap = Boolean(orig.map);
+    if (hasMap && typeof THREE.sRGBEncoding !== 'undefined') {
+      orig.map.encoding = THREE.sRGBEncoding;
+      orig.map.needsUpdate = true;
+    }
+    const baseColor = hasMap
+      ? new THREE.Color(0xe6ecf0)
+      : (orig.color && typeof orig.color.clone === 'function'
+          ? orig.color.clone().multiplyScalar(0.92)
+          : new THREE.Color(0xe6ecf0));
+    const mat = new THREE.MeshBasicMaterial({
+      color: baseColor,
+      map: hasMap ? orig.map : null,
+      transparent: Boolean(orig.transparent),
+      opacity: typeof orig.opacity === 'number' ? orig.opacity : 1,
+      alphaTest: typeof orig.alphaTest === 'number' ? orig.alphaTest : 0,
+      depthWrite: typeof orig.depthWrite === 'boolean' ? orig.depthWrite : !orig.transparent,
+      side: typeof orig.side !== 'undefined' ? orig.side : THREE.FrontSide,
+      skinning: Boolean(isSkinned || orig.skinning),
+      morphTargets: Boolean(orig.morphTargets),
+    });
+    if (orig.name) mat.name = orig.name;
+    mat.userData = { isSharedGLBAsset: true };
+    return mat;
+  }
+
+  function shouldAddAnimeOutline(node) {
+    if (!node || !node.isMesh || !node.geometry) return false;
+    const name = String(node.name || '');
+    if (/(eye|iris|pupil|brow|lash|mouth|glass|halo|alpha|fx|effect|shadow|glow|outline)/i.test(name)) {
+      return false;
+    }
+    const pos = node.geometry.attributes && node.geometry.attributes.position;
+    if (!pos || pos.count === 0 || pos.count > 40000) return false;
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const m of mats) {
+      if (!m) continue;
+      if (m.transparent || (typeof m.alphaTest === 'number' && m.alphaTest > 0.05)) return false;
+    }
+    return true;
+  }
+
+  function makeCustomOutlineMesh(node, outlineMat, outlineSkinMat, modelScale) {
+    const isSkinned = Boolean(node.isSkinnedMesh && node.skeleton);
+    const mat = isSkinned ? outlineSkinMat : outlineMat;
+    let outMesh;
+    if (isSkinned) {
+      const geo = node.geometry.clone();
+      const pos = geo.attributes.position;
+      const norm = geo.attributes.normal;
+      if (pos && norm) {
+        const thick = 0.007 / Math.max(0.0001, modelScale || 1);
+        // Expand along vertex normals so animated skinned limbs stay seamlessly outlined
+        for (let i = 0; i < pos.count; i++) {
+          pos.setXYZ(
+            i,
+            pos.getX(i) + norm.getX(i) * thick,
+            pos.getY(i) + norm.getY(i) * thick,
+            pos.getZ(i) + norm.getZ(i) * thick
+          );
+        }
+        pos.needsUpdate = true;
+      }
+      outMesh = new THREE.SkinnedMesh(geo, mat);
+      outMesh.bind(node.skeleton, node.bindMatrix);
+      outMesh.frustumCulled = false;
+    } else {
+      outMesh = new THREE.Mesh(node.geometry, mat);
+      outMesh.scale.setScalar(1.015);
+    }
+    outMesh.name = `${node.name || 'mesh'}_outline`;
+    outMesh.castShadow = false;
+    outMesh.receiveShadow = false;
+    outMesh.renderOrder = 0;
+    outMesh.userData = { isOutlineHull: true, isSharedGLBAsset: true };
+    return outMesh;
+  }
+
   function makeCustomGLBDweller3D(template) {
     const g = new THREE.Group();
-    const clone = template.clone(true);
+    const clone = template.userData.hasSkinned
+      ? SkeletonUtils.clone(template)
+      : template.clone(true);
+    let customMixer = null;
+    if (template.userData.hasSkinned) {
+      clone.traverse(n => {
+        if (n.isSkinnedMesh) n.frustumCulled = false;
+      });
+      if (template.userData.idleClip) {
+        customMixer = new THREE.AnimationMixer(clone);
+        customMixer.clipAction(template.userData.idleClip).play();
+        customMixer.update(0.05);
+      }
+    }
     g.add(clone);
-    g.userData = { isCustomGLB: true, baseScale: template.userData.baseScale || 1 };
+    g.add(ensureCustomContactShadow());
+    g.userData = {
+      isCustomGLB: true,
+      baseScale: template.userData.baseScale || 1,
+      customMixer,
+      customClone: clone,
+    };
     return g;
   }
 
@@ -312,23 +457,137 @@ export function createWorld3D(THREE, ctx) {
         const loader = new THREE.GLTFLoader();
         loader.parse(ev.target.result, '', gltf => {
           const model = gltf.scene;
+          const hasSkinned = (() => {
+            let found = false;
+            model.traverse(n => { if (n.isSkinnedMesh) found = true; });
+            return found;
+          })();
+          let idleClip = null;
+          if (hasSkinned && gltf.animations && gltf.animations.length > 0) {
+            idleClip = gltf.animations.find(c => /idle/i.test(c.name || '')) || gltf.animations[0];
+            if (idleClip) {
+              const tm = new THREE.AnimationMixer(model);
+              tm.clipAction(idleClip).play();
+              tm.update(0.05);
+              tm.stopAllAction();
+              tm.uncacheRoot(model);
+            }
+          }
           model.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(model);
+          let box = new THREE.Box3();
+          if (hasSkinned) {
+            const v = new THREE.Vector3();
+            const s = new THREE.Vector3();
+            const w4 = new THREE.Vector4();
+            const idx4 = new THREE.Vector4();
+            const bMat = new THREE.Matrix4();
+            const sk = new THREE.Vector3();
+            model.traverse(n => {
+              if (!n.isMesh || !n.visible) return;
+              const nm = String(n.name || '');
+              if (/^(Mouth_|.*_outline)/i.test(nm) || /weapon|calculator/i.test(nm)) return;
+              const pos = n.geometry && n.geometry.attributes && n.geometry.attributes.position;
+              if (!pos) return;
+              if (n.isSkinnedMesh && n.skeleton && n.geometry.attributes.skinIndex && n.geometry.attributes.skinWeight) {
+                n.skeleton.update();
+                const si = n.geometry.attributes.skinIndex;
+                const sw = n.geometry.attributes.skinWeight;
+                const bones = n.skeleton.bones;
+                const invs = n.skeleton.boneInverses;
+                const step = Math.max(1, Math.floor(pos.count / 1500));
+                for (let i = 0; i < pos.count; i += step) {
+                  v.fromBufferAttribute(pos, i).applyMatrix4(n.bindMatrix);
+                  idx4.fromBufferAttribute(si, i);
+                  w4.fromBufferAttribute(sw, i);
+                  sk.set(0, 0, 0);
+                  for (let k = 0; k < 4; k++) {
+                    const wt = w4.getComponent(k);
+                    if (wt <= 0.0001) continue;
+                    const bi = Math.round(idx4.getComponent(k));
+                    const b = bones[bi];
+                    if (!b) continue;
+                    bMat.multiplyMatrices(b.matrixWorld, invs[bi]);
+                    s.copy(v).applyMatrix4(bMat).multiplyScalar(wt);
+                    sk.add(s);
+                  }
+                  sk.applyMatrix4(n.bindMatrixInverse);
+                  box.expandByPoint(sk);
+                }
+              } else {
+                n.geometry.computeBoundingBox();
+                if (n.geometry.boundingBox) {
+                  box.union(n.geometry.boundingBox.clone().applyMatrix4(n.matrixWorld));
+                }
+              }
+            });
+          }
+          if (box.isEmpty()) box = new THREE.Box3().setFromObject(model);
           const size = new THREE.Vector3(); box.getSize(size);
           const center = new THREE.Vector3(); box.getCenter(center);
-          // Auto-normalize ANY GLB (cm or m) to exact 1.68m Vault adult height, feet at y = 0!
+          // Auto-normalize ANY GLB (cm or m) to exact 1.60m Vault adult height, feet at y = 0!
           const targetH = 1.60;
           const sc = targetH / Math.max(0.001, size.y);
           model.scale.setScalar(sc);
           model.position.set(-center.x * sc, -box.min.y * sc, -center.z * sc);
           model.userData.baseScale = sc;
+          model.userData.hasSkinned = hasSkinned;
+          model.userData.idleClip = idleClip;
+
+          // Hide stacked duplicate Mouth_* expression overlays (keep Mouth_401 or first mouth)
+          const mouthMeshes = [];
           model.traverse(node => {
-            if (node.isMesh) {
-              node.castShadow = true;
-              node.receiveShadow = true;
-              if (node.material) node.material.side = THREE.FrontSide;
+            if (node.isMesh && typeof node.name === 'string' && /^Mouth_/i.test(node.name)) {
+              mouthMeshes.push(node);
             }
           });
+          if (mouthMeshes.length > 1) {
+            const keepMouth = mouthMeshes.find(m => m.name === 'Mouth_401') || mouthMeshes[0];
+            for (const mm of mouthMeshes) {
+              if (mm !== keepMouth) mm.visible = false;
+            }
+          }
+
+          const outlineTargets = [];
+          model.traverse(node => {
+            if (!node.isMesh) return;
+            node.castShadow = false;
+            node.receiveShadow = false;
+            node.material = convertToUnlitAnimeMaterial(node.material, Boolean(node.isSkinnedMesh));
+            if (node.isSkinnedMesh) node.frustumCulled = false;
+            if (node.visible && shouldAddAnimeOutline(node)) outlineTargets.push(node);
+          });
+
+          const showOutlines = typeof getShowOutlines === 'function' ? getShowOutlines() : true;
+          if (showOutlines && outlineTargets.length > 0) {
+            const outlineMat = new THREE.MeshBasicMaterial({
+              color: 0x1b2028,
+              side: THREE.BackSide,
+              transparent: true,
+              opacity: 0.72,
+            });
+            const outlineSkinMat = new THREE.MeshBasicMaterial({
+              color: 0x1b2028,
+              side: THREE.BackSide,
+              transparent: true,
+              opacity: 0.72,
+              skinning: true,
+            });
+            outlineMat.userData = { isSharedGLBAsset: true };
+            outlineSkinMat.userData = { isSharedGLBAsset: true };
+            for (const target of outlineTargets) {
+              if (!target.parent) continue;
+              const outMesh = makeCustomOutlineMesh(target, outlineMat, outlineSkinMat, sc);
+              outMesh.position.copy(target.position);
+              outMesh.quaternion.copy(target.quaternion);
+              if (!target.isSkinnedMesh) {
+                outMesh.scale.copy(target.scale).multiplyScalar(1.015);
+              } else {
+                outMesh.scale.copy(target.scale);
+              }
+              target.parent.add(outMesh);
+            }
+          }
+
           elev3d.customGLBTemplate = model;
           elev3d.customGLBName = file.name.replace(/\.glb$|\.gltf$/i, '');
           // Clear cached meshes so hero dweller (Ellen or first resident) swaps instantly!
@@ -337,7 +596,7 @@ export function createWorld3D(THREE, ctx) {
           }
           elev3d.dwellerMeshes.clear();
           toast(`✅ 已载入 3D 角色模型：${elev3d.customGLBName}`, 'ok');
-          refreshElev3DModalButtons();
+          if (typeof onRefreshModalButtons === 'function') onRefreshModalButtons();
         }, err => {
           toast('GLB 解析失败：' + (err && err.message ? err.message : '格式不支持'), 'danger');
         });
@@ -375,51 +634,118 @@ export function createWorld3D(THREE, ctx) {
 
     const fpsActive = typeof isFpsOpen === 'function' ? isFpsOpen() : false;
     const activeStyle = typeof getCharacterStyle === 'function' ? getCharacterStyle() : 'anime';
+    const nowT = typeof getGlobalT === 'function' ? getGlobalT() : 0;
+    const animDt = Math.min(0.08, Math.max(0.001, lastAnimT > 0 ? (nowT - lastAnimT) : 0.016));
+    lastAnimT = nowT;
 
     for (const d of state.dwellers) {
       if (d.status !== 'vault' || !d.x) continue;
       const isEllen = (d.uniqueLook === 'ellen' || d.name === '艾莲');
-      const isSeele = (d.uniqueLook === 'seele' || d.name === '希儿');
-      // In cross-section view, Spine/2D overlays render Seele & Ellen;
-      // In FPS 3D mode, automatically switch them to their cel-shaded 3D stand-in!
-      if (!fpsActive && isSeele) continue;
+      const isDarkSeele = (d.uniqueLook === 'dark_seele' || d.name === '黑希儿');
+      const isSeele = !isDarkSeele && (d.uniqueLook === 'seele' || d.name === '希儿');
+      const isYuuka = (d.uniqueLook === 'yuuka' || d.name === '优香');
+      // In cross-section view, Spine/2D overlays render Seele, Dark Seele & Ellen;
+      // Yuuka renders natively as a live animated 3D GLB model in BOTH views!
+      if (!fpsActive && (isSeele || isDarkSeele)) continue;
       if (!fpsActive && isEllen && !(elev3d.customGLBTemplate && d.id === heroId)) continue;
       activeIds.add(d.id);
       const wantCustom = !!(elev3d.customGLBTemplate && d.id === heroId);
+      const wantYuuka = !wantCustom && isYuuka && glbChars.isYuukaReady();
       const outfitKey = d.outfit || 'vault';
       const weaponKey = d.weapon || 'fist';
+      const formKey = String(d.seeleForm || '');
       let entry = elev3d.dwellerMeshes.get(d.id);
       if (
         !entry ||
         entry.wantCustom !== wantCustom ||
-        (!wantCustom && (entry.outfitKey !== outfitKey || entry.weaponKey !== weaponKey || entry.styleKey !== activeStyle))
+        entry.wantYuuka !== wantYuuka ||
+        (!wantCustom && !wantYuuka && (entry.outfitKey !== outfitKey || entry.weaponKey !== weaponKey || entry.styleKey !== activeStyle || entry.formKey !== formKey))
       ) {
-        if (entry) { dg.remove(entry.obj); disposeObject3D(entry.obj); }
-        const obj = wantCustom ? makeCustomGLBDweller3D(elev3d.customGLBTemplate) : makeProceduralDweller3D(d);
+        if (entry) {
+          dg.remove(entry.obj);
+          if (entry.glbActor) entry.glbActor.dispose();
+          else if (entry.obj.userData && entry.obj.userData.customMixer) {
+            entry.obj.userData.customMixer.stopAllAction();
+            entry.obj.userData.customMixer.uncacheRoot(entry.obj.userData.customClone);
+          } else if (!entry.wantCustom) disposeObject3D(entry.obj);
+        }
+        let glbActor = null;
+        let wander = null;
+        let obj;
+        if (wantCustom) {
+          obj = makeCustomGLBDweller3D(elev3d.customGLBTemplate);
+        } else if (wantYuuka) {
+          glbActor = glbChars.spawnYuukaActor();
+          wander = createRoomWanderState3D(d.roomId ?? null);
+          obj = glbActor ? glbActor.root : makeProceduralDweller3D(d);
+        } else {
+          obj = makeProceduralDweller3D(d);
+        }
         dg.add(obj);
-        entry = { obj, wantCustom, outfitKey, weaponKey, styleKey: activeStyle };
+        entry = { obj, glbActor, wander, wantCustom, wantYuuka, outfitKey, weaponKey, styleKey: activeStyle, formKey };
         elev3d.dwellerMeshes.set(d.id, entry);
       }
       const rm = getRoomById(d.roomId);
+      const yFloorExact = rm ? (roomCellBounds3D(rm.row).yBot + 0.12) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + 0.12);
+      const hs = getDwellerHeightScale(d);
+      const _hsEff = hs * (wantYuuka ? 1.0 : 1.0);
+      entry.obj.scale.set(_hsEff, _hsEff, _hsEff);
+
+      if (entry.glbActor && entry.wander && rm) {
+        // True 3D floor-plane wandering inside the room's clear walkable area (both X and Z)
+        const roomCx = (rm.col + (rm.width || 1) * 0.5 - COLS * 0.5) * elev3d.UNIT_W;
+        const halfW = Math.max(0.55, (rm.width || 1) * elev3d.UNIT_W * 0.5 - 0.68);
+        const zFrontMax = elev3d.UNIT_D * 0.5 - 0.34;
+        const zBackMin = rm.type === 'radio' ? -0.78 : (rm.type === 'diner' || rm.type === 'quarters' ? -0.95 : -0.82);
+        const action = stepRoomWander3D(
+          entry.wander,
+          rm.id,
+          { minX: roomCx - halfW, maxX: roomCx + halfW, minZ: zBackMin, maxZ: zFrontMax },
+          animDt,
+          { downed: Boolean(d.downed), incident: Boolean(rm.incident) }
+        );
+        entry.obj.position.set(entry.wander.x, yFloorExact, entry.wander.z);
+        entry.obj.rotation.z = 0;
+        entry.obj.rotation.y = entry.wander.yaw;
+        // Keep 2D screen badge / speech bubble / click hit-test synced to live 3D position
+        if (layout && layout.cellW > 0) {
+          d.x = layout.x0 + (entry.wander.x / elev3d.UNIT_W + COLS * 0.5) * layout.cellW;
+          d.targetX = layout.x0 + (entry.wander.targetX / elev3d.UNIT_W + COLS * 0.5) * layout.cellW;
+          d.dir = Math.sin(entry.wander.yaw) >= 0 ? 1 : -1;
+        }
+        glbChars.updateActorAnimation(entry.glbActor, action, animDt);
+        continue;
+      }
+
       const cellX = (d.x - layout.x0) / Math.max(1, layout.cellW);
       const wx = (cellX - COLS * 0.5) * elev3d.UNIT_W;
-      const yFloor = rm ? (roomCellBounds3D(rm.row).yBot + 0.14) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + 0.14);
-      const bob = d.downed ? 0 : Math.abs(Math.sin(d.walkPhase || 0)) * 0.055;
-      const hs = getDwellerHeightScale(d);
-      const _hsEff = hs * (wantCustom ? 1.0 : 1.0);
-      entry.obj.scale.set(_hsEff, _hsEff, _hsEff);
+      const floorPad = wantCustom ? 0.12 : 0.14;
+      const yFloor = rm ? (roomCellBounds3D(rm.row).yBot + floorPad) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + floorPad);
+      const bob = (d.downed || wantYuuka) ? 0 : Math.abs(Math.sin(d.walkPhase || 0)) * (wantCustom ? 0.035 : 0.055);
       // Split residents into two distinct depth activity lanes (front walkway vs back workspace)
-      const isBackLane = !wantCustom && ((d.id || 0) % 2 === 1);
+      const isBackLane = !wantCustom && !wantYuuka && ((d.id || 0) % 2 === 1);
       const laneOffset = (((d.id || 0) >> 1) % 3 - 1) * 0.12;
-      const wz = wantCustom ? 0.52 : (isBackLane ? (-0.62 + laneOffset) : (0.62 + laneOffset));
-      entry.obj.position.set(wx, yFloor + bob + (d.downed ? 0.11 : 0), wz);
-      entry.obj.rotation.z += ((d.downed ? Math.PI * 0.48 : 0) - entry.obj.rotation.z) * 0.22;
-      const targetYaw = (d.dir && d.dir < 0) ? -Math.PI * 0.45 : (d.dir && d.dir > 0) ? Math.PI * 0.45 : 0;
+      const wz = wantCustom ? 0.74 : (wantYuuka ? 0.62 : (isBackLane ? (-0.62 + laneOffset) : (0.62 + laneOffset)));
+      entry.obj.position.set(wx, yFloor + bob + ((d.downed && !wantYuuka) ? 0.11 : 0), wz);
+      const targetRoll = (d.downed && !wantYuuka) ? Math.PI * 0.48 : 0;
+      entry.obj.rotation.z += (targetRoll - entry.obj.rotation.z) * 0.22;
+      const isMovingNow = !d.downed && Math.abs((d.targetX || d.x) - d.x) > 1.5;
+      const targetYaw = wantCustom
+        ? (isMovingNow
+            ? ((d.dir && d.dir < 0) ? -Math.PI * 0.35 : (d.dir && d.dir > 0) ? Math.PI * 0.35 : 0)
+            : ((d.dir && d.dir < 0) ? -0.22 : (d.dir && d.dir > 0) ? 0.22 : 0))
+        : ((d.dir && d.dir < 0) ? -Math.PI * 0.42 : (d.dir && d.dir > 0) ? Math.PI * 0.42 : 0);
       entry.obj.rotation.y += (targetYaw - entry.obj.rotation.y) * 0.18;
 
-      if (!wantCustom && entry.obj.userData.legLPivot) {
-        const moving = !d.downed && Math.abs((d.targetX || d.x) - d.x) > 1.5;
-        const swing = d.downed ? 0 : (moving ? Math.sin(d.walkPhase || 0) * 0.55 : Math.sin(getGlobalT() * 1.8 + d.id) * 0.04);
+      if (entry.glbActor) {
+        const action = d.downed
+          ? 'downed'
+          : (rm && rm.incident ? 'attack' : (isMovingNow ? 'walk' : 'idle'));
+        glbChars.updateActorAnimation(entry.glbActor, action, animDt);
+      } else if (wantCustom && entry.obj.userData && entry.obj.userData.customMixer) {
+        entry.obj.userData.customMixer.update(animDt);
+      } else if (!wantCustom && entry.obj.userData.legLPivot) {
+        const swing = d.downed ? 0 : (isMovingNow ? Math.sin(d.walkPhase || 0) * 0.55 : Math.sin(getGlobalT() * 1.8 + d.id) * 0.04);
         entry.obj.userData.legLPivot.rotation.x = swing;
         entry.obj.userData.legRPivot.rotation.x = -swing;
         entry.obj.userData.armLPivot.rotation.x = -swing * 0.7;
@@ -433,11 +759,26 @@ export function createWorld3D(THREE, ctx) {
     for (const [id, entry] of elev3d.dwellerMeshes) {
       if (!activeIds.has(id)) {
         dg.remove(entry.obj);
-        disposeObject3D(entry.obj);
+        if (entry.glbActor) entry.glbActor.dispose();
+        else if (entry.obj.userData && entry.obj.userData.customMixer) {
+          entry.obj.userData.customMixer.stopAllAction();
+          entry.obj.userData.customMixer.uncacheRoot(entry.obj.userData.customClone);
+        } else if (!entry.wantCustom) disposeObject3D(entry.obj);
         elev3d.dwellerMeshes.delete(id);
       }
     }
   }
 
-  return { buildElevatorShaftGroup3D, buildSurfaceWorld3D, makeProceduralDweller3D, makeCustomGLBDweller3D, loadCustomGLBFromFile, triggerGLBFilePicker, syncVault3DDwellers };
+  return {
+    buildElevatorShaftGroup3D,
+    buildSurfaceWorld3D,
+    makeProceduralDweller3D,
+    makeCustomGLBDweller3D,
+    loadCustomGLBFromFile,
+    triggerGLBFilePicker,
+    syncVault3DDwellers,
+    loadYuukaGLB: () => glbChars.loadYuuka(),
+    isYuukaGLBReady: () => glbChars.isYuukaReady(),
+    createYuukaPortraitClone: () => glbChars.createPortraitClone(),
+  };
 }

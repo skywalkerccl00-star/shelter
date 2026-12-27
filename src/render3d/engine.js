@@ -82,7 +82,7 @@ export function createVault3DEngine(THREE, deps) {
   }
   function getDwellerHeightScale(d) {
     if (!d) return 1;
-    if (d.uniqueLook === 'ellen' || d.name === '艾莲') return 1;
+    if (d.uniqueLook === 'ellen' || d.name === '艾莲' || d.uniqueLook === 'yuuka' || d.name === '优香') return 1;
     // Subtle deterministic adult height variance (1.68m - 1.86m -> 0.96 - 1.06)
     const seed = ((d.id || 1) * 37) % 11;
     return 0.96 + (seed / 10) * 0.10;
@@ -323,7 +323,9 @@ export function createVault3DEngine(THREE, deps) {
   function captureDwellerPortrait(dweller) {
     if (!dweller) return null;
     const outfit = getOutfit(dweller.outfit || 'vault');
-    return portraitService.captureDwellerPortrait(dweller, currentCharacterStyle, outfit, shouldShowOutlines());
+    const isYuuka = dweller.uniqueLook === 'yuuka' || dweller.name === '优香';
+    const glbClone = (isYuuka && typeof createYuukaPortraitClone === 'function') ? createYuukaPortraitClone() : null;
+    return portraitService.captureDwellerPortrait(dweller, currentCharacterStyle, outfit, shouldShowOutlines(), glbClone);
   }
 
   function clearPortraitCache() {
@@ -432,6 +434,11 @@ export function createVault3DEngine(THREE, deps) {
     roomCellBounds3D,
     getDwellerHeightScale,
     disposeObject3D,
+    onGLBCharacterReady: (charId) => {
+      portraitService.clearCache();
+      if (typeof deps.onGLBCharacterReady === 'function') deps.onGLBCharacterReady(charId);
+    },
+    onRefreshModalButtons,
     toast,
     sfx,
   });
@@ -449,7 +456,18 @@ export function createVault3DEngine(THREE, deps) {
     storage: facilityRooms.buildRoomStorage3D,
   };
 
-  const { buildElevatorShaftGroup3D, buildSurfaceWorld3D, makeProceduralDweller3D, makeCustomGLBDweller3D, loadCustomGLBFromFile, triggerGLBFilePicker, syncVault3DDwellers } = world3d;
+  const {
+    buildElevatorShaftGroup3D,
+    buildSurfaceWorld3D,
+    makeProceduralDweller3D,
+    makeCustomGLBDweller3D,
+    loadCustomGLBFromFile,
+    triggerGLBFilePicker,
+    syncVault3DDwellers,
+    loadYuukaGLB,
+    isYuukaGLBReady,
+    createYuukaPortraitClone,
+  } = world3d;
 
   function buildRoomMeshByType3D(room, UNIT_W, UNIT_D) {
     const { h, yMid } = roomCellBounds3D(room.row);
@@ -676,6 +694,8 @@ export function createVault3DEngine(THREE, deps) {
     stepElev3DRig,
     triggerGLBFilePicker,
     loadCustomGLBFromFile,
+    loadYuukaGLB,
+    isYuukaGLBReady,
     ROOM_BUILDER_REGISTRY,
     VAULT_FLOOR_THICK,
     VAULT_CEIL_THICK,

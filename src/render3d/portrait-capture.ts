@@ -2,7 +2,7 @@ import { buildStylizedDweller3D, getSharedToonTextures } from './character-style
 import { disposeObject3D } from './dispose';
 import type { CharacterStyle, DwellerState, OutfitConfig } from '../types/game';
 
-const PORTRAIT_CACHE_KEY = 'vault42_portraits_v1';
+const PORTRAIT_CACHE_KEY = 'vault42_portraits_v3';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ThreeLike = any;
@@ -88,15 +88,17 @@ export class PortraitCaptureService {
     style: CharacterStyle,
     outfit: OutfitConfig,
     showOutlines: boolean,
+    glbClone: ThreeLike = null,
   ): string | null {
-    const cacheKey = `${style}:${String(d.name || d.id || 'dw')}:${outfit.id}:${String(d.weapon || 'fist')}:${showOutlines ? 1 : 0}`;
+    const hasGlb = Boolean(glbClone);
+    const cacheKey = `${hasGlb ? 'glb' : style}:${String(d.name || d.id || 'dw')}:${String(d.uniqueLook || '')}:${String(d.seeleForm || '')}:${outfit.id}:${String(d.weapon || 'fist')}:${showOutlines ? 1 : 0}`;
     const existing = this.memoryCache.get(cacheKey);
     if (existing) return existing;
     if (!this.ensureRenderer()) return null;
 
     let actor: ThreeLike = null;
     try {
-      actor = buildStylizedDweller3D(this.THREE, d, {
+      actor = glbClone || buildStylizedDweller3D(this.THREE, d, {
         style,
         outfit,
         showOutlines,
@@ -104,12 +106,23 @@ export class PortraitCaptureService {
       });
       this.scene.add(actor);
 
-      // Frame neatly on upper chest + head
-      const headY = actor.userData?.headGroup?.position?.y ?? (style === 'chibi' ? 0.96 : 1.48);
-      const dist = style === 'chibi' ? 1.75 : 1.12;
-      const targetY = style === 'chibi' ? headY - 0.12 : headY - 0.08;
-      this.camera.position.set(0.16, targetY + 0.06, dist);
-      this.camera.lookAt(0, targetY, 0);
+      if (hasGlb) {
+        actor.updateMatrixWorld(true);
+        const box = new this.THREE.Box3().setFromObject(actor);
+        const ctr = new this.THREE.Vector3();
+        box.getCenter(ctr);
+        const h = Math.max(0.1, box.max.y - box.min.y);
+        const headY = box.max.y - h * 0.28;
+        this.camera.position.set(0.06, headY + 0.04, 1.52);
+        this.camera.lookAt(0, headY - 0.06, 0);
+      } else {
+        // Frame neatly on upper chest + head
+        const headY = actor.userData?.headGroup?.position?.y ?? (style === 'chibi' ? 0.96 : 1.48);
+        const dist = style === 'chibi' ? 1.75 : 1.12;
+        const targetY = style === 'chibi' ? headY - 0.12 : headY - 0.08;
+        this.camera.position.set(0.16, targetY + 0.06, dist);
+        this.camera.lookAt(0, targetY, 0);
+      }
 
       this.renderer.clear();
       this.renderer.render(this.scene, this.camera);
@@ -122,11 +135,13 @@ export class PortraitCaptureService {
     } finally {
       if (actor) {
         this.scene.remove(actor);
-        disposeObject3D(actor, {
-          geos: new Set(),
-          mats: new Set(),
-          texs: new Set(getSharedToonTextures()),
-        });
+        if (!hasGlb) {
+          disposeObject3D(actor, {
+            geos: new Set(),
+            mats: new Set(),
+            texs: new Set(getSharedToonTextures()),
+          });
+        }
       }
     }
   }

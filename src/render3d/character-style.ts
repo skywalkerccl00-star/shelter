@@ -95,10 +95,23 @@ export const CHARACTER_MANIFEST_SLOTS: Record<string, CharacterManifest> = {
     renderMode: 'spine2d',
     fpsFallback: 'procedural3d',
     assets: {
-      spineAtlas: '/assets/spine/seele.atlas',
-      spineSkel: '/assets/spine/seele.json',
+      spineAtlas: '/assets/spine/SeeleSpine01.atlas',
+      spineSkel: '/assets/spine/SeeleSpine01.skel',
       animeGlb: '/assets/models/seele_anime.glb',
       chibiGlb: '/assets/models/seele_chibi.glb',
+    },
+  },
+  dark_seele: {
+    id: 'dark_seele',
+    displayName: '黑希儿',
+    rigProfile: 'anime',
+    renderMode: 'spine2d',
+    fpsFallback: 'procedural3d',
+    assets: {
+      spineAtlas: '/assets/spine/SeeleSpine03.atlas',
+      spineSkel: '/assets/spine/SeeleSpine03.skel',
+      animeGlb: '/assets/models/dark_seele_anime.glb',
+      chibiGlb: '/assets/models/dark_seele_chibi.glb',
     },
   },
   ellen: {
@@ -110,6 +123,16 @@ export const CHARACTER_MANIFEST_SLOTS: Record<string, CharacterManifest> = {
     assets: {
       animeGlb: '/assets/models/ellen_anime.glb',
       chibiGlb: '/assets/models/ellen_chibi.glb',
+    },
+  },
+  yuuka: {
+    id: 'yuuka',
+    displayName: '优香',
+    rigProfile: 'chibi',
+    renderMode: 'gltf3d',
+    fpsFallback: 'gltf3d',
+    assets: {
+      chibiGlb: '/assets/models/Yuuka.glb',
     },
   },
 };
@@ -286,6 +309,17 @@ function buildWeaponProp(THREE: ThreeLike, weaponId: string, toonMat: (c: string
     wing.position.set(0, 0.34 * scale, 0.24 * scale);
     muzzle.position.set(0, 0.42 * scale, 0.56 * scale);
     grp.add(shaft, blade, wing, muzzle);
+  } else if (weaponId === 'dark_seele_claw') {
+    const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.07 * scale, 0.07 * scale, 0.12 * scale), toonMat('#18181b'));
+    cuff.position.set(0, 0, 0.06 * scale);
+    for (let i = -1; i <= 1; i++) {
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.018 * scale, 0.34 * scale, 6), toonMat('#ef4444'));
+      claw.rotation.x = Math.PI * 0.5;
+      claw.position.set(i * 0.032 * scale, 0.01, 0.26 * scale);
+      grp.add(claw);
+    }
+    muzzle.position.set(0, 0.01, 0.44 * scale);
+    grp.add(cuff, muzzle);
   } else if (weaponId === 'ellen_shears') {
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.52 * scale, 8), toonMat('#dc2626'));
     handle.rotation.x = Math.PI * 0.5;
@@ -339,15 +373,41 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
   const mkToon = (color: string | number, extra: Record<string, unknown> = {}) =>
     new THREE.MeshToonMaterial(Object.assign({ color, gradientMap: ramp }, extra));
 
-  const isSeele = d.uniqueLook === 'seele' || d.name === '希儿';
+  const isDarkSeele = d.uniqueLook === 'dark_seele' || d.name === '黑希儿';
+  const isSeele = !isDarkSeele && (d.uniqueLook === 'seele' || d.name === '希儿');
+  const seeleForm = isSeele ? (d.seeleForm === '02' || d.seeleForm === '04' ? d.seeleForm : '01') : '01';
   const isEllen = d.uniqueLook === 'ellen' || d.name === '艾莲';
 
-  const skinColor = isSeele ? '#fdece4' : isEllen ? '#fae5dc' : String(d.skin || '#f6d5b8');
-  const hairColor = isSeele ? '#1e1b4b' : isEllen ? '#1c1917' : String(d.hair || '#3b2416');
-  const suitColor = isSeele ? '#312e81' : isEllen ? '#18181b' : opts.outfit.color || '#1d4ed8';
-  const stripeColor = isSeele ? '#38bdf8' : isEllen ? '#ef4444' : opts.outfit.stripe || '#facc15';
-  const eyeColor = isSeele ? '#6366f1' : isEllen ? '#dc2626' : (d.gender === 'F' ? '#0ea5e9' : '#334155');
-  const mouthType: 'smile' | 'cool' | 'cat' = isEllen ? 'cool' : isSeele ? 'smile' : (d.id && Number(d.id) % 3 === 0 ? 'cat' : 'smile');
+  const skinColor = isDarkSeele ? '#fce8e4' : isSeele ? '#fdece4' : isEllen ? '#fae5dc' : String(d.skin || '#f6d5b8');
+  const hairColor = isDarkSeele
+    ? '#1f1722'
+    : isSeele
+      ? (seeleForm === '04' ? '#6366a8' : seeleForm === '02' ? '#1e2949' : '#1e1b4b')
+      : isEllen
+        ? '#1c1917'
+        : String(d.hair || '#3b2416');
+  const suitColor = isDarkSeele
+    ? '#18181b'
+    : isSeele
+      ? (seeleForm === '02' ? '#e2e8f0' : seeleForm === '04' ? '#cbd5f5' : '#312e81')
+      : isEllen
+        ? '#18181b'
+        : opts.outfit.color || '#1d4ed8';
+  const stripeColor = isDarkSeele
+    ? '#e11d48'
+    : isSeele
+      ? (seeleForm === '02' ? '#2563eb' : seeleForm === '04' ? '#60a5fa' : '#38bdf8')
+      : isEllen
+        ? '#ef4444'
+        : opts.outfit.stripe || '#facc15';
+  const eyeColor = isDarkSeele
+    ? '#ef4444'
+    : isSeele
+      ? (seeleForm === '02' ? '#2563eb' : seeleForm === '04' ? '#93c5fd' : '#6366f1')
+      : isEllen
+        ? '#dc2626'
+        : (d.gender === 'F' ? '#0ea5e9' : '#334155');
+  const mouthType: 'smile' | 'cool' | 'cat' = isDarkSeele ? 'cat' : isEllen ? 'cool' : isSeele ? 'smile' : (d.id && Number(d.id) % 3 === 0 ? 'cat' : 'smile');
 
   const skinMat = mkToon(skinColor);
   const hairMat = mkToon(hairColor);
@@ -439,8 +499,8 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
     1.06,
   );
 
-  // Skirt accent for Ellen / Seele / female vault dwellers
-  if (isEllen || isSeele) {
+  // Skirt accent for Ellen / Seele / Dark Seele
+  if (isEllen || isSeele || isDarkSeele) {
     addMesh(
       g,
       new THREE.CylinderGeometry(prof.torsoW * 0.96, prof.torsoW * 1.56, prof.style === 'chibi' ? 0.16 : 0.24, 16),
@@ -516,8 +576,9 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
     1.055,
   );
   // Subtle forward-facing anime face decal plane wrapped smoothly on front sphere
+  const faceKey = isDarkSeele ? 'dark_seele' : isSeele ? `seele_${seeleForm}` : isEllen ? 'ellen' : String(d.gender || 'M');
   const faceTex = createAnimeFaceTexture(THREE, {
-    key: `${prof.style}:${isSeele ? 'seele' : isEllen ? 'ellen' : d.gender || 'M'}:${skinColor}:${mouthType}`,
+    key: `${prof.style}:${faceKey}:${skinColor}:${mouthType}`,
     skin: skinColor,
     eyeColor,
     blush: prof.style === 'chibi' ? 'rgba(251,113,133,0.45)' : 'rgba(251,113,133,0.28)',
@@ -537,6 +598,10 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
   const hr = prof.headRadius;
   addMesh(headGroup, new THREE.SphereGeometry(hr * 1.09, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, 0, hr * 0.08, -hr * 0.06, 1.03, prof.headScaleY * 1.04, 1.02, 1.06);
   addMesh(headGroup, new THREE.SphereGeometry(hr * 1.06, 14, 12), hairMat, 0, -hr * 0.14, -hr * 0.34, 1.04, 1.02, 0.82, 1.06);
+  // Long flowing back hair for Seele form '04' (Herrscher of Rebirth dress)
+  if (isSeele && seeleForm === '04') {
+    addMesh(headGroup, new THREE.BoxGeometry(hr * 1.85, hr * 2.55, hr * 0.55), hairMat, 0, -hr * 1.15, -hr * 0.62, 1, 1, 1, 1.06);
+  }
   // Side locks framing face
   addMesh(headGroup, new THREE.BoxGeometry(hr * 0.32, hr * 1.12, hr * 0.44), hairMat, -hr * 0.88, -hr * 0.24, hr * 0.24, 1, 1, 1, 1.07);
   addMesh(headGroup, new THREE.BoxGeometry(hr * 0.32, hr * 1.12, hr * 0.44), hairMat, hr * 0.88, -hr * 0.24, hr * 0.24, 1, 1, 1, 1.07);
@@ -544,7 +609,20 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
   addMesh(headGroup, new THREE.BoxGeometry(hr * 1.48, hr * 0.42, hr * 0.34), hairMat, 0, hr * 0.48, hr * 0.78, 1, 1, 1, 1.05);
 
   // Signature character hair ornaments
-  if (isSeele) {
+  if (isDarkSeele) {
+    // Dark crimson flower ornament with glowing red core
+    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.32, 10, 8), mkToon('#1f2937'), -hr * 0.78, hr * 0.72, hr * 0.42, 1.1, 1.0, 0.55, 1.08);
+    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.16, 8, 8), mkToon('#ef4444'), -hr * 0.78, hr * 0.72, hr * 0.56, 1, 1, 0.7, 1.0);
+  } else if (isSeele && seeleForm === '02') {
+    // Silver-white flower clip for White Seele
+    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.32, 10, 8), mkToon('#e2e8f0'), hr * 0.78, hr * 0.72, hr * 0.42, 1.1, 1.0, 0.55, 1.07);
+    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.14, 8, 8), mkToon('#3b82f6'), hr * 0.78, hr * 0.72, hr * 0.56, 1, 1, 0.7, 1.0);
+  } else if (isSeele && seeleForm === '04') {
+    // Ice-blue floral crown / crystal branch for Rebirth Seele
+    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.34, 10, 8), mkToon('#7dd3fc'), -hr * 0.72, hr * 0.82, hr * 0.38, 1.2, 0.95, 0.65, 1.07);
+    const branch = addMesh(headGroup, new THREE.BoxGeometry(hr * 0.16, hr * 0.95, hr * 0.16), mkToon('#e0f2fe'), -hr * 0.88, hr * 1.18, hr * 0.25, 1, 1, 1, 1.06);
+    branch.rotation.z = 0.48;
+  } else if (isSeele) {
     const clipMat = mkToon('#38bdf8');
     const wingA = addMesh(headGroup, new THREE.BoxGeometry(hr * 0.46, hr * 0.28, hr * 0.12), clipMat, -hr * 0.72, hr * 0.78, hr * 0.42, 1, 1, 1, 1.08);
     wingA.rotation.z = 0.4;
