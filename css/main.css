@@ -69,10 +69,8 @@
   #app { display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; transition: transform 0.2s ease; }
   #app.force-landscape {
     position: fixed;
-    width: 100vh;
-    width: 100dvh;
-    height: 100vw;
-    height: 100dvw;
+    width: var(--app-vh, 100dvh);
+    height: var(--app-vw, 100dvw);
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%) rotate(90deg);
@@ -84,20 +82,22 @@
     gap: 4px;
   }
   #app.force-landscape #bottombar {
-    padding: 4px max(16px, env(safe-area-inset-bottom)) 4px max(16px, env(safe-area-inset-top));
+    max-height: 42px;
+    padding: 3px max(16px, env(safe-area-inset-bottom)) 3px max(16px, env(safe-area-inset-top));
     gap: 4px;
   }
-  #app.force-landscape .res-pill { min-width: 76px; padding: 2px 6px; }
+  #app.force-landscape .res-pill { min-width: 74px; padding: 2px 6px; }
   #app.force-landscape .stat-chip { padding: 3px 6px; font-size: 10.5px; }
   #app.force-landscape .tool-btn { padding: 4px 7px; font-size: 11px; }
   #app.force-landscape #questMini { left: max(18px, env(safe-area-inset-top)); }
-  #app.force-landscape .dock-right { max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app.force-landscape .dock-right { max-width: 34%; overflow: hidden; }
+  #app.force-landscape #doorAlert { max-width: 116px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @media (max-height: 500px), (max-width: 900px) {
     #topbar { gap: 4px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
-    .res-pill { min-width: 74px; padding: 2px 6px; }
+    .res-pill { min-width: 70px; padding: 2px 5px; }
     .res-top { font-size: 10px; gap: 3px; }
     .res-rate { font-size: 8.5px; }
-    .stat-chip { padding: 3px 6px; font-size: 10.5px; }
+    .stat-chip { padding: 3px 5px; font-size: 10.5px; }
     .icon-btn { padding: 3px 6px; font-size: 11px; }
     #bottombar { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); gap: 4px; }
     .tool-btn { padding: 4px 7px; font-size: 11px; }
@@ -634,7 +634,6 @@
     display: flex; align-items: center; justify-content: center;
     z-index: 50; padding: 12px; overflow-y: auto; -webkit-overflow-scrolling: touch;
   }
-  #app.force-landscape #bottombar { max-height: 40px; padding: 3px 6px; }
   #app.force-landscape .tool-btn { padding: 4px 7px; font-size: 11px; }
   #app.force-landscape #titleOverlay { padding: 6px 12px; }
   #app.force-landscape .title-box { max-width: 520px; padding: 12px 18px; }

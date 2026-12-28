@@ -944,7 +944,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (room.type === 'door') {
       // Allow moving to vault door to guard against raiders!
       startDwellerTravel(d, room.id, 'manual');
-      toast(`🛡️ ${d.name} 正在前往避难所大门执勤警戒！`);
+      toast(`${d.name} 正在前往避难所大门执勤警戒！`);
       selectedDwellerId = null; draggingDwellerId = null; sfx.click(); updateUI(); saveGame(); return;
     }
     const curAssigned = d.pendingRoomId ?? d.homeRoomId ?? d.roomId;
@@ -958,13 +958,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const swapped = workers[0];
       startDwellerTravel(swapped, oldRoomId, 'manual');
       startDwellerTravel(d, room.id, 'manual');
-      toast(`🔄 ${d.name} 正与 ${swapped.name} 互换岗位`);
+      toast(`${d.name} 正与 ${swapped.name} 互换岗位`);
     } else {
       startDwellerTravel(d, room.id, 'manual');
       const viaElev = d.travelState && d.travelState.phase === 'toElev';
       toast(viaElev
-        ? `🛗 ${d.name} 正在前往电梯，到达${ROOM_TYPES[room.type].name}后开始工作`
-        : `🚶 ${d.name} 正在前往 ${ROOM_TYPES[room.type].name}`);
+        ? `${d.name} 正在前往电梯，到达${ROOM_TYPES[room.type].name}后开始工作`
+        : `${d.name} 正在前往 ${ROOM_TYPES[room.type].name}`);
     }
     d.say = pick(SPEECH_LINES[room.type] || ['收到！']);
     d.sayTimer = 2.6;
@@ -991,7 +991,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     doorOpenAnim = 1;
     sfx.upgrade();
     progressQuest('pop', 1);
-    toast(`🎉 欢迎 ${d.name} 加入避难所！`, 'warn');
+    toast(`欢迎 ${d.name} 加入避难所！`, 'warn');
     updateUI(); saveGame();
   }
 
@@ -1005,7 +1005,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     d.hp = d.maxHp;
     d.happy = Math.min(100, d.happy + (wasDowned ? 14 : 10));
     sfx.collect();
-    toast(wasDowned ? `🚑 ${d.name} 已成功急救并满血恢复！` : `💉 ${d.name} 已恢复满血！`);
+    toast(wasDowned ? `${d.name} 已成功急救并满血恢复！` : `${d.name} 已恢复满血！`);
     renderInspector(); updateUI(); saveGame();
   }
 
@@ -1014,7 +1014,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if ((d.rad || 0) <= 0) { toast(`${d.name} 没有受到辐射`); return; }
     state.radaway--; d.rad = 0; d.happy = Math.min(100, d.happy + 8);
     sfx.collect();
-    toast(`☢ ${d.name} 的辐射已全部清除！`);
+    toast(`${d.name} 的辐射已全部清除！`);
     renderInspector(); updateUI(); saveGame();
   }
 
@@ -1028,11 +1028,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       time: 0, dist: 0, eventTimer: 4, caps: 0, stim: 0, radaway: 0,
       carryStim: cS, carryRad: cR, gear: [],
       returning: false, returnTime: 0,
-      logs: [`${d.name} 推开大门踏入废土（携带 ${cS}💉 ${cR}☢）`]
+      logs: [`${d.name} 推开大门踏入废土（携带治疗针 ${cS} / 消辐宁 ${cR}）`]
     };
     sfx.build();
     progressQuest('waste', 1);
-    toast(`🏜 ${d.name} 已出发探索废土！`);
+    toast(`${d.name} 已出发探索废土！`);
     renderWasteModal(); updateUI(); saveGame();
   }
 
@@ -1040,7 +1040,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (!d.waste || d.waste.returning) return;
     d.waste.returning = true;
     d.waste.returnTime = Math.max(4, Math.min(10, Math.round(d.waste.time * 0.2)));
-    d.waste.logs.unshift(`📡 收到召回信号，返程预计 ${d.waste.returnTime} 秒。`);
+    d.waste.logs.unshift(`收到召回信号，返程预计 ${d.waste.returnTime} 秒。`);
     sfx.click(); renderWasteModal();
   }
 
@@ -1779,7 +1779,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       d.maxHp = 100 + (d.level - 1) * 10 + (np.hp || 0);
       d.hp = Math.min(d.maxHp, d.hp + (np.hp || 0));
       d.happy = Math.min(100, d.happy + (np.happy || 0));
-      sfx.collect(); toast(`🐾 ${d.name} 已携带 ${np.name}！`);
+      sfx.collect(); toast(`${d.name} 已携带 ${np.name}！`);
       openGearModal(dwellerId, 'pet'); saveGame();
     }));
 
@@ -1799,7 +1799,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       d.maxHp = 100 + (d.level - 1) * 10 + (getPet(d.pet).hp || 0) + (no.hp || 0);
       d.hp = Math.min(d.maxHp, d.hp + (no.hp || 0));
       d.happy = Math.min(100, d.happy + (no.happy || 0));
-      sfx.collect(); toast(`🎒 ${d.name} 已佩戴 ${no.name}！`);
+      sfx.collect(); toast(`${d.name} 已佩戴 ${no.name}！`);
       openGearModal(dwellerId, 'other'); saveGame();
     }));
     document.getElementById('gearModal').classList.add('show');
@@ -1842,7 +1842,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     timeAcc += sdt;
 
     state.dayTime += sdt;
-    if (state.dayTime >= DAY_DURATION_SEC) { state.dayTime -= DAY_DURATION_SEC; state.day++; toast(`🌅 第 ${state.day} 天到来`); }
+    if (state.dayTime >= DAY_DURATION_SEC) { state.dayTime -= DAY_DURATION_SEC; state.day++; toast(`第 ${state.day} 天到来`); }
 
     const activePop = state.dwellers.filter(d => d.status === 'vault').length;
     const maxR = getMaxResources();
@@ -1924,7 +1924,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           if (typeof ensureCodex === 'function') ensureCodex();
           addFloater(c.x, c.y - 14, `${isElite ? '精英击破' : '危机解除'} +${reward}💰${extra}`, isElite ? '#c084fc' : '#4ade80');
           r.incident = null; sfx.upgrade();
-          toast(`✅ ${cfg.name} 的危机已解除！+${reward}💰${extra ? '，缴获 ' + extra : ''}`, 'warn');
+          toast(`${cfg.name} 的危机已解除！+${reward} 瓶盖${extra ? '，缴获 ' + extra : ''}`, 'warn');
         }
         continue;
       }
@@ -1971,7 +1971,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               d.downed = false;
               d.downedTimer = 0;
               d.hp = Math.round(d.maxHp * 0.35);
-              toast(`🩺 ${d.name} 已自主苏醒（生命 35%）`, 'ok');
+              toast(`${d.name} 已自主苏醒（生命 35%）`, 'ok');
             }
           }
         } else {
@@ -2253,7 +2253,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             d.roomId = home ? home.id : null;
             d.waste = null; doorOpenAnim = 1;
             sfx.upgrade();
-            toast(`🏠 ${d.name} 平安归来！带回 ${c} 💰${st ? `、${st} 💉` : ''}${ra ? `、${ra} ☢` : ''}`, 'warn');
+            toast(`${d.name} 平安归来！带回 ${c} 瓶盖${st ? `、${st} 治疗针` : ''}${ra ? `、${ra} 消辐宁` : ''}`, 'warn');
             if (document.getElementById('wasteModal').classList.contains('show')) renderWasteModal();
           }
         } else {
@@ -2282,23 +2282,23 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
                 const pt = pick(PETS.filter(x => x.id !== 'none'));
                 if (!state.invPets) state.invPets = [];
                 state.invPets.push(pt.id);
-                d.waste.gear.push(pt.icon + pt.name);
+                d.waste.gear.push(pt.name);
                 dropTxt = ` +${pt.name}`;
               } else if (rRoll < 0.50) {
                 const w = pick(WEAPONS.filter(x => x.id !== 'fist' && x.id !== 'ellen_shears' && x.id !== 'seele_scythe' && x.id !== 'dark_seele_claw' && x.id !== 'logic_reason'));
                 state.invWeapons.push(w.id);
-                d.waste.gear.push(w.icon + w.name);
+                d.waste.gear.push(w.name);
                 dropTxt = ` +${w.name}`;
               } else if (rRoll < 0.80) {
                 const o = pick(OUTFITS.slice(1));
                 state.invOutfits.push(o.id);
-                d.waste.gear.push(o.icon + o.name);
+                d.waste.gear.push(o.name);
                 dropTxt = ` +${o.name}`;
               } else {
                 const ot = pick(OTHERS.filter(x => x.id !== 'none'));
                 if (!state.invOthers) state.invOthers = [];
                 state.invOthers.push(ot.id);
-                d.waste.gear.push(ot.icon + ot.name);
+                d.waste.gear.push(ot.name);
                 dropTxt = ` +${ot.name}`;
               }
             }
@@ -2306,12 +2306,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             d.rad = clamp((d.rad || 0) + radGain, 0, 75);
             let autoTxt = '';
             if (d.hp < d.maxHp * 0.4 && (d.waste.carryStim || 0) > 0) {
-              d.waste.carryStim--; d.hp = d.maxHp; autoTxt += ' · 自动注射💉';
+              d.waste.carryStim--; d.hp = d.maxHp; autoTxt += ' · 自动注射治疗针';
             }
             if (d.rad >= 35 && (d.waste.carryRad || 0) > 0) {
-              d.waste.carryRad--; d.rad = 0; autoTxt += ' · 自动清除辐射☢';
+              d.waste.carryRad--; d.rad = 0; autoTxt += ' · 自动清除辐射';
             }
-            d.waste.logs.unshift(`[${d.waste.dist.toFixed(1)}km] ${ev.txt} (+${c}💰${ev.stim ? ` +${ev.stim}💉` : ''}${gotRad ? ' +1☢' : ''}${dropTxt}${dmg ? ` -${dmg}HP` : ''} +${radGain}辐射${autoTxt})`);
+            d.waste.logs.unshift(`[${d.waste.dist.toFixed(1)}km] ${ev.txt} (+${c}瓶盖${ev.stim ? ` +${ev.stim}治疗针` : ''}${gotRad ? ' +1消辐宁' : ''}${dropTxt}${dmg ? ` -${dmg}HP` : ''} +${radGain}辐射${autoTxt})`);
             if (d.waste.logs.length > 30) d.waste.logs.pop();
             if (typeof ensureCodex === 'function') ensureCodex();
             if (document.getElementById('wasteModal').classList.contains('show')) renderWasteModal();
@@ -2342,7 +2342,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const v = makeDweller({ status:'door', roomId:null });
         state.dwellers.push(v);
         sfx.tone(480, 0.14, 'triangle', 0.08, 120);
-        toast(`🚪 新幸存者 ${v.name} 在门口敲门！`, 'warn');
+        toast(`新幸存者 ${v.name} 在门口敲门！`, 'warn');
       }
     }
 
@@ -2424,7 +2424,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   let ctx = canvas.getContext('2d');
   const fgCtx = ctx;
 
+  function syncViewportVars() {
+    const app = document.getElementById('app');
+    if (!app) return;
+    const vw = document.documentElement.clientWidth || window.innerWidth || 800;
+    const vh = document.documentElement.clientHeight || window.innerHeight || 600;
+    app.style.setProperty('--app-vw', `${vw}px`);
+    app.style.setProperty('--app-vh', `${vh}px`);
+  }
+
   function resize() {
+    syncViewportVars();
     const stage = document.getElementById('stage');
     const w = stage.clientWidth || 800, h = stage.clientHeight || 520;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3460,7 +3470,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       callBtn.onclick = () => {
         sfx.click();
         state.elevatorTargetRow = curRoom.row;
-        toast(`🛗 正在呼叫电梯至 ${curRoom.row === 0 ? 'G' : `B${curRoom.row}`}`, 'ok');
+        toast(`正在呼叫电梯至 ${curRoom.row === 0 ? 'G' : `B${curRoom.row}`}`, 'ok');
       };
       bar.appendChild(callBtn);
     }
@@ -3481,10 +3491,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           fpsState.elevTargetRow = r;
           fpsState.x = clamp(fpsState.x, shaftX - 0.56, shaftX + 0.56);
           fpsState.z = clamp(fpsState.z, -1.04, 0.36);
-          toast(`🛗 电梯正在前往 ${r === 0 ? 'G' : `B${r}`}`, 'ok');
+          toast(`电梯正在前往 ${r === 0 ? 'G' : `B${r}`}`, 'ok');
         } else if (r === curRoom.row) {
           state.elevatorTargetRow = r;
-          toast(`🛗 正在呼叫电梯至 ${r === 0 ? 'G' : `B${r}`}`, 'ok');
+          toast(`正在呼叫电梯至 ${r === 0 ? 'G' : `B${r}`}`, 'ok');
         } else {
           state.elevatorTargetRow = curRoom.row;
           toast('请先走进电梯轿厢，再选择目标楼层', 'warn');
@@ -3652,7 +3662,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const firstRoom = state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door') || state.rooms[1] || state.rooms[0];
     const targetRoomId = roomId || (selectedRoomId && getRoomById(selectedRoomId) ? selectedRoomId : (firstRoom ? firstRoom.id : null));
     teleportFPSToRoom(targetRoomId);
-    toast('👁 已进入第一人称视角（拖动环顾，方向键/WASD 行走）', 'ok');
+    toast('已进入第一人称视角（拖动环顾，方向键/WASD 行走）', 'ok');
   }
 
   function closeFPSMode() {
@@ -3733,7 +3743,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       fpsState.bounds.yFloor = rideBounds.yBot + 0.12;
       fpsState.bounds.yCeil = rideBounds.yBot + 2.68;
       const destLabel = targetRow === 0 ? 'G' : `B${targetRow}`;
-      updateFPSTitleAndRoom(curRoom, `🛗 电梯运行中 · 前往 ${destLabel}`);
+      updateFPSTitleAndRoom(curRoom, `电梯运行中 · 前往 ${destLabel}`);
       if (Math.abs(state.elevatorY - targetRow) < 0.06) {
         fpsState.ridingElev = false;
         fpsState.elevTargetRow = null;
@@ -3742,7 +3752,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           curRoom = destElev;
           updateFPSTitleAndRoom(destElev);
         }
-        toast(`🛗 已到达 ${destLabel} 楼层，门开启后可走出电梯`, 'ok');
+        toast(`已到达 ${destLabel} 楼层，门开启后可走出电梯`, 'ok');
       }
     } else if (curRoom) {
       const span = findSameRowWalkableSpan(state.rooms, curRoom.row, curRoom.col);
@@ -4756,7 +4766,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           state.stim--; d.downed = false; d.downedTimer = 0; d.hp = d.maxHp; d.happy = Math.min(100, d.happy + 10);
           count++;
         }
-        if (count > 0) { sfx.collect(); toast(`💉 已为 ${count} 名居民恢复满血`, 'ok'); updateUI(); saveGame(); }
+        if (count > 0) { sfx.collect(); toast(`已为 ${count} 名居民恢复满血`, 'ok'); updateUI(); saveGame(); }
       };
       const bRad = document.getElementById('btnPopRadAll');
       if (bRad) bRad.onclick = () => {
@@ -4767,7 +4777,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           state.radaway--; d.rad = 0; d.happy = Math.min(100, d.happy + 8);
           count++;
         }
-        if (count > 0) { sfx.collect(); toast(`☢ 已为 ${count} 名居民清除辐射`, 'ok'); updateUI(); saveGame(); }
+        if (count > 0) { sfx.collect(); toast(`已为 ${count} 名居民清除辐射`, 'ok'); updateUI(); saveGame(); }
       };
       return;
     }
@@ -4927,7 +4937,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const doorCount = state.dwellers.filter(d => d.status === 'door').length;
     const da = document.getElementById('doorAlert');
     da.style.display = doorCount > 0 ? 'inline-flex' : 'none';
-    da.innerHTML = `${vt.icon('door')} ${doorCount} 位新幸存者等候接收`;
+    const compactDock = isRotated || (document.getElementById('app')?.clientWidth || window.innerWidth) <= 780;
+    da.title = `${doorCount} 位新幸存者等候接收`;
+    da.innerHTML = compactDock
+      ? `${vt.icon('door')} 待收 ${doorCount} 人`
+      : `${vt.icon('door')} ${doorCount} 位新幸存者等候接收`;
 
     const hint = document.getElementById('hintBanner');
     const cancelBtn = document.getElementById('btnCancelMode');
@@ -5176,7 +5190,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       else if (state.stim > 0) state.stim--;
       else return;
       d.hp = d.maxHp; sfx.collect();
-      d.waste.logs.unshift(`[现场补给] 💉 注射治疗针，生命值已满`);
+      d.waste.logs.unshift(`[现场补给] 注射治疗针，生命值已满`);
       updateUI(); renderWasteModal(); saveGame();
     });
     body.querySelectorAll('[data-wrad]').forEach(b => b.onclick = () => {
@@ -5186,7 +5200,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       else if ((state.radaway || 0) > 0) state.radaway--;
       else return;
       d.rad = 0; sfx.collect();
-      d.waste.logs.unshift(`[现场补给] ☢ 使用消辐宁，辐射已清零`);
+      d.waste.logs.unshift(`[现场补给] 使用消辐宁，辐射已清零`);
       updateUI(); renderWasteModal(); saveGame();
     });
     body.querySelectorAll('[data-send]').forEach(b => b.onclick = () => {
@@ -5215,6 +5229,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
   function setLandscapeMode(enable) {
     const app = document.getElementById('app');
+    syncViewportVars();
     isRotated = !!enable;
     app.classList.toggle('force-landscape', isRotated);
     const btn = document.getElementById('btnRotate');
@@ -5493,14 +5508,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     modal.classList.add('show');
 
     const toastBits = [];
-    if (g.power > 0) toastBits.push(`⚡+${g.power}`);
-    if (g.food > 0) toastBits.push(`🍖+${g.food}`);
-    if (g.water > 0) toastBits.push(`💧+${g.water}`);
-    if (g.stim > 0) toastBits.push(`💉+${g.stim}`);
-    if (g.radaway > 0) toastBits.push(`☢+${g.radaway}`);
-    if (g.caps > 0) toastBits.push(`💰+${g.caps}`);
+    if (g.power > 0) toastBits.push(`电力+${g.power}`);
+    if (g.food > 0) toastBits.push(`食物+${g.food}`);
+    if (g.water > 0) toastBits.push(`水源+${g.water}`);
+    if (g.stim > 0) toastBits.push(`治疗针+${g.stim}`);
+    if (g.radaway > 0) toastBits.push(`消辐宁+${g.radaway}`);
+    if (g.caps > 0) toastBits.push(`瓶盖+${g.caps}`);
     if (w.distanceKm > 0.05) toastBits.push(`废土+${w.distanceKm.toFixed(1)}km`);
-    toast(`⏱ 离线 ${formatOfflineDur(report.elapsedSec)} 结算：${toastBits.join(' ') || '已同步'}`, 'ok');
+    toast(`离线 ${formatOfflineDur(report.elapsedSec)} 结算：${toastBits.join(' ') || '已同步'}`, 'ok');
   }
 
   const _btnCloseOffline = document.getElementById('btnCloseOffline');
@@ -5514,7 +5529,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (pendingOfflineReport) {
       showOfflineReportModal(pendingOfflineReport);
     } else if (state.lunchboxes > 0) {
-      toast(`🎁 还有 ${state.lunchboxes} 个免费「午餐盒」等你开启！`, 'warn');
+      toast(`还有 ${state.lunchboxes} 个免费「午餐盒」等你开启！`, 'warn');
     }
   });
   document.getElementById('questToggle').addEventListener('click', () => {
@@ -5548,16 +5563,19 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       _btnViewMenu.classList.toggle('active', open);
       _btnViewMenu.innerHTML = `${vt.icon('sliders')} 视角 ${open ? '▾' : '▴'}`;
       if (open) {
-        const bRect = _btnViewMenu.getBoundingClientRect();
-        const barRect = document.getElementById('bottombar').getBoundingClientRect();
-        if (!isRotated) {
-          const menuW = _viewMenu.offsetWidth || 140;
-          const maxLeft = Math.max(8, Math.round(barRect.width - menuW - 8));
-          const rawLeft = Math.max(8, Math.round(bRect.left - barRect.left));
-          _viewMenu.style.left = `${Math.min(rawLeft, maxLeft)}px`;
-        } else {
-          _viewMenu.style.left = '';
+        const bar = document.getElementById('bottombar');
+        const barW = bar ? bar.clientWidth : window.innerWidth;
+        const menuW = _viewMenu.offsetWidth || 148;
+        let offsetLeft = 0;
+        let cur = _btnViewMenu;
+        while (cur && cur !== bar) {
+          offsetLeft += cur.offsetLeft || 0;
+          cur = cur.offsetParent;
         }
+        const scrollShift = _btnViewMenu.parentElement ? _btnViewMenu.parentElement.scrollLeft || 0 : 0;
+        const rawLeft = Math.max(8, Math.round(offsetLeft - scrollShift));
+        const maxLeft = Math.max(8, Math.round(barW - menuW - 8));
+        _viewMenu.style.left = `${Math.min(rawLeft, maxLeft)}px`;
       }
     });
     _viewMenu.querySelectorAll('button').forEach(btn => {
@@ -5874,10 +5892,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               toast('当前已在避难所 42 号', 'ok');
             } else if (isRegionUnlocked(r)) {
               closeMapModal();
-              toast(`${r.icon} ${r.name} 已开放 · 掉落方向：${r.loot}`, 'ok');
+              toast(`${r.name} 已开放 · 掉落方向：${r.loot}`, 'ok');
               openWasteModal();
             } else {
-              toast(`🔒 需在废土探险推进至 ${r.dist}km 解锁「${r.name}」（${r.loot}）`, 'warn');
+              toast(`需在废土探险推进至 ${r.dist}km 解锁「${r.name}」（${r.loot}）`, 'warn');
             }
             break;
           }
@@ -5984,7 +6002,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (document.getElementById('debugModal')?.classList.contains('show')) renderDebugModal();
     updateUI();
     saveGame();
-    toast(state.pauseDrain ? '🧊 已暂停资源流逝（方便调试）' : '▶ 已恢复正常资源消耗', state.pauseDrain ? 'info' : 'warn');
+    toast(state.pauseDrain ? '已暂停资源流逝（方便调试）' : '已恢复正常资源消耗', state.pauseDrain ? 'info' : 'warn');
   }
 
   function dispatchScheduleForGroup(scheduleId) {
@@ -6192,7 +6210,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             selDw.scheduleId = sched.id;
             schedSelectedDwellerId = null;
             saveGame();
-            toast(`📅 ${selDw.name} 已切换至「${sched.name}」`);
+            toast(`${selDw.name} 已切换至「${sched.name}」`);
             renderScheduleModal();
           };
           dwWrap.appendChild(moveBtn);
@@ -6380,7 +6398,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     try { saveRepo.clearAll(); } catch (e) {}
     createInitialState(); selectedRoomId = null; selectedDwellerId = null; buildType = null;
     closeInspector(); document.getElementById('confirmModal').classList.remove('show');
-    toast('🔄 已重置避难所 42 号！'); updateUI();
+    toast('已重置避难所 42 号！'); updateUI();
   });
 
 
@@ -6405,9 +6423,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     scheduleNextFrame();
   }
   window.addEventListener('resize', () => {
+    syncViewportVars();
     if (window.innerHeight > window.innerWidth && !userManuallySetOrientation) setLandscapeMode(true);
     else if (window.innerWidth >= window.innerHeight && isRotated) setLandscapeMode(false);
     resize();
+    updateUI();
   });
   let userManuallySetOrientation = false;
 
@@ -6454,9 +6474,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       dweller:{
         label: '角色',
         items: [
-          ...LEGEND_NAMES.map(n => ({ id: n, name: n, icon: '⭐', gender: '传说', rarity: 'legend', isLegend: true })),
-          ...MALE_NAMES.map(n => ({ id: n, name: n, icon: '👨', gender: '男', rarity: 'common', isLegend: false })),
-          ...FEMALE_NAMES.map(n => ({ id: n, name: n, icon: '👩', gender: '女', rarity: 'common', isLegend: false }))
+          ...LEGEND_NAMES.map(n => ({ id: n, name: n, gender: '传说', rarity: 'legend', isLegend: true })),
+          ...MALE_NAMES.map(n => ({ id: n, name: n, gender: '男', rarity: 'common', isLegend: false })),
+          ...FEMALE_NAMES.map(n => ({ id: n, name: n, gender: '女', rarity: 'common', isLegend: false }))
         ]
       }
     };
@@ -6695,7 +6715,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     syncVault3DDwellers();
     saveGame();
     const meta = SEELE_FORM_META[formId];
-    toast(`🦋 希儿已切换为：${meta ? meta.label : formId}`);
+    toast(`希儿已切换为：${meta ? meta.label : formId}`);
     if (document.getElementById('dwellerCardModal')?.classList.contains('show')) {
       openDwellerCard(seele.id);
     }
