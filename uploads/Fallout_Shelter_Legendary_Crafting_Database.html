@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fallout Shelter Legendary Crafting Guide - 辐射避难所传奇装备工坊</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Share Tech Mono / Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        vault: {
+                            yellow: '#FCD34D',
+                            gold: '#F59E0B',
+                            amber: '#D97706',
+                            blue: '#1E3A8A',
+                            darkblue: '#0F172A',
+                            slate: '#1E293B',
+                            panel: '#111827',
+                            border: '#374151',
+                            green: '#10B981',
+                            terminal: '#10B981'
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['"Share Tech Mono"', 'monospace'],
+                        sans: ['Inter', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0B0F19;
+            color: #E5E7EB;
+            font-family: 'Inter', sans-serif;
+            background-image: radial-gradient(#1E293B 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+        .vault-border {
+            border: 2px solid #FCD34D;
+            box-shadow: 0 0 10px rgba(252, 211, 77, 0.2);
+        }
+        .vault-glow-text {
+            text-shadow: 0 0 8px rgba(252, 211, 77, 0.5);
+        }
+        .terminal-glow {
+            text-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111827;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #FCD34D;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-yellow-500 selection:text-black">
+
+    <!-- Top Header / Vault-Tec Branding -->
+    <header class="bg-gradient-to-r from-blue-950 via-slate-900 to-blue-950 border-b-4 border-yellow-400 p-4 sticky top-0 z-50 shadow-2xl">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div class="flex items-center space-x-3">
+                <div class="w-12 h-12 bg-yellow-400 rounded-full flex items-center justify-center text-blue-950 text-2xl font-black border-2 border-yellow-200 shadow-md">
+                    <i class="fa-solid fa-gear fa-spin" style="animation-duration: 12s;"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-black tracking-wider text-yellow-400 font-mono vault-glow-text">
+                        VAULT-TEC CRAFTING TERMINAL
+                    </h1>
+                    <p class="text-xs text-yellow-200/80 tracking-widest uppercase font-mono">
+                        辐射避难所 - 传奇武器与装备合成合成表
+                    </p>
+                </div>
+            </div>
+
+            <!-- Stats Badge Quick Nav -->
+            <div class="flex items-center space-x-2 text-xs font-mono bg-slate-900/90 border border-yellow-500/40 px-3 py-2 rounded-lg">
+                <span class="text-yellow-400"><i class="fa-solid fa-screwdriver-wrench mr-1"></i>工坊等级: <strong class="text-white">Lv 3</strong></span>
+                <span class="text-gray-500">|</span>
+                <span class="text-yellow-400"><i class="fa-solid fa-users mr-1"></i>解锁人口: <strong class="text-white">75 / 90</strong></span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="max-w-7xl w-full mx-auto p-4 sm:p-6 flex-grow space-y-6">
+
+        <!-- Banner / Notice -->
+        <div class="bg-slate-900/80 border-l-4 border-yellow-400 p-4 rounded-r-lg shadow-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+            <div>
+                <h2 class="text-yellow-400 font-bold font-mono text-sm uppercase flex items-center">
+                    <i class="fa-solid fa-triangle-exclamation mr-2 text-amber-400"></i> Vault-Tec Crafting Protocol
+                </h2>
+                <p class="text-xs text-gray-300 mt-1">
+                    制作传奇装备需解像解锁3级武器/装甲工坊。避难所居民的 SPECIAL 属性直接影响打造速度！使用相同属性加成服装可大幅缩短工坊制作耗时。
+                </p>
+            </div>
+            <button onclick="scrollToGuide()" class="text-xs bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-bold px-3 py-2 rounded transition font-mono whitespace-nowrap">
+                <i class="fa-solid fa-book-open mr-1"></i> 查看制作技巧与属性优化
+            </button>
+        </div>
+
+        <!-- Controls: Tabs, Search, and Filters -->
+        <div class="bg-slate-900/90 border border-slate-700 rounded-xl p-4 shadow-xl space-y-4">
+            
+            <!-- Main Tabs -->
+            <div class="flex flex-wrap border-b border-slate-700 gap-2 pb-3">
+                <button id="tab-weapons-btn" onclick="switchTab('weapons')" 
+                    class="tab-btn px-5 py-2.5 rounded-t-lg font-mono font-bold text-sm flex items-center space-x-2 bg-yellow-400 text-blue-950 shadow-md">
+                    <i class="fa-solid fa-gun"></i>
+                    <span>传奇武器 (Legendary Weapons)</span>
+                    <span id="weapon-count" class="ml-2 text-xs bg-blue-950 text-yellow-300 px-2 py-0.5 rounded-full">0</span>
+                </button>
+                <button id="tab-outfits-btn" onclick="switchTab('outfits')" 
+                    class="tab-btn px-5 py-2.5 rounded-t-lg font-mono font-bold text-sm flex items-center space-x-2 text-gray-400 hover:text-yellow-400 hover:bg-slate-800 transition">
+                    <i class="fa-solid fa-user-shield"></i>
+                    <span>传奇装备/衣服 (Legendary Outfits)</span>
+                    <span id="outfit-count" class="ml-2 text-xs bg-slate-800 text-gray-300 px-2 py-0.5 rounded-full">0</span>
+                </button>
+                <button id="tab-junk-btn" onclick="switchTab('junk')" 
+                    class="tab-btn px-5 py-2.5 rounded-t-lg font-mono font-bold text-sm flex items-center space-x-2 text-gray-400 hover:text-yellow-400 hover:bg-slate-800 transition">
+                    <i class="fa-solid fa-cubes"></i>
+                    <span>传奇垃圾材料全览 (Legendary Junk)</span>
+                </button>
+            </div>
+
+            <!-- Search and Multi-Filters Bar -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                
+                <!-- Search Box -->
+                <div class="lg:col-span-4 relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-gray-400 text-sm"></i>
+                    <input type="text" id="search-input" oninput="applyFilters()" 
+                        placeholder="搜索装备名称 (中/英文) 或 属性..." 
+                        class="w-full bg-slate-950 border border-slate-700 rounded-lg pl-9 pr-3 py-2 text-sm text-yellow-300 placeholder-gray-500 focus:outline-none focus:border-yellow-400 font-mono">
+                </div>
+
+                <!-- Junk Filter -->
+                <div class="lg:col-span-3">
+                    <select id="junk-filter" onchange="applyFilters()" 
+                        class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:border-yellow-400 font-mono">
+                        <option value="">全部传奇材料 (All Junk)</option>
+                        <!-- Populated by JS -->
+                    </select>
+                </div>
+
+                <!-- SPECIAL Filter -->
+                <div class="lg:col-span-3">
+                    <select id="special-filter" onchange="applyFilters()" 
+                        class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:border-yellow-400 font-mono">
+                        <option value="">全部制作属性 (All SPECIAL)</option>
+                        <option value="S">S - 力量 Strength</option>
+                        <option value="P">P - 感知 Perception</option>
+                        <option value="E">E - 耐力 Endurance</option>
+                        <option value="C">C - 魅力 Charisma</option>
+                        <option value="I">I - 智力 Intelligence</option>
+                        <option value="A">A - 敏捷 Agility</option>
+                        <option value="L">L - 幸运 Luck</option>
+                    </select>
+                </div>
+
+                <!-- Reset Button -->
+                <div class="lg:col-span-2">
+                    <button onclick="resetFilters()" class="w-full h-full bg-slate-800 hover:bg-slate-700 text-gray-300 hover:text-white rounded-lg px-3 py-2 text-sm font-mono transition border border-slate-700">
+                        <i class="fa-solid fa-rotate-left mr-1"></i> 重置筛选
+                    </button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- View Display: Cards Container -->
+        <div id="content-container" class="space-y-6">
+            <!-- Dynamic Content Injected Here -->
+        </div>
+
+        <!-- Guide & Mechanics Section -->
+        <section id="guide-section" class="bg-slate-900/90 border border-yellow-500/30 rounded-xl p-6 space-y-6 mt-8">
+            <div class="flex items-center space-x-3 border-b border-slate-700 pb-3">
+                <i class="fa-solid fa-atom text-yellow-400 text-2xl"></i>
+                <h3 class="text-xl font-bold font-mono text-yellow-400">Vault-Tec 避难所传奇工坊完全指南</h3>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
+                
+                <!-- Unlock Requirements -->
+                <div class="bg-slate-950 border border-slate-800 p-4 rounded-lg space-y-2">
+                    <h4 class="text-yellow-400 font-bold font-mono border-b border-slate-800 pb-2 flex items-center">
+                        <i class="fa-solid fa-building-user mr-2 text-amber-400"></i> 1. 传奇工坊解锁条件
+                    </h4>
+                    <ul class="text-gray-300 space-y-1.5 text-xs font-mono">
+                        <li><strong class="text-yellow-300">传奇武器工坊:</strong> 需要 75 名居民，并将武器工坊升级至 3 级 (花费 90,000 瓶盖)。</li>
+                        <li><strong class="text-yellow-300">传奇装甲工坊:</strong> 需要 90 名居民，并将装甲工坊升级至 3 级 (花费 90,000 瓶盖)。</li>
+                        <li>升级至 3 级后方可使用图纸合成传奇 (金色) 级别的武器和装备。</li>
+                    </ul>
+                </div>
+
+                <!-- Speed & SPECIAL -->
+                <div class="bg-slate-950 border border-slate-800 p-4 rounded-lg space-y-2">
+                    <h4 class="text-yellow-400 font-bold font-mono border-b border-slate-800 pb-2 flex items-center">
+                        <i class="fa-solid fa-stopwatch mr-2 text-green-400"></i> 2. 打造速度与 SPECIAL
+                    </h4>
+                    <ul class="text-gray-300 space-y-1.5 text-xs">
+                        <li>每件传奇装备都有专属的制作属性（如龙之吼需 <span class="text-yellow-400 font-bold font-mono">S</span>，重型废土装需 <span class="text-yellow-400 font-bold font-mono">E</span>）。</li>
+                        <li>工坊内最多放置 <strong class="text-white">6 名居民</strong>。居民对应的 SPECIAL 属性越高，制造耗时越短。</li>
+                        <li><strong class="text-green-400">极限提速技巧:</strong> 6名 属性10 居民 + 穿戴 +7 相应属性服装，制作时间可从几周缩短至几小时！</li>
+                    </ul>
+                </div>
+
+                <!-- End Game Tips -->
+                <div class="bg-slate-950 border border-slate-800 p-4 rounded-lg space-y-2">
+                    <h4 class="text-yellow-400 font-bold font-mono border-b border-slate-800 pb-2 flex items-center">
+                        <i class="fa-solid fa-crown mr-2 text-purple-400"></i> 3. 终极装备推荐与配装
+                    </h4>
+                    <ul class="text-gray-300 space-y-1.5 text-xs">
+                        <li><strong class="text-yellow-300">终极输出武器:</strong> 龙之吼 (Dragon's Maw 22-29 伤害) 和 MIRV (22-27 范围伤害)。</li>
+                        <li><strong class="text-yellow-300">终极练级装备:</strong> 重型废土装 (Heavy Wasteland Gear E+7)。居民1级带E17升级生命值最高！</li>
+                        <li><strong class="text-yellow-300">终极工坊装备:</strong> 各种 +7 属性的专家装（如 Heavy Raider Armor S+7，Commander Fatigues P+7）。</li>
+                    </ul>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-950 border-t border-slate-800 p-4 text-center text-xs font-mono text-gray-500">
+        <p>Vault-Tec Operational Database &copy; Fallout Shelter Legendary Crafting Guide</p>
+        <p class="mt-1 text-gray-600">数据涵盖 1.13+ 最新版本全部传奇武器与服饰合成图纸及材料需求</p>
+    </footer>
+
+    <!-- JavaScript Database & Interactive App Logic -->
+    <script>
+        // Legendary Junk Database Reference
+        const JUNK_DB = {
+            "Circuit": { name: "军用电路板", enName: "Military Circuit Board", icon: "fa-microchip", color: "text-blue-400" },
+            "Flag": { name: "三折美国国旗", enName: "Tri-Fold American Flag", icon: "fa-flag-usa", color: "text-red-400" },
+            "Shovel": { name: "铲子", enName: "Shovel", icon: "fa-screwdriver", color: "text-amber-600" },
+            "Hide": { name: "姚怪皮毛", enName: "Yao Guai Hide", icon: "fa-paw", color: "text-amber-800" },
+            "Globe": { name: "地球仪", enName: "Globe", icon: "fa-earth-americas", color: "text-emerald-400" },
+            "Flask": { name: "化学烧瓶", enName: "Chemistry Flask", icon: "fa-flask", color: "text-purple-400" },
+            "Bear": { name: "泰迪熊", enName: "Teddy Bear", icon: "fa-shield-cat", color: "text-pink-400" },
+            "Fan": { name: "桌扇", enName: "Desk Fan", icon: "fa-fan", color: "text-cyan-400" },
+            "Microscope": { name: "显微镜", enName: "Microscope", icon: "fa-bacteria", color: "text-teal-300" },
+            "Alarm": { name: "闹钟", enName: "Gold Watch / Alarm", icon: "fa-clock", color: "text-yellow-400" }
+        };
+
+        // Legendary Weapons Database
+        const WEAPONS_DATA = [
+            {
+                id: "w1",
+                name: "龙之吼",
+                enName: "Dragon's Maw",
+                type: "等离子发射器",
+                damage: "22 - 29",
+                avgDamage: 25.5,
+                special: "S",
+                cost: 22500,
+                junk: [
+                    { key: "Circuit", count: 3 },
+                    { key: "Shovel", count: 3 },
+                    { key: "Globe", count: 2 }
+                ],
+                tag: "毕业神器",
+                description: "避难所单体伤害上限最高的终极武器，守门与副本输出的首选。"
+            },
+            {
+                id: "w2",
+                name: "MIRV (多弹头核弹/发射器)",
+                enName: "MIRV",
+                type: "胖子核弹",
+                damage: "22 - 27",
+                avgDamage: 24.5,
+                special: "S",
+                cost: 22500,
+                junk: [
+                    { key: "Circuit", count: 3 },
+                    { key: "Flask", count: 3 },
+                    { key: "Globe", count: 2 }
+                ],
+                tag: "毕业群体",
+                description: "全房间范围伤害最高武器，清理多小怪副本极速高效。"
+            },
+            {
+                id: "w3",
+                name: "复仇 (加特林)",
+                enName: "Vengeance",
+                type: "加特林激光枪",
+                damage: "21 - 26",
+                avgDamage: 23.5,
+                special: "P",
+                cost: 22500,
+                junk: [
+                    { key: "Circuit", count: 3 },
+                    { key: "Flask", count: 2 },
+                    { key: "Fan", count: 3 }
+                ],
+                tag: "毕业扫射",
+                description: "多段击杀溢出伤害可转移至下一个敌人，副本战最流畅的激光武器。"
+            },
+            {
+                id: "w4",
+                name: "铅弹喷射者",
+                enName: "Lead Belcher",
+                type: "转轮机枪",
+                damage: "19 - 24",
+                avgDamage: 21.5,
+                special: "P",
+                cost: 22500,
+                junk: [
+                    { key: "Flag", count: 3 },
+                    { key: "Shovel", count: 3 },
+                    { key: "Fan", count: 2 }
+                ],
+                tag: "重装压制",
+                description: "经典实弹扫射转轮机枪，高频输出。"
+            },
+            {
+                id: "w5",
+                name: "消防栓",
+                enName: "Firehydrant Bat",
+                type: "近战钝器",
+                damage: "19 - 31",
+                avgDamage: 25.0,
+                special: "S",
+                cost: 22500,
+                junk: [
+                    { key: "Shovel", count: 4 },
+                    { key: "Hide", count: 4 }
+                ],
+                tag: "高上限近战",
+                description: "近战伤害上限最高的武器，破坏力极强。"
+            },
+            {
+                id: "w6",
+                name: "潜入者",
+                enName: "Infiltrator",
+                type: "突击步枪",
+                damage: "17 - 23",
+                avgDamage: 20.0,
+                special: "P",
+                cost: 22500,
+                junk: [
+                    { key: "Circuit", count: 2 },
+                    { key: "Flag", count: 3 },
+                    { key: "Fan", count: 3 }
+                ],
+                tag: "精准突击",
+                description: "配备消音器与瞄具的改型突击步枪。"
+            },
+            {
+                id: "w7",
+                name: "威瑟步枪 (瓦瑟步枪)",
+                enName: "Wazer Wifle",
+                type: "激光步枪",
+                damage: "18 - 22",
+                avgDamage: 20.0,
+                special: "P",
+                cost: 22500,
+                junk: [
+                    { key: "Flask", count: 3 },
+                    { key: "Microscope", count: 3 },
+                    { key: "Circuit", count: 2 }
+                ],
+                tag: "经典辐射",
+                description: "经典命名传奇激光步枪，具有极佳的稳定射速。"
+            },
+            {
+                id: "w8",
+                name: "外星手枪 (原子冲击)",
+                enName: "Destabilizer / Alien Blaster",
+                type: "外星枪",
+                damage: "18 - 22",
+                avgDamage: 20.0,
+                special: "I",
+                cost: 22500,
+                junk: [
+                    { key: "Microscope", count: 4 },
+                    { key: "Circuit", count: 4 }
+                ],
+                tag: "高频高智",
+                description: "消耗智力(I)属性快速制作的高阶能量手枪。"
+            },
+            {
+                id: "w9",
+                name: "胜利者号高斯步枪",
+                enName: "Victory's Rifle",
+                type: "高斯步枪",
+                damage: "17 - 21",
+                avgDamage: 19.0,
+                special: "I",
+                cost: 22500,
+                junk: [
+                    { key: "Circuit", count: 3 },
+                    { key: "Microscope", count: 3 },
+                    { key: "Shovel", count: 2 }
+                ],
+                tag: "单发重击",
+                description: "高精度电磁电浆枪，极高穿透力。"
+            },
+            {
+                id: "w10",
+                name: "引导式火箭发射器",
+                enName: "Guided Missile Launcher",
+                type: "火箭筒",
+                damage: "20 - 24",
+                avgDamage: 22.0,
+                special: "S",
+                cost: 22500,
+                junk: [
+                    { key: "Circuit", count: 3 },
+                    { key: "Flag", count: 3 },
+                    { key: "Flask", count: 2 }
+                ],
+                tag: "范围爆破",
+                description: "附带自导功能的重型火箭发射器。"
+            }
+        ];
+
+        // Legendary Outfits Database
+        const OUTFITS_DATA = [
+            {
+                id: "o1",
+                name: "重型废土装",
+                enName: "Heavy Wasteland Gear",
+                stats: "E +7",
+                special: "E",
+                totalStats: 7,
+                cost: 22500,
+                junk: [
+                    { key: "Hide", count: 4 },
+                    { key: "Globe", count: 2 },
+                    { key: "Flask", count: 2 }
+                ],
+                tag: "终极血量神器",
+                description: "避难所最重要的神装！居民在1级穿戴E17(基础10+7)升级至50级可获得最高血量上限 (644 HP)。"
+            },
+            {
+                id: "o2",
+                name: "重型突袭者装甲",
+                enName: "Heavy Raider Armor",
+                stats: "S +7",
+                special: "S",
+                totalStats: 7,
+                cost: 22500,
+                junk: [
+                    { key: "Shovel", count: 4 },
+                    { key: "Flag", count: 2 },
+                    { key: "Hide", count: 2 }
+                ],
+                tag: "工坊/电站专属",
+                description: "力量S+7。核电站居民及武器工坊(S系武器)极速打造专属装备。"
+            },
+            {
+                id: "o3",
+                name: "重型战术飞行服",
+                enName: "Heavy Flight Suit",
+                stats: "A +7",
+                special: "A",
+                totalStats: 7,
+                cost: 22500,
+                junk: [
+                    { key: "Bear", count: 3 },
+                    { key: "Flag", count: 3 },
+                    { key: "Circuit", count: 2 }
+                ],
+                tag: "餐厅/攻击速度",
+                description: "敏捷A+7。餐厅/水厂高产及副本中提升攻速的顶级装备。"
+            },
+            {
+                id: "o4",
+                name: "重型侦查装甲",
+                enName: "Heavy Battle Gear",
+                stats: "P +7",
+                special: "P",
+                totalStats: 7,
+                cost: 22500,
+                junk: [
+                    { key: "Globe", count: 3 },
+                    { key: "Fan", count: 3 },
+                    { key: "Circuit", count: 2 }
+                ],
+                tag: "水厂/暴击辅助",
+                description: "感知P+7。净水厂工作及副本战中使暴击光圈移动变慢的神器。"
+            },
+            {
+                id: "o5",
+                name: "专家实验室大褂",
+                enName: "Expert Lab Coat",
+                stats: "I +7",
+                special: "I",
+                totalStats: 7,
+                cost: 22500,
+                junk: [
+                    { key: "Flask", count: 4 },
+                    { key: "Microscope", count: 4 }
+                ],
+                tag: "药房/研发",
+                description: "智力I+7。治疗针与抗辐射药快速生产必备。"
+            },
+            {
+                id: "o6",
+                name: "睡衣 / 幸运礼服",
+                enName: "Lucky Formalwear",
+                stats: "L +7",
+                special: "L",
+                totalStats: 7,
+                cost: 22500,
+                junk: [
+                    { key: "Bear", count: 4 },
+                    { key: "Alarm", count: 4 }
+                ],
+                tag: "废土搜刮/暴击",
+                description: "幸运L+7。废土探索增加瓶盖与传奇垃圾掉率的极佳装备。"
+            },
+            {
+                id: "o7",
+                name: "派珀的服饰",
+                enName: "Piper's Outfit",
+                stats: "E+2, C+2, A+2, L+2",
+                special: "C",
+                totalStats: 8,
+                cost: 22500,
+                junk: [
+                    { key: "Flag", count: 3 },
+                    { key: "Bear", count: 3 },
+                    { key: "Hide", count: 2 }
+                ],
+                tag: "均衡综合",
+                description: "全属性加成高达8点，综合战斗与社交服饰。"
+            },
+            {
+                id: "o8",
+                name: "战争装甲 (四骑士之首)",
+                enName: "War's Armor",
+                stats: "S+4, P+4, E+4, C+4",
+                special: "S",
+                totalStats: 16,
+                cost: 22500,
+                junk: [
+                    { key: "Shovel", count: 4 },
+                    { key: "Hide", count: 4 }
+                ],
+                tag: "属性天花板",
+                description: "马波斯四骑士任务奖励图纸，单件总属性高达16点！"
+            },
+            {
+                id: "o9",
+                name: "X-01 Mk VI 动力装甲",
+                enName: "X-01 Mk VI Power Armor",
+                stats: "S+5, P+1, E+1, A+1",
+                special: "S",
+                totalStats: 8,
+                cost: 22500,
+                junk: [
+                    { key: "Circuit", count: 4 },
+                    { key: "Flag", count: 2 },
+                    { key: "Shovel", count: 2 }
+                ],
+                tag: "重型机甲",
+                description: "经典辐射顶级动力装甲，提供强大的生存能力与S力量加成。"
+            },
+            {
+                id: "o10",
+                name: "T-60f 动力装甲",
+                enName: "T-60f Power Armor",
+                stats: "S+2, P+1, E+5",
+                special: "E",
+                totalStats: 8,
+                cost: 22500,
+                junk: [
+                    { key: "Circuit", count: 3 },
+                    { key: "Shovel", count: 3 },
+                    { key: "Hide", count: 2 }
+                ],
+                tag: "高防体能",
+                description: "钢铁兄弟会标志性动力装甲，耐力高加成。"
+            }
+        ];
+
+        // State Management
+        let currentTab = 'weapons';
+        let searchQuery = '';
+        let selectedJunk = '';
+        let selectedSpecial = '';
+
+        // Initialize App
+        window.onload = function() {
+            populateJunkFilter();
+            updateCounts();
+            renderContent();
+        };
+
+        // Populate Junk Dropdown Filter
+        function populateJunkFilter() {
+            const select = document.getElementById('junk-filter');
+            Object.keys(JUNK_DB).forEach(key => {
+                const item = JUNK_DB[key];
+                const opt = document.createElement('option');
+                opt.value = key;
+                opt.textContent = `${item.name} (${item.enName})`;
+                select.appendChild(opt);
+            });
+        }
+
+        // Switch Active Tab
+        function switchTab(tab) {
+            currentTab = tab;
+            
+            // Update Tab Button Styles
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.className = 'tab-btn px-5 py-2.5 rounded-t-lg font-mono font-bold text-sm flex items-center space-x-2 text-gray-400 hover:text-yellow-400 hover:bg-slate-800 transition';
+            });
+
+            const activeBtn = document.getElementById(`tab-${tab}-btn`);
+            activeBtn.className = 'tab-btn px-5 py-2.5 rounded-t-lg font-mono font-bold text-sm flex items-center space-x-2 bg-yellow-400 text-blue-950 shadow-md';
+
+            renderContent();
+        }
+
+        // Filter Handlers
+        function applyFilters() {
+            searchQuery = document.getElementById('search-input').value.toLowerCase().trim();
+            selectedJunk = document.getElementById('junk-filter').value;
+            selectedSpecial = document.getElementById('special-filter').value;
+            renderContent();
+        }
+
+        function resetFilters() {
+            document.getElementById('search-input').value = '';
+            document.getElementById('junk-filter').value = '';
+            document.getElementById('special-filter').value = '';
+            searchQuery = '';
+            selectedJunk = '';
+            selectedSpecial = '';
+            renderContent();
+        }
+
+        function updateCounts() {
+            document.getElementById('weapon-count').textContent = WEAPONS_DATA.length;
+            document.getElementById('outfit-count').textContent = OUTFITS_DATA.length;
+        }
+
+        // Filter Engine
+        function filterItems(data) {
+            return data.filter(item => {
+                // Search Matches
+                const matchesSearch = !searchQuery || 
+                    item.name.toLowerCase().includes(searchQuery) || 
+                    item.enName.toLowerCase().includes(searchQuery) ||
+                    (item.tag && item.tag.toLowerCase().includes(searchQuery)) ||
+                    (item.stats && item.stats.toLowerCase().includes(searchQuery));
+
+                // SPECIAL Match
+                const matchesSpecial = !selectedSpecial || item.special === selectedSpecial;
+
+                // Junk Match
+                const matchesJunk = !selectedJunk || item.junk.some(j => j.key === selectedJunk);
+
+                return matchesSearch && matchesSpecial && matchesJunk;
+            });
+        }
+
+        // Primary Renderer
+        function renderContent() {
+            const container = document.getElementById('content-container');
+            container.innerHTML = '';
+
+            if (currentTab === 'weapons') {
+                const filtered = filterItems(WEAPONS_DATA);
+                renderWeapons(container, filtered);
+            } else if (currentTab === 'outfits') {
+                const filtered = filterItems(OUTFITS_DATA);
+                renderOutfits(container, filtered);
+            } else if (currentTab === 'junk') {
+                renderJunkOverview(container);
+            }
+        }
+
+        // Render Weapons Grid
+        function renderWeapons(container, items) {
+            if (items.length === 0) {
+                renderEmptyState(container);
+                return;
+            }
+
+            const grid = document.createElement('div');
+            grid.className = 'grid grid-cols-1 md:grid-cols-2 gap-4';
+
+            items.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'bg-slate-900 border border-slate-700 hover:border-yellow-400/80 rounded-xl p-5 shadow-lg transition duration-200 space-y-4 flex flex-col justify-between';
+                
+                // Junk badges HTML
+                const junkHtml = item.junk.map(j => {
+                    const junkInfo = JUNK_DB[j.key];
+                    return `
+                        <div class="flex items-center space-x-1.5 bg-slate-950 border border-slate-800 px-2.5 py-1 rounded text-xs">
+                            <i class="fa-solid ${junkInfo.icon} ${junkInfo.color}"></i>
+                            <span class="text-gray-300 font-mono">${junkInfo.name}</span>
+                            <span class="text-yellow-400 font-bold font-mono">x${j.count}</span>
+                        </div>
+                    `;
+                }).join('');
+
+                card.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-start gap-2 mb-2">
+                            <div>
+                                <div class="flex items-center space-x-2">
+                                    <h3 class="text-lg font-bold text-yellow-400 font-mono">${item.name}</h3>
+                                    <span class="text-xs bg-yellow-400/10 text-yellow-300 border border-yellow-400/30 px-2 py-0.5 rounded font-mono">${item.tag}</span>
+                                </div>
+                                <p class="text-xs text-gray-400 font-mono">${item.enName} · ${item.type}</p>
+                            </div>
+                            <div class="text-right bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-lg">
+                                <div class="text-xs text-gray-400 font-mono">制作耗时属性</div>
+                                <div class="text-lg font-black text-yellow-400 font-mono text-center">${item.special}</div>
+                            </div>
+                        </div>
+
+                        <!-- Stats Box -->
+                        <div class="grid grid-cols-2 gap-2 my-3">
+                            <div class="bg-slate-950 border border-slate-800 p-2.5 rounded-lg text-center">
+                                <div class="text-xs text-gray-400 font-mono">攻击伤害范围</div>
+                                <div class="text-lg font-extrabold text-red-400 font-mono">${item.damage}</div>
+                            </div>
+                            <div class="bg-slate-950 border border-slate-800 p-2.5 rounded-lg text-center">
+                                <div class="text-xs text-gray-400 font-mono">平均伤害</div>
+                                <div class="text-lg font-extrabold text-green-400 font-mono">${item.avgDamage}</div>
+                            </div>
+                        </div>
+
+                        <p class="text-xs text-gray-300 mb-3">${item.description}</p>
+                    </div>
+
+                    <!-- Ingredients -->
+                    <div class="border-t border-slate-800 pt-3">
+                        <div class="text-xs text-gray-400 font-mono mb-2 flex justify-between">
+                            <span><i class="fa-solid fa-boxes-stacked mr-1"></i> 所需传奇材料:</span>
+                            <span class="text-yellow-400"><i class="fa-solid fa-coins mr-1"></i>${item.cost.toLocaleString()} 瓶盖</span>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            ${junkHtml}
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+
+            container.appendChild(grid);
+        }
+
+        // Render Outfits Grid
+        function renderOutfits(container, items) {
+            if (items.length === 0) {
+                renderEmptyState(container);
+                return;
+            }
+
+            const grid = document.createElement('div');
+            grid.className = 'grid grid-cols-1 md:grid-cols-2 gap-4';
+
+            items.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'bg-slate-900 border border-slate-700 hover:border-yellow-400/80 rounded-xl p-5 shadow-lg transition duration-200 space-y-4 flex flex-col justify-between';
+
+                const junkHtml = item.junk.map(j => {
+                    const junkInfo = JUNK_DB[j.key];
+                    return `
+                        <div class="flex items-center space-x-1.5 bg-slate-950 border border-slate-800 px-2.5 py-1 rounded text-xs">
+                            <i class="fa-solid ${junkInfo.icon} ${junkInfo.color}"></i>
+                            <span class="text-gray-300 font-mono">${junkInfo.name}</span>
+                            <span class="text-yellow-400 font-bold font-mono">x${j.count}</span>
+                        </div>
+                    `;
+                }).join('');
+
+                card.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-start gap-2 mb-2">
+                            <div>
+                                <div class="flex items-center space-x-2">
+                                    <h3 class="text-lg font-bold text-yellow-400 font-mono">${item.name}</h3>
+                                    <span class="text-xs bg-purple-400/10 text-purple-300 border border-purple-400/30 px-2 py-0.5 rounded font-mono">${item.tag}</span>
+                                </div>
+                                <p class="text-xs text-gray-400 font-mono">${item.enName}</p>
+                            </div>
+                            <div class="text-right bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-lg">
+                                <div class="text-xs text-gray-400 font-mono">工坊制作属性</div>
+                                <div class="text-lg font-black text-yellow-400 font-mono text-center">${item.special}</div>
+                            </div>
+                        </div>
+
+                        <!-- Stats Box -->
+                        <div class="bg-slate-950 border border-slate-800 p-3 rounded-lg my-3 flex justify-between items-center">
+                            <div>
+                                <div class="text-xs text-gray-400 font-mono">SPECIAL 属性加成</div>
+                                <div class="text-base font-extrabold text-green-400 font-mono">${item.stats}</div>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-xs text-gray-400 font-mono">属性点总和</div>
+                                <div class="text-base font-bold text-yellow-300 font-mono">+${item.totalStats}</div>
+                            </div>
+                        </div>
+
+                        <p class="text-xs text-gray-300 mb-3">${item.description}</p>
+                    </div>
+
+                    <!-- Ingredients -->
+                    <div class="border-t border-slate-800 pt-3">
+                        <div class="text-xs text-gray-400 font-mono mb-2 flex justify-between">
+                            <span><i class="fa-solid fa-boxes-stacked mr-1"></i> 所需传奇材料:</span>
+                            <span class="text-yellow-400"><i class="fa-solid fa-coins mr-1"></i>${item.cost.toLocaleString()} 瓶盖</span>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            ${junkHtml}
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+
+            container.appendChild(grid);
+        }
+
+        // Render Legendary Junk Summary Grid
+        function renderJunkOverview(container) {
+            const grid = document.createElement('div');
+            grid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+
+            Object.keys(JUNK_DB).forEach(key => {
+                const junk = JUNK_DB[key];
+                
+                // Find associated recipes
+                const weaponUses = WEAPONS_DATA.filter(w => w.junk.some(j => j.key === key));
+                const outfitUses = OUTFITS_DATA.filter(o => o.junk.some(j => j.key === key));
+
+                const card = document.createElement('div');
+                card.className = 'bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3';
+                card.innerHTML = `
+                    <div class="flex items-center space-x-3 border-b border-slate-800 pb-3">
+                        <div class="w-10 h-10 rounded-lg bg-slate-950 border border-slate-700 flex items-center justify-center text-xl">
+                            <i class="fa-solid ${junk.icon} ${junk.color}"></i>
+                        </div>
+                        <div>
+                            <h4 class="font-bold text-yellow-400 font-mono">${junk.name}</h4>
+                            <p class="text-xs text-gray-400 font-mono">${junk.enName}</p>
+                        </div>
+                    </div>
+                    <div class="text-xs space-y-1 text-gray-300 font-mono">
+                        <div class="text-yellow-200">主要合成用途:</div>
+                        <div class="text-gray-400">• 武器: ${weaponUses.map(w => w.name).join(', ') || '无'}</div>
+                        <div class="text-gray-400">• 服装: ${outfitUses.map(o => o.name).join(', ') || '无'}</div>
+                    </div>
+                    <button onclick="filterByJunkDirect('${key}')" class="w-full text-xs bg-slate-950 hover:bg-slate-800 border border-slate-700 text-yellow-400 py-1.5 rounded font-mono transition">
+                        筛选包含此材料的配方
+                    </button>
+                `;
+                grid.appendChild(card);
+            });
+
+            container.appendChild(grid);
+        }
+
+        function filterByJunkDirect(junkKey) {
+            document.getElementById('junk-filter').value = junkKey;
+            selectedJunk = junkKey;
+            switchTab('weapons');
+        }
+
+        // Empty Search Results Placeholder
+        function renderEmptyState(container) {
+            container.innerHTML = `
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center space-y-3">
+                    <i class="fa-solid fa-ban text-4xl text-gray-600"></i>
+                    <h4 class="text-lg font-mono text-gray-400">未找到符合条件的传奇装备配方</h4>
+                    <p class="text-xs text-gray-500">请尝试清除搜索关键词或调整 SPECIAL / Junk 筛选器。</p>
+                    <button onclick="resetFilters()" class="text-xs bg-yellow-400 text-blue-950 font-bold px-4 py-2 rounded font-mono">
+                        重置所有筛选
+                    </button>
+                </div>
+            `;
+        }
+
+        function scrollToGuide() {
+            document.getElementById('guide-section').scrollIntoView({ behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>
