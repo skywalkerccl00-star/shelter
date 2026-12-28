@@ -3,6 +3,7 @@ import type { SaveRepository } from '../core/save-repository';
 import type { PwaService } from '../services/pwa';
 import type { CharacterStyle, GameEventMap, QualityTier } from '../types/game';
 import { detectSoftwareWebGL } from '../render3d/quality';
+import { vtIcon } from './icons';
 
 const STYLE_LABELS: Record<CharacterStyle, string> = {
   anime: '动漫',
@@ -39,7 +40,7 @@ export function mountQualityAndPwaUI(
   function syncQualityLabel() {
     if (!btnQuality) return;
     const tag = currentTier === 'auto' ? `自动(${isSoftwareGl ? '省电' : '极致'})` : TIER_LABELS[currentTier];
-    btnQuality.textContent = `🎚 画质: ${tag}`;
+    btnQuality.innerHTML = `${vtIcon('gauge')} 画质: ${tag}`;
   }
 
   function applyTier(next: QualityTier, notify: boolean) {
@@ -56,7 +57,7 @@ export function mountQualityAndPwaUI(
 
   function syncStyleLabel() {
     if (!btnCharStyle) return;
-    btnCharStyle.textContent = `🧍 比例: ${STYLE_LABELS[currentStyle]}`;
+    btnCharStyle.innerHTML = `${vtIcon('user')} 比例: ${STYLE_LABELS[currentStyle]}`;
   }
 
   function applyCharacterStyle(next: CharacterStyle, notify: boolean) {
@@ -96,12 +97,12 @@ export function mountQualityAndPwaUI(
     }
     if (st.isInstallable) {
       btnInstall.style.display = 'flex';
-      btnInstall.textContent = '📲 安装应用';
+      btnInstall.innerHTML = `${vtIcon('phone')} 安装应用`;
       return;
     }
     if (st.isIOS) {
       btnInstall.style.display = 'flex';
-      btnInstall.textContent = '📲 添加到主屏';
+      btnInstall.innerHTML = `${vtIcon('phone')} 添加到主屏`;
       return;
     }
     btnInstall.style.display = 'none';

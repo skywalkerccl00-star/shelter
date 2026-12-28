@@ -1,6 +1,7 @@
 import type { EventBus } from '../core/event-bus';
 import type { SaveRepository } from '../core/save-repository';
 import type { GameEventMap, GameState } from '../types/game';
+import { vtIcon } from './icons';
 
 export interface SaveManagerHooks {
   getState: () => GameState;
@@ -83,15 +84,15 @@ export function mountSaveManagerUI(
         当前存档：<b>第 ${Math.max(1, Number(cur?.day || 1))} 天</b> · 居民 <b>${cur?.dwellers?.length || 0}</b> · 瓶盖 <b>${Math.floor(cur?.caps || 0)}</b>
       </div>
       <div class="insp-btns" style="margin:8px 0">
-        <button class="insp-btn" id="smBtnExport">📤 导出 JSON 存档</button>
-        <button class="insp-btn warn" id="smBtnImport">📥 导入 JSON 存档</button>
-        <button class="insp-btn" id="smBtnBackupNow">💾 立即保存并备份</button>
+        <button class="insp-btn" id="smBtnExport">${vtIcon('download')} 导出 JSON 存档</button>
+        <button class="insp-btn warn" id="smBtnImport">${vtIcon('upload')} 导入 JSON 存档</button>
+        <button class="insp-btn" id="smBtnBackupNow">${vtIcon('save')} 立即保存并备份</button>
       </div>
       ${confirmBlock}
       <div class="sm-sec-title">自动滚动备份与快照</div>
       <div class="sm-list">${backupRows}</div>
       <div class="sm-footer">
-        <button class="insp-btn danger" id="smBtnReset">↺ 清空并重新开始</button>
+        <button class="insp-btn danger" id="smBtnReset">${vtIcon('undo')} 清空并重新开始</button>
       </div>
     `;
 

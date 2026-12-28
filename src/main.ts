@@ -9,9 +9,13 @@ import { PwaService } from './services/pwa';
 import { initLocalVendors } from './services/vendor';
 import { mountQualityAndPwaUI } from './ui/quality-control';
 import { mountSaveManagerUI } from './ui/save-manager';
+import { hydrateVaultIcons, vtIconsApi } from './ui/icons';
 import type { GameEventMap } from './types/game';
 import { bootVaultRuntime } from './runtime/vault-runtime.js';
 import { computeSkyWeatherState } from './core/sky-weather';
+
+// 0. Hydrate offline-safe Vault-Tec inline SVG icons in static DOM
+hydrateVaultIcons(document);
 
 // 1. Mount pinned local npm vendors (Three.js r128 + GLTFLoader + Spine 4.1.56)
 const { THREE } = initLocalVendors();
@@ -56,6 +60,7 @@ const runtime = bootVaultRuntime({
   fixedLoop,
   coreRules,
   skyWeather: { computeSkyWeatherState },
+  vtIcons: vtIconsApi,
   initialQualityTier: initialSettings.qualityTier,
   initialCharacterStyle: initialSettings.characterStyle,
 });

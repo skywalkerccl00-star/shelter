@@ -7,46 +7,49 @@
 <meta name="description" content="复古地下避难所经营游戏：实时电梯通行、废土探险、属性克制与离线安全结算。" />
 <meta property="og:title" content="避难所 42 号 · Vault 42 典藏版" />
 <meta property="og:description" content="复古地下避难所经营游戏：实时电梯通行、废土探险、属性克制与离线安全结算。" />
-<meta name="theme-color" content="#101d12" />
+<meta name="theme-color" content="#0B0F19" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Vault 42" />
 <link rel="icon" type="image/svg+xml" href="/icon.svg" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet" />
 </head>
 <body>
 <div id="app">
-  <!-- Top Bar (Slim Modern Vault Glass) -->
+  <!-- Top Bar (Vault-Tec Terminal HUD) -->
   <div id="topbar">
     <div class="res-group">
       <div class="res-pill clickable" id="pillPower" data-res="power" role="button" tabindex="0" title="点击查看电力详情">
-        <div class="res-top"><span style="color:var(--amber)">⚡</span><span class="res-val"><span id="txtPower">85/120</span><span class="res-rate" id="ratePower">+0.0/s</span></span></div>
+        <div class="res-top"><span class="ico-amber" data-vt-icon="bolt"></span><span class="res-val"><span id="txtPower">85/120</span><span class="res-rate" id="ratePower">+0.0/s</span></span></div>
         <div class="res-bar"><div class="res-fill fill-power" id="barPower" style="width:70%"></div></div>
       </div>
       <div class="res-pill clickable" id="pillFood" data-res="food" role="button" tabindex="0" title="点击查看食物详情">
-        <div class="res-top"><span style="color:var(--food)">🍖</span><span class="res-val"><span id="txtFood">75/100</span><span class="res-rate" id="rateFood">+0.0/s</span></span></div>
+        <div class="res-top"><span class="ico-food" data-vt-icon="utensils"></span><span class="res-val"><span id="txtFood">75/100</span><span class="res-rate" id="rateFood">+0.0/s</span></span></div>
         <div class="res-bar"><div class="res-fill fill-food" id="barFood" style="width:75%"></div></div>
       </div>
       <div class="res-pill clickable" id="pillWater" data-res="water" role="button" tabindex="0" title="点击查看水源详情">
-        <div class="res-top"><span style="color:var(--water)">💧</span><span class="res-val"><span id="txtWater">75/100</span><span class="res-rate" id="rateWater">+0.0/s</span></span></div>
+        <div class="res-top"><span class="ico-water" data-vt-icon="droplet"></span><span class="res-val"><span id="txtWater">75/100</span><span class="res-rate" id="rateWater">+0.0/s</span></span></div>
         <div class="res-bar"><div class="res-fill fill-water" id="barWater" style="width:75%"></div></div>
       </div>
     </div>
     <div class="stat-group">
-      <div class="stat-chip" id="chipCaps" style="color:var(--amber)" title="瓶盖">💰 <span id="txtCaps">480</span></div>
-      <div class="stat-chip" title="人口 / 上限">👥 <span id="txtPop">6/10</span></div>
-      <div class="stat-chip" style="color:var(--pip)" title="平均幸福度">😊 <span id="txtHappy">85%</span></div>
-      <div class="stat-chip" id="chipRadAvg" title="全所平均受辐射比例" style="display:none;color:#f87171;border-color:rgba(248,113,113,0.45)">☢ <span id="txtRadAvg">0%</span></div>
-      <div class="stat-chip supplies-chip clickable" id="chipSupplies" role="button" tabindex="0" title="点击查看医疗补给与一键急救"><span style="color:#f87171">💉<span id="txtStim">4</span></span><span class="sup-sep">·</span><span style="color:#a3e635">☢<span id="txtRadAway">3</span></span></div>
-      <div class="stat-chip day-chip clickable" id="chipDay" role="button" tabindex="0" title="点击查看时间与昼夜概况（或打开时间表）"><span id="txtDayPhase">☀️ D1 06:00</span></div>
+      <div class="stat-chip" id="chipCaps" style="color:var(--amber)" title="瓶盖"><span data-vt-icon="coins"></span><span id="txtCaps">480</span></div>
+      <div class="stat-chip" title="人口 / 上限"><span style="color:#93c5fd" data-vt-icon="users"></span><span id="txtPop">6/10</span></div>
+      <div class="stat-chip" style="color:var(--pip)" title="平均幸福度"><span data-vt-icon="smile"></span><span id="txtHappy">85%</span></div>
+      <div class="stat-chip" id="chipRadAvg" title="全所平均受辐射比例" style="display:none;color:#f87171;border-color:rgba(248,113,113,0.45)"><span data-vt-icon="radiation"></span><span id="txtRadAvg">0%</span></div>
+      <div class="stat-chip supplies-chip clickable" id="chipSupplies" role="button" tabindex="0" title="点击查看医疗补给与一键急救"><span class="sup-pair" style="color:#f87171"><span data-vt-icon="syringe"></span><span id="txtStim">4</span></span><span class="sup-sep">·</span><span class="sup-pair" style="color:#a3e635"><span data-vt-icon="radiation"></span><span id="txtRadAway">3</span></span></div>
+      <div class="stat-chip day-chip clickable" id="chipDay" role="button" tabindex="0" title="点击查看时间与昼夜概况（或打开时间表）"><span id="txtDayPhase"><span data-vt-icon="sun"></span> D1 06:00</span></div>
     </div>
     <div class="top-actions">
-      <button class="icon-btn danger-pulse" id="btnIncidentAlert" style="display:none" title="点击定位突发灾害房间">🚨 <span id="txtIncidentCount">1</span></button>
-      <button class="icon-btn" id="btnMap" title="避难所楼层地图" style="color:#7dd3fc">🗺</button>
+      <button class="icon-btn danger-pulse" id="btnIncidentAlert" style="display:none" title="点击定位突发灾害房间"><span data-vt-icon="alert"></span><span id="txtIncidentCount">1</span></button>
+      <button class="icon-btn" id="btnMap" title="避难所楼层地图" style="color:#7dd3fc"><span data-vt-icon="map"></span></button>
       <button class="icon-btn" id="btnSpeed" title="切换速度">1x</button>
-      <button class="icon-btn" id="btnObserver" title="纯享观察模式（隐藏界面）">👁</button>
-      <button class="icon-btn" id="btnSysMenu" title="声音、横竖屏与调试">⚙</button>
+      <button class="icon-btn" id="btnObserver" title="纯享观察模式（隐藏界面）"><span data-vt-icon="eye"></span></button>
+      <button class="icon-btn" id="btnSysMenu" title="声音、横竖屏与调试"><span data-vt-icon="gear"></span></button>
     </div>
   </div>
 
@@ -55,10 +58,10 @@
 
   <!-- System Quick Popover -->
   <div id="sysMenu" class="glass-popover sys-menu" aria-label="系统快捷菜单">
-    <button class="icon-btn" id="btnOpenDebug" title="打开调试面板（暂停流逝、跳时间）">🧪 调试工具</button>
-    <button class="icon-btn" id="btnRotate" title="切换横屏/竖屏">↻ 横屏</button>
-    <button class="icon-btn" id="btnMute" title="音效开关">🔊 音效</button>
-    <button class="icon-btn danger" id="btnReset" title="重置避难所">↺ 重开</button>
+    <button class="icon-btn" id="btnOpenDebug" title="打开调试面板（暂停流逝、跳时间）"><span data-vt-icon="flask"></span> 调试工具</button>
+    <button class="icon-btn" id="btnRotate" title="切换横屏/竖屏"><span data-vt-icon="rotate"></span> 横屏</button>
+    <button class="icon-btn" id="btnMute" title="音效开关"><span data-vt-icon="volume"></span> 音效</button>
+    <button class="icon-btn danger" id="btnReset" title="重置避难所"><span data-vt-icon="undo"></span> 重开</button>
   </div>
 
   <!-- Stage -->
@@ -67,17 +70,17 @@
     <div id="inline3dLayer"></div>
     <canvas id="gameCanvas"></canvas>
     <div class="crt-overlay"></div>
-    <button id="btnExitObserver" title="退出观察模式，恢复界面">👁 恢复界面</button>
+    <button id="btnExitObserver" title="退出观察模式，恢复界面"><span data-vt-icon="eye"></span> 恢复界面</button>
     <div id="zoomControls" title="缩放与重置视角">
       <button class="zoom-btn" id="btnZoomOut" title="缩小">−</button>
       <span id="zoomPct">100%</span>
       <button class="zoom-btn" id="btnZoomIn" title="放大">+</button>
-      <button class="zoom-btn" id="btnZoomReset" title="重置视角" style="font-size:13px">⌖</button>
+      <button class="zoom-btn" id="btnZoomReset" title="重置视角"><span data-vt-icon="target"></span></button>
     </div>
 
     <!-- Mini Quest Tracker (collapsed pill by default) -->
     <div id="questMini">
-      <div class="qm-head" id="questToggle" style="margin-bottom:0;white-space:nowrap"><span>📋 <span id="qmSummary">目标</span></span><span id="qmArrow" style="margin-left:3px">▸</span></div>
+      <div class="qm-head" id="questToggle" style="margin-bottom:0;white-space:nowrap"><span class="qm-title-inline"><span data-vt-icon="clipboard"></span><span id="qmSummary">目标</span></span><span id="qmArrow" style="margin-left:3px">▸</span></div>
       <div id="qmList"></div>
     </div>
 
@@ -86,7 +89,7 @@
     <!-- Build Drawer -->
     <div id="buildDrawer">
       <div class="insp-head" style="margin-bottom:2px">
-        <div class="insp-title">🔨 左右滑动选择房间</div>
+        <div class="insp-title"><span data-vt-icon="hammer"></span> 左右滑动选择房间</div>
         <button class="insp-close" id="btnCloseBuild">×</button>
       </div>
       <div class="build-grid" id="buildGrid"></div>
@@ -105,9 +108,9 @@
     <div class="modal-backdrop" id="dwellerModal">
       <div class="modal-card">
         <div class="insp-head">
-          <div class="insp-title">👥 居民与装备管理</div>
+          <div class="insp-title"><span data-vt-icon="users"></span> 居民与装备管理</div>
           <div style="display:flex;gap:6px;align-items:center">
-            <button class="fps-pill-btn" id="btnDwellerToSchedule" title="配置居民 24 小时作息时间表">📅 时间表</button>
+            <button class="fps-pill-btn" id="btnDwellerToSchedule" title="配置居民 24 小时作息时间表"><span data-vt-icon="calendar"></span> 时间表</button>
             <button class="insp-close" id="btnCloseDwellers">×</button>
           </div>
         </div>
@@ -120,18 +123,18 @@
     <div class="modal-backdrop" id="wasteModal">
       <div class="modal-card">
         <div class="insp-head">
-          <div class="insp-title">🏜 废土探险</div>
+          <div class="insp-title"><span data-vt-icon="compass"></span> 废土探险</div>
           <button class="insp-close" id="btnCloseWaste">×</button>
         </div>
         <div id="wasteBody" style="overflow-y:auto;min-height:0;flex:1 1 auto;"></div>
       </div>
     </div>
 
-    <!-- Dweller Profile Card Modal (Fallout Shelter Style) -->
+    <!-- Dweller Profile Card Modal (Vault-Tec Terminal Style) -->
     <div class="modal-backdrop" id="dwellerCardModal">
       <div class="modal-card" style="max-width:680px;padding:8px 12px;">
         <div class="insp-head" style="margin-bottom:4px">
-          <div class="insp-title" id="dcTitle">👤 居民档案</div>
+          <div class="insp-title" id="dcTitle"><span data-vt-icon="user"></span> 居民档案</div>
           <button class="insp-close" id="btnCloseDC">×</button>
         </div>
         <div id="dcBody" style="flex-shrink:0;"></div>
@@ -142,7 +145,7 @@
     <div class="modal-backdrop" id="gearModal">
       <div class="modal-card" style="max-width:460px">
         <div class="insp-head">
-          <div class="insp-title" id="gearTitle">🎒 选择装备</div>
+          <div class="insp-title" id="gearTitle"><span data-vt-icon="box"></span> 选择装备</div>
           <button class="insp-close" id="btnCloseGear">×</button>
         </div>
         <div class="modal-list" id="gearList"></div>
@@ -153,12 +156,12 @@
     <div class="modal-backdrop" id="lunchboxModal">
       <div class="modal-card" style="max-width:580px;text-align:center">
         <div class="insp-head">
-          <div class="insp-title" style="margin:0 auto">🎁 避难所午餐盒</div>
+          <div class="insp-title" style="margin:0 auto"><span data-vt-icon="gift"></span> 避难所午餐盒</div>
           <button class="insp-close" id="btnCloseLB">×</button>
         </div>
         <div class="insp-desc">开出稀有武器、工程服装、大量瓶盖，还有机会招募传说级居民！</div>
         <div class="lb-grid" id="lbGrid"></div>
-        <button class="start-btn" id="btnLBAction" style="padding:10px;font-size:14px">✨ 打开午餐盒</button>
+        <button class="start-btn" id="btnLBAction" style="padding:10px;font-size:14px"><span data-vt-icon="sparkles"></span> 打开午餐盒</button>
       </div>
     </div>
 
@@ -166,7 +169,7 @@
     <div class="modal-backdrop" id="confirmModal">
       <div class="modal-card" style="max-width:360px">
         <div class="insp-head">
-          <div class="insp-title">↺ 重新开始避难所？</div>
+          <div class="insp-title"><span data-vt-icon="undo"></span> 重新开始避难所？</div>
           <button class="insp-close" id="btnCloseConfirm">×</button>
         </div>
         <div class="insp-desc">这会清空当前自动存档，重新生成一座新的 42 号避难所。</div>
@@ -181,12 +184,12 @@
     <div class="modal-backdrop" id="offlineModal">
       <div class="modal-card" style="max-width:440px">
         <div class="insp-head">
-          <div class="insp-title" id="offlineTitle">⏱ 离线收益结算</div>
+          <div class="insp-title" id="offlineTitle"><span data-vt-icon="clock"></span> 离线收益结算</div>
           <button class="insp-close" id="btnCloseOffline">×</button>
         </div>
         <div id="offlineBody" class="insp-desc"></div>
         <div class="insp-btns" style="margin-top:8px">
-          <button class="start-btn" id="btnClaimOffline" style="width:100%;padding:9px;font-size:13px">✓ 收下物资</button>
+          <button class="start-btn" id="btnClaimOffline" style="width:100%;padding:9px;font-size:13px"><span data-vt-icon="check"></span> 收下物资</button>
         </div>
       </div>
     </div>
@@ -194,56 +197,60 @@
     <!-- Title Overlay -->
     <div id="titleOverlay">
       <div class="title-box">
-        <div class="vault-logo">42</div>
-        <h1>避难所 42 号</h1>
-        <p>完整升级版地下避难所经营游戏：精致剖面美术、实时电梯通行、掠夺者突袭枪战、装备掉落与午餐盒开箱。</p>
-        <div class="feat-pills">
-          <span>🎁 午餐盒开箱</span>
-          <span>🔫 掠夺者突袭</span>
-          <span>🛡️ 武器与服装</span>
-          <span>🏋️ 属性训练</span>
-          <span>📻 无线电招人</span>
-          <span>📋 任务目标</span>
+        <div class="vault-logo">
+          <span class="vault-logo-gear" data-vt-icon="gear" data-vt-cls="vt-gear-spin"></span>
+          <span class="vault-logo-num">42</span>
         </div>
-        <button class="start-btn" id="btnStart">▶ 进入避难所</button>
-        <button class="icon-btn" id="btnTitleRotate" style="margin-top:10px;width:100%;padding:8px">↻ 切换横屏 / 竖屏</button>
+        <div class="title-kicker">Vault-Tec Sector Terminal</div>
+        <h1>避难所 42 号</h1>
+        <p>避难所管理终端：实时电梯通行、10×12 地下扩建、昼夜作息调度、掠夺者突袭与装备图鉴。</p>
+        <div class="feat-pills">
+          <span><span data-vt-icon="gift"></span> 午餐盒开箱</span>
+          <span><span data-vt-icon="gun"></span> 掠夺者突袭</span>
+          <span><span data-vt-icon="shield"></span> 武器与服装</span>
+          <span><span data-vt-icon="dumbbell"></span> 属性训练</span>
+          <span><span data-vt-icon="calendar"></span> 作息时间表</span>
+          <span><span data-vt-icon="book"></span> 装备图鉴</span>
+        </div>
+        <button class="start-btn" id="btnStart"><span data-vt-icon="play"></span> 进入避难所</button>
+        <button class="icon-btn" id="btnTitleRotate" style="margin-top:10px;width:100%;padding:8px"><span data-vt-icon="rotate"></span> 切换横屏 / 竖屏</button>
       </div>
     </div>
   </div>
 
-  <!-- Bottom Bar (Single Compact Dock) -->
+  <!-- Bottom Bar (Single Compact Terminal Dock) -->
   <div id="bottombar">
     <div class="tool-group">
-      <button class="tool-btn amber" id="btnBuild">🔨 建造</button>
-      <button class="tool-btn" id="btnDwellers">👥 居民</button>
-      <button class="tool-btn" id="btnSchedule" title="像《缺氧》一样规划居民 24 小时作息">📅 时间表</button>
-      <button class="tool-btn" id="btnWaste">🏜 探索 <span id="wasteBadge" style="color:var(--amber)"></span></button>
-      <button class="tool-btn purple" id="btnOpenBox">🎁 午餐盒 <span id="boxBadge" style="color:var(--amber)"></span></button>
-      <button class="tool-btn" id="btnCodex">📖 图鉴 <span id="codexBadge" style="color:var(--amber);font-size:10.5px"></span></button>
-      <button class="tool-btn" id="btnViewMenu" title="视角与 3D 工具">⚙ 视角 ▴</button>
+      <button class="tool-btn amber" id="btnBuild"><span data-vt-icon="hammer"></span> 建造</button>
+      <button class="tool-btn" id="btnDwellers"><span data-vt-icon="users"></span> 居民</button>
+      <button class="tool-btn" id="btnSchedule" title="像《缺氧》一样规划居民 24 小时作息"><span data-vt-icon="calendar"></span> 时间表</button>
+      <button class="tool-btn" id="btnWaste"><span data-vt-icon="compass"></span> 探索 <span id="wasteBadge" style="color:var(--amber)"></span></button>
+      <button class="tool-btn purple" id="btnOpenBox"><span data-vt-icon="gift"></span> 午餐盒 <span id="boxBadge" style="color:var(--amber)"></span></button>
+      <button class="tool-btn" id="btnCodex"><span data-vt-icon="book"></span> 图鉴 <span id="codexBadge" style="color:var(--amber);font-size:10.5px"></span></button>
+      <button class="tool-btn" id="btnViewMenu" title="视角与 3D 工具"><span data-vt-icon="sliders"></span> 视角 ▴</button>
     </div>
     <div class="tool-group dock-right">
-      <button class="tool-btn collect-pill" id="btnCollectAll" style="display:none" title="一键收取所有就绪房间">✨ 收菜 <span id="collectBadge"></span></button>
+      <button class="tool-btn collect-pill" id="btnCollectAll" style="display:none" title="一键收取所有就绪房间"><span data-vt-icon="sparkles"></span> 收菜 <span id="collectBadge"></span></button>
       <button class="tool-btn" id="btnCancelMode" style="display:none;border-color:var(--danger);color:#fca5a5">✕ 取消</button>
-      <span id="doorAlert" style="font-size:12px;color:var(--amber);font-weight:700;cursor:pointer;display:none"></span>
+      <span id="doorAlert" class="door-alert-inline" style="display:none"></span>
     </div>
     <div id="viewMenu" class="view-menu" aria-label="视角与系统工具">
-      <button class="tool-btn" id="btnCamMode" title="切换正交 3D 剖面 / 透视 3D 视角">🎥 正交</button>
-      <button class="tool-btn" id="btnFPS" title="以第一人称视角走入 3D 房间">👁 第一人称</button>
-      <button class="tool-btn" id="btnImportGLB" title="导入本地 .glb 3D 角色模型">📦 3D角色</button>
-      <button class="tool-btn" id="btnQualityTier" title="切换渲染画质分级">🎚 画质: 自动</button>
-      <button class="tool-btn" id="btnCharStyle" title="切换全所人物比例（动漫等身 / Q版2.5头身）">🧍 比例: Q版</button>
-      <button class="tool-btn" id="btnSaveMgr" title="导出/导入存档与恢复自动备份">💾 存档管理</button>
-      <button class="tool-btn amber" id="btnPwaInstall" style="display:none" title="安装到桌面或主屏幕">📲 安装应用</button>
+      <button class="tool-btn" id="btnCamMode" title="切换正交 3D 剖面 / 透视 3D 视角"><span data-vt-icon="video"></span> 正交</button>
+      <button class="tool-btn" id="btnFPS" title="以第一人称视角走入 3D 房间"><span data-vt-icon="eye"></span> 第一人称</button>
+      <button class="tool-btn" id="btnImportGLB" title="导入本地 .glb 3D 角色模型"><span data-vt-icon="cube"></span> 3D角色</button>
+      <button class="tool-btn" id="btnQualityTier" title="切换渲染画质分级"><span data-vt-icon="gauge"></span> 画质: 自动</button>
+      <button class="tool-btn" id="btnCharStyle" title="切换全所人物比例（动漫等身 / Q版2.5头身）"><span data-vt-icon="user"></span> 比例: Q版</button>
+      <button class="tool-btn" id="btnSaveMgr" title="导出/导入存档与恢复自动备份"><span data-vt-icon="save"></span> 存档管理</button>
+      <button class="tool-btn amber" id="btnPwaInstall" style="display:none" title="安装到桌面或主屏幕"><span data-vt-icon="phone"></span> 安装应用</button>
     </div>
   </div>
 
   <div class="modal-backdrop" id="elev3dModal">
     <div class="modal-card">
       <div id="elev3dModalHead">
-        <div id="elev3dTitleBadge">🧊 真 3D 避难所 · <span id="elev3dFloorLabel">全景</span></div>
+        <div id="elev3dTitleBadge"><span data-vt-icon="cube"></span> 真 3D 避难所 · <span id="elev3dFloorLabel">全景</span></div>
         <div class="elev3d-head-actions">
-          <button class="fps-pill-btn" id="elev3dJumpFps" title="以第一人称步入当前房间">👁 漫游</button>
+          <button class="fps-pill-btn" id="elev3dJumpFps" title="以第一人称步入当前房间"><span data-vt-icon="eye"></span> 漫游</button>
           <button id="elev3dCloseBtn" title="关闭">×</button>
         </div>
       </div>
@@ -253,16 +260,15 @@
     </div>
   </div>
 
-
   <div id="fpsOverlay">
     <div id="fpsCanvasHost"></div>
     <div id="fpsCrosshair"></div>
     <div id="fpsTopHud">
       <div id="fpsInfo"><b id="fpsRoomTitle">避难所房间</b><span class="fps-coords" id="fpsCoords">0.0, 0.0, 1.62m</span></div>
       <div id="fpsTopBtns">
-        <button class="fps-pill-btn" id="fpsLampBtn" title="开关随身手电筒">🔦 头灯</button>
-        <button class="fps-pill-btn" id="fpsCrouchBtn" title="切换站立/蹲下视角">🧍 站立</button>
-        <button class="fps-pill-btn" id="fpsJumpElev3d" title="切换至 3D 全景/房间检视">🧊 检视</button>
+        <button class="fps-pill-btn" id="fpsLampBtn" title="开关随身手电筒"><span data-vt-icon="flashlight"></span> 头灯</button>
+        <button class="fps-pill-btn" id="fpsCrouchBtn" title="切换站立/蹲下视角"><span data-vt-icon="user"></span> 站立</button>
+        <button class="fps-pill-btn" id="fpsJumpElev3d" title="切换至 3D 全景/房间检视"><span data-vt-icon="cube"></span> 检视</button>
         <button class="fps-pill-btn danger" id="fpsExitBtn">✕ 退出</button>
       </div>
     </div>
@@ -279,12 +285,11 @@
     <div id="fpsHint">拖动环顾 · WASD/方向键移动</div>
   </div>
 
-
   <div class="modal-backdrop" id="mapModal">
     <div class="modal-card">
       <div class="map-head">
         <div>
-          <div class="map-title">🗺 区域地图</div>
+          <div class="map-title"><span data-vt-icon="map"></span> 区域地图</div>
           <div class="map-sub" id="mapSummary">当前仅开放避难所 42 号，其他地区暂未开放</div>
         </div>
         <button class="icon-btn" id="mapCloseBtn" title="关闭" style="font-size:16px;padding:3px 10px">×</button>
@@ -295,14 +300,14 @@
           <button type="button" class="map-z-btn" id="mapZoomOut" title="缩小">−</button>
           <span id="mapZoomTxt">100%</span>
           <button type="button" class="map-z-btn" id="mapZoomIn" title="放大">+</button>
-          <button type="button" class="map-z-btn" id="mapZoomReset" title="重置视角" style="font-size:11px">⌖</button>
+          <button type="button" class="map-z-btn" id="mapZoomReset" title="重置视角"><span data-vt-icon="target"></span></button>
         </div>
         <div class="map-canvas-hint">拖动平移 · 双指/滚轮缩放</div>
       </div>
       <div class="map-foot">
         <span id="mapStatsText">已解锁地区：1</span>
         <div class="map-foot-btns">
-          <button class="fps-pill-btn" id="mapCenterBtn">↩ 返回避难所</button>
+          <button class="fps-pill-btn" id="mapCenterBtn"><span data-vt-icon="home"></span> 返回避难所</button>
         </div>
       </div>
     </div>
@@ -311,7 +316,7 @@
   <div class="modal-backdrop" id="codexModal">
     <div class="modal-card">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
-        <span style="font-size:14px;font-weight:800;color:#facc15">📖 避难所图鉴</span>
+        <span class="insp-title"><span data-vt-icon="book"></span> 避难所图鉴</span>
         <button class="e3d-btn" id="codexCloseBtn" style="padding:3px 10px">关闭</button>
       </div>
       <div class="codex-prog-wrap">
@@ -330,12 +335,12 @@
   <div class="modal-backdrop" id="scheduleModal">
     <div class="modal-card sched-modal-card">
       <div class="insp-head" style="margin-bottom:4px">
-        <div class="insp-title">📅 居民时间表 <span id="schedClockBadge" class="sched-clock-badge">☀️ D1 06:00</span></div>
+        <div class="insp-title"><span data-vt-icon="calendar"></span> 居民时间表 <span id="schedClockBadge" class="sched-clock-badge"><span data-vt-icon="sun"></span> D1 06:00</span></div>
         <button class="insp-close" id="btnCloseSchedule">×</button>
       </div>
       <div class="sched-toolbar">
         <div class="sched-brushes" id="schedBrushes"></div>
-        <button type="button" class="sched-jump-btn" id="btnSchedAddRow" style="border-color:rgba(74,222,128,0.55);color:#86efac">+ 新建作息</button>
+        <button type="button" class="sched-jump-btn" id="btnSchedAddRow" style="border-color:rgba(16,185,129,0.55);color:#6ee7b7">+ 新建作息</button>
       </div>
       <div class="sched-scroll" id="schedBody"></div>
       <div class="sched-foot" id="schedFoot">
@@ -348,25 +353,25 @@
   <div class="modal-backdrop" id="debugModal">
     <div class="modal-card dbg-modal-card">
       <div class="insp-head" style="margin-bottom:6px">
-        <div class="insp-title">🧪 调试面板 <span id="dbgClockBadge" class="sched-clock-badge">☀️ D1 08:00</span></div>
+        <div class="insp-title"><span data-vt-icon="flask"></span> 调试面板 <span id="dbgClockBadge" class="sched-clock-badge"><span data-vt-icon="sun"></span> D1 08:00</span></div>
         <button class="insp-close" id="btnCloseDebug">×</button>
       </div>
       <div class="dbg-section">
         <div class="dbg-sec-title">资源流逝控制</div>
         <div class="dbg-row">
           <span class="dbg-desc">暂停后停止电力、食物、水源自然消耗及饥饿/辐射惩罚，不影响生产。</span>
-          <button type="button" class="fps-pill-btn dbg-toggle-btn" id="btnDbgPauseDrain">🧊 流逝已停</button>
+          <button type="button" class="fps-pill-btn dbg-toggle-btn" id="btnDbgPauseDrain"><span data-vt-icon="snowflake"></span> 流逝已停</button>
         </div>
       </div>
       <div class="dbg-section">
         <div class="dbg-sec-title">时间快速跳转</div>
         <div class="dbg-jump-grid" id="dbgJumpBar">
-          <button type="button" class="sched-jump-btn" data-hour="7">🌅 07:00</button>
-          <button type="button" class="sched-jump-btn" data-hour="12">☀️ 12:00</button>
-          <button type="button" class="sched-jump-btn" data-hour="19">🌇 19:00</button>
-          <button type="button" class="sched-jump-btn" data-hour="23">🌙 23:00</button>
-          <button type="button" class="sched-jump-btn" data-hour="2">🌌 02:00</button>
-          <button type="button" class="sched-jump-btn dbg-step-btn" id="btnDbgPlusHour">⏩ +1 小时</button>
+          <button type="button" class="sched-jump-btn" data-hour="7"><span data-vt-icon="sunrise"></span> 07:00</button>
+          <button type="button" class="sched-jump-btn" data-hour="12"><span data-vt-icon="sun"></span> 12:00</button>
+          <button type="button" class="sched-jump-btn" data-hour="19"><span data-vt-icon="sunset"></span> 19:00</button>
+          <button type="button" class="sched-jump-btn" data-hour="23"><span data-vt-icon="moon"></span> 23:00</button>
+          <button type="button" class="sched-jump-btn" data-hour="2"><span data-vt-icon="moon"></span> 02:00</button>
+          <button type="button" class="sched-jump-btn dbg-step-btn" id="btnDbgPlusHour"><span data-vt-icon="fastForward"></span> +1 小时</button>
         </div>
       </div>
       <div class="dbg-section">
@@ -380,7 +385,7 @@
   <div class="modal-backdrop" id="saveModal">
     <div class="modal-card" style="max-width:480px">
       <div class="insp-head">
-        <div class="insp-title">💾 存档与备份管理</div>
+        <div class="insp-title"><span data-vt-icon="save"></span> 存档与备份管理</div>
         <button class="insp-close" id="btnCloseSave">×</button>
       </div>
       <div id="saveModalBody"></div>
@@ -392,7 +397,7 @@
   <div class="modal-backdrop" id="iosInstallModal">
     <div class="modal-card" style="max-width:360px">
       <div class="insp-head">
-        <div class="insp-title">📲 添加到主屏幕</div>
+        <div class="insp-title"><span data-vt-icon="phone"></span> 添加到主屏幕</div>
         <button class="insp-close" id="btnCloseIosInstall">×</button>
       </div>
       <div class="insp-desc" style="line-height:1.65">

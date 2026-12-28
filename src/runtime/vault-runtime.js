@@ -36,7 +36,8 @@ import {
   getStrataForRow,
 } from "../core/config";
 
-export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, skyWeather, initialQualityTier, initialCharacterStyle }) {
+export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, skyWeather, vtIcons, initialQualityTier, initialCharacterStyle }) {
+  const vt = vtIcons || { icon: () => '', room: () => '', phase: () => '', activity: () => '', gear: () => '' };
 // ==================== CONFIG ====================
   const SAVE_KEY = 'vault42_landscape_v3';
 
@@ -1054,8 +1055,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       btn.textContent = '关闭';
       btn.onclick = () => modal.classList.remove('show');
     } else {
-      grid.innerHTML = `<div style="grid-column:1/-1;padding:26px 10px;font-size:48px">🎁</div>`;
-      btn.textContent = `✨ 打开午餐盒 (剩余 ${state.lunchboxes})`;
+      grid.innerHTML = `<div style="grid-column:1/-1;padding:26px 10px;color:var(--amber);display:flex;justify-content:center">${vt.icon('gift', 'vt-ico-hero')}</div>`;
+      btn.innerHTML = `${vt.icon('sparkles')} 打开午餐盒 (剩余 ${state.lunchboxes})`;
       btn.onclick = crackLunchbox;
     }
     modal.classList.add('show');
@@ -1074,26 +1075,26 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     state.food = Math.min(maxR.food, state.food + 30);
 
     const cards = [
-      { icon:'💰', name:`+${capsAmt} 瓶盖`, sub:'战前硬通货', rarity:'rare' },
-      { icon:'💉', name:'+2 治疗针', sub:'紧急医疗补给', rarity:'common' }
+      { icon: vt.icon('coins', 'vt-ico-lg'), name:`+${capsAmt} 瓶盖`, sub:'战前硬通货', rarity:'rare' },
+      { icon: vt.icon('syringe', 'vt-ico-lg'), name:'+2 治疗针', sub:'紧急医疗补给', rarity:'common' }
     ];
 
     // Roll weapon or outfit
     if (Math.random() < 0.7) {
       const w = pick(WEAPONS.slice(2));
       state.invWeapons.push(w.id);
-      cards.push({ icon:w.icon, name:w.name, sub:`武器 · 伤害 ${w.dmg}`, rarity:w.rarity });
+      cards.push({ icon: vt.gear('weapon', w.id, 'vt-ico-lg'), name:w.name, sub:`武器 · 伤害 ${w.dmg}`, rarity:w.rarity });
     } else {
       const o = pick(OUTFITS.slice(1));
       state.invOutfits.push(o.id);
-      cards.push({ icon:o.icon, name:o.name, sub:'属性加成服装', rarity:o.rarity });
+      cards.push({ icon: vt.gear('outfit', o.id, 'vt-ico-lg'), name:o.name, sub:'属性加成服装', rarity:o.rarity });
     }
 
     // Roll pet or legend dweller
     if (Math.random() < 0.55) {
       const pet = pick(PETS.slice(1));
       state.invPets.push(pet.id);
-      cards.push({ icon:pet.icon, name:pet.name, sub:`宠物 · ${pet.desc}`, rarity:pet.rarity });
+      cards.push({ icon: vt.gear('pet', pet.id, 'vt-ico-lg'), name:pet.name, sub:`宠物 · ${pet.desc}`, rarity:pet.rarity });
     } else if (Math.random() < 0.5 && state.dwellers.filter(d => d.status === 'door').length < 3) {
       const hero = makeDweller({
         name: pick(LEGEND_NAMES),
@@ -1102,11 +1103,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         special: { S:7, P:6, E:7, C:6, I:6, A:6, L:7 }
       });
       state.dwellers.push(hero);
-      cards.push({ icon:'⭐', name:hero.name, sub:'传说居民 · 已在门口等候', rarity:'legend' });
+      cards.push({ icon: vt.icon('star', 'vt-ico-lg'), name:hero.name, sub:'传说居民 · 已在门口等候', rarity:'legend' });
     } else {
       const o = pick(OUTFITS.slice(1));
       state.invOutfits.push(o.id);
-      cards.push({ icon:o.icon, name:o.name, sub:'服装 · 放入背包', rarity:o.rarity });
+      cards.push({ icon: vt.gear('outfit', o.id, 'vt-ico-lg'), name:o.name, sub:'服装 · 放入背包', rarity:o.rarity });
     }
 
     const grid = document.getElementById('lbGrid');
@@ -1120,7 +1121,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     const btn = document.getElementById('btnLBAction');
     if (state.lunchboxes > 0) {
-      btn.textContent = `✨ 再开一个 (剩余 ${state.lunchboxes})`;
+      btn.innerHTML = `${vt.icon('sparkles')} 再开一个 (剩余 ${state.lunchboxes})`;
       btn.onclick = crackLunchbox;
     } else {
       btn.textContent = '收下奖励';
@@ -1512,14 +1513,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (!d) return;
     const room = getRoomById(d.roomId);
     const w = getWeapon(d.weapon), o = getOutfit(d.outfit), pt = getPet(d.pet), ot = getOther(d.other);
-    const loc = d.status === 'door' ? '🚪 避难所门口' : d.status === 'wasteland' ? '🏜 废土探险中' : (room ? `${ROOM_TYPES[room.type].icon} ${ROOM_TYPES[room.type].name}` : '闲置');
+    const loc = d.status === 'door' ? `${vt.icon('door')} 避难所门口` : d.status === 'wasteland' ? `${vt.icon('compass')} 废土探险中` : (room ? `${vt.room(room.type)} ${ROOM_TYPES[room.type].name}` : '闲置');
     const xpPct = clamp((d.xp / (d.level * 50)) * 100, 0, 100);
     const hpPct = clamp((d.hp / d.maxHp) * 100, 0, 100);
     const radPct = clamp(d.rad, 0, 75);
     const spKeys = ['S','P','E','C','I','A','L'];
     const spNames = { S:'力量', P:'感知', E:'耐力', C:'魅力', I:'智力', A:'敏捷', L:'幸运' };
 
-    document.getElementById('dcTitle').textContent = `${d.legend ? '⭐ ' : ''}${d.name} · 居民档案`;
+    document.getElementById('dcTitle').innerHTML = `${d.legend ? `${vt.icon('star', 'ico-amber')} ` : `${vt.icon('user')} `}${d.name} · 居民档案`;
     const body = document.getElementById('dcBody');
     body.innerHTML = `
       <div class="dc-split-row">
@@ -1530,9 +1531,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           <div class="dc-meta" style="display:flex;flex-direction:column;justify-content:center;gap:5px;min-width:0;overflow:hidden;">
             <div class="dc-name-row" style="flex-wrap:nowrap;">
               <span class="dc-name" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${d.name}</span>
-              <span style="font-size:11px;font-weight:800;color:var(--pip);flex-shrink:0;">😊${Math.round(d.happy)}%</span>
+              <span style="font-size:11px;font-weight:800;color:var(--pip);flex-shrink:0;display:inline-flex;align-items:center;gap:3px;">${vt.icon('smile')} ${Math.round(d.happy)}%</span>
             </div>
-              <div style="font-size:11px;color:var(--muted)">${d.gender==='M'?'♂':'♀'} Lv.${d.level} · ${loc}</div>
+              <div style="font-size:11px;color:var(--muted);display:flex;align-items:center;gap:4px;flex-wrap:wrap">${d.gender==='M'?'♂':'♀'} Lv.${d.level} · ${loc}</div>
               <div class="dc-hp-bar">
                 <div class="dc-hp-fill" style="width:${hpPct}%"></div>
                 ${radPct > 0 ? `<div class="dc-rad-fill" style="width:${radPct}%"></div>` : ''}
@@ -1540,19 +1541,19 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               <div class="dc-xp-bar" title="升级经验进度">
                 <div class="dc-xp-fill" style="width:${xpPct}%"></div>
               </div>
-              <div style="font-size:10px;color:#b7d7bc;">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · 辐${Math.round(d.rad)}%` : ''}</div>
-            <div style="font-size:10px;color:var(--amber);">EXP ${Math.round(d.xp)}/${d.level * 50}</div>
-            ${((d.fedTimer || 0) > 0 || (d.restedTimer || 0) > 0) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:1px">${(d.fedTimer || 0) > 0 ? `<span class="sched-buff-tag fed">🍖 饱腹 +10%</span>` : ''}${(d.restedTimer || 0) > 0 ? `<span class="sched-buff-tag rested">💤 精力 +12%</span>` : ''}</div>` : ''}
+              <div style="font-size:10px;color:#cbd5e1;font-family:var(--font-mono)">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · RAD ${Math.round(d.rad)}%` : ''}</div>
+            <div style="font-size:10px;color:var(--amber);font-family:var(--font-mono)">EXP ${Math.round(d.xp)}/${d.level * 50}</div>
+            ${((d.fedTimer || 0) > 0 || (d.restedTimer || 0) > 0) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:1px">${(d.fedTimer || 0) > 0 ? `<span class="sched-buff-tag fed">${vt.icon('utensils')} 饱腹 +10%</span>` : ''}${(d.restedTimer || 0) > 0 ? `<span class="sched-buff-tag rested">${vt.icon('bed')} 精力 +12%</span>` : ''}</div>` : ''}
             ${(() => {
               const cs = getCombatStats(d);
               const tColor = cs.atkType === '能量' ? '#38bdf8' : '#fbbf24';
               return `<div class="dc-combat-grid">
-                <div class="dc-cbox"><span>⚔️ 攻击</span><b style="color:var(--amber)">${cs.atk}</b></div>
-                <div class="dc-cbox"><span>✨ 属性</span><b style="color:${tColor}">${cs.atkType}</b></div>
-                <div class="dc-cbox"><span>🛡️ 物防</span><b style="color:#86efac">${cs.pdef}</b></div>
-                <div class="dc-cbox"><span>🔮 魔防</span><b style="color:#93c5fd">${cs.mdef}</b></div>
-                <div class="dc-cbox"><span>🎯 暴击</span><b style="color:#f472b6">${cs.critRate}%</b></div>
-                <div class="dc-cbox"><span>💥 暴伤</span><b style="color:#fb923c">${cs.critDmg}%</b></div>
+                <div class="dc-cbox"><span>${vt.icon('sword')} 攻击</span><b style="color:var(--amber)">${cs.atk}</b></div>
+                <div class="dc-cbox"><span>${vt.icon('sparkles')} 属性</span><b style="color:${tColor}">${cs.atkType}</b></div>
+                <div class="dc-cbox"><span>${vt.icon('shield')} 物防</span><b style="color:#86efac">${cs.pdef}</b></div>
+                <div class="dc-cbox"><span>${vt.icon('gem')} 魔防</span><b style="color:#93c5fd">${cs.mdef}</b></div>
+                <div class="dc-cbox"><span>${vt.icon('target')} 暴击</span><b style="color:#f472b6">${cs.critRate}%</b></div>
+                <div class="dc-cbox"><span>${vt.icon('flame')} 暴伤</span><b style="color:#fb923c">${cs.critDmg}%</b></div>
               </div>`;
             })()}
           </div>
@@ -1574,28 +1575,28 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
           <div class="dc-gear-row">
             <div class="dc-gear-slot" id="dcGearW">
-              <span style="font-size:18px;flex-shrink:0">${w.icon}</span>
+              <span style="color:var(--amber);flex-shrink:0;display:inline-flex">${vt.gear('weapon', w.id, 'vt-ico-md')}</span>
               <div style="min-width:0">
                 <div style="font-size:9.5px;color:var(--muted)">武器</div>
                 <div style="font-size:11px;font-weight:800;color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${w.name}</div>
               </div>
             </div>
             <div class="dc-gear-slot" id="dcGearO">
-              <span style="font-size:18px;flex-shrink:0">${o.icon}</span>
+              <span style="color:var(--pip);flex-shrink:0;display:inline-flex">${vt.gear('outfit', o.id, 'vt-ico-md')}</span>
               <div style="min-width:0">
                 <div style="font-size:9.5px;color:var(--muted)">服装</div>
                 <div style="font-size:11px;font-weight:800;color:var(--pip);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${o.name}</div>
               </div>
             </div>
             <div class="dc-gear-slot" id="dcGearP">
-              <span style="font-size:18px;flex-shrink:0">${pt.icon}</span>
+              <span style="color:#f472b6;flex-shrink:0;display:inline-flex">${vt.gear('pet', pt.id, 'vt-ico-md')}</span>
               <div style="min-width:0">
                 <div style="font-size:9.5px;color:var(--muted)">宠物</div>
                 <div style="font-size:11px;font-weight:800;color:#f472b6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pt.name}</div>
               </div>
             </div>
             <div class="dc-gear-slot" id="dcGearX">
-              <span style="font-size:18px;flex-shrink:0">${ot.icon}</span>
+              <span style="color:#38bdf8;flex-shrink:0;display:inline-flex">${vt.gear('other', ot.id, 'vt-ico-md')}</span>
               <div style="min-width:0">
                 <div style="font-size:9.5px;color:var(--muted)">其他</div>
                 <div style="font-size:11px;font-weight:800;color:#38bdf8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ot.name}</div>
@@ -1607,17 +1608,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
       ${(d.uniqueLook === 'seele' || d.name === '希儿') && d.uniqueLook !== 'dark_seele' && d.name !== '黑希儿' ? `
       <div class="seele-form-row">
-        <span class="seele-form-lbl">🦋 形态切换：</span>
+        <span class="seele-form-lbl">${vt.icon('sparkles')} 形态切换：</span>
         ${[['01','蓝紫日常'],['02','表希儿·白裙'],['04','生死律装']].map(([id, lbl]) =>
           `<button type="button" class="seele-form-btn${(d.seeleForm || '01') === id ? ' active' : ''}" data-seele-form="${id}">${lbl}</button>`
         ).join('')}
       </div>` : ''}
       <div class="insp-btns">
-        <button class="insp-btn" id="dcBtnHeal" ${state.stim <= 0 || (!d.downed && d.hp >= d.maxHp) ? 'disabled' : ''} ${d.downed ? 'style="border-color:#ef4444;color:#fca5a5;"' : ''}>${d.downed ? '🚑 急救' : '💉 治疗针'} (${state.stim})</button>
-        <button class="insp-btn" id="dcBtnRad" ${(state.radaway || 0) <= 0 || (d.rad || 0) <= 0 ? 'disabled' : ''} style="border-color:#a3e635;color:#bef264;">☢ 消辐宁 (${state.radaway || 0})</button>
-        ${d.status === 'vault' ? `<button class="insp-btn warn" id="dcBtnAssign">🔄 调派岗位</button>` : ''}
-        ${d.status === 'vault' ? `<button class="insp-btn" id="dcBtnWaste">🏜 派去废土</button>` : ''}
-        ${d.status === 'door' ? `<button class="insp-btn" id="dcBtnAccept">✅ 接收居民</button>` : ''}
+        <button class="insp-btn" id="dcBtnHeal" ${state.stim <= 0 || (!d.downed && d.hp >= d.maxHp) ? 'disabled' : ''} ${d.downed ? 'style="border-color:#ef4444;color:#fca5a5;"' : ''}>${d.downed ? `${vt.icon('medkit')} 急救` : `${vt.icon('syringe')} 治疗针`} (${state.stim})</button>
+        <button class="insp-btn" id="dcBtnRad" ${(state.radaway || 0) <= 0 || (d.rad || 0) <= 0 ? 'disabled' : ''} style="border-color:#a3e635;color:#bef264;">${vt.icon('radiation')} 消辐宁 (${state.radaway || 0})</button>
+        ${d.status === 'vault' ? `<button class="insp-btn warn" id="dcBtnAssign">${vt.icon('rotate')} 调派岗位</button>` : ''}
+        ${d.status === 'vault' ? `<button class="insp-btn" id="dcBtnWaste">${vt.icon('compass')} 派去废土</button>` : ''}
+        ${d.status === 'door' ? `<button class="insp-btn" id="dcBtnAccept">${vt.icon('check')} 接收居民</button>` : ''}
       </div>
     `;
 
@@ -1664,16 +1665,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     if (category === 'weapon') {
       const cur = getWeapon(d.weapon);
-      document.getElementById('gearTitle').textContent = `🔫 ${d.name} · 选择武器`;
+      document.getElementById('gearTitle').innerHTML = `${vt.icon('gun')} ${d.name} · 选择武器`;
       html += `<div class="list-row" style="border-color:var(--amber)">
-        <span>${cur.icon} <b>当前：${cur.name}</b> <span style="color:var(--muted)">伤害 ${cur.dmg}</span></span>
+        <span style="display:inline-flex;align-items:center;gap:6px">${vt.gear('weapon', cur.id)} <b>当前：${cur.name}</b> <span style="color:var(--muted)">伤害 ${cur.dmg}</span></span>
         ${d.weapon !== 'fist' ? `<button class="insp-btn danger" style="flex:0 0 auto" data-unw="1">卸下</button>` : `<span style="font-size:11px;color:var(--muted)">默认</span>`}
       </div>`;
       const uniqueW = [...new Set(state.invWeapons)];
       for (const wid of uniqueW) {
         const w = getWeapon(wid);
         const cnt = state.invWeapons.filter(x => x === wid).length;
-        html += `<div class="list-row"><span>${w.icon} <b>${w.name}</b> <span style="color:var(--muted)">${w.atkType} · 攻${w.dmg} 暴+${w.crit}% 暴伤+${w.cdmg}% · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqw="${wid}">装备</button></div>`;
+        html += `<div class="list-row"><span style="display:inline-flex;align-items:center;gap:6px">${vt.gear('weapon', w.id)} <b>${w.name}</b> <span style="color:var(--muted)">${w.atkType} · 攻${w.dmg} 暴+${w.crit}% 暴伤+${w.cdmg}% · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqw="${wid}">装备</button></div>`;
       }
       if (!uniqueW.length) {
         html += `<div class="insp-desc" style="padding:14px 0;text-align:center">背包里暂时没有其他武器，开启「午餐盒」或派居民去「废土」可掉落新武器！</div>`;
@@ -1681,9 +1682,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     } else if (category === 'outfit') {
       const cur = getOutfit(d.outfit);
       const curB = Object.entries(cur.bonus).map(([k,v])=>`${k}+${v}`).join(' ') || '无加成';
-      document.getElementById('gearTitle').textContent = `👕 ${d.name} · 选择服装`;
+      document.getElementById('gearTitle').innerHTML = `${vt.icon('shirt')} ${d.name} · 选择服装`;
       html += `<div class="list-row" style="border-color:var(--pip)">
-        <span>${cur.icon} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${curB}</span></span>
+        <span style="display:inline-flex;align-items:center;gap:6px">${vt.gear('outfit', cur.id)} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${curB}</span></span>
         ${d.outfit !== 'vault' ? `<button class="insp-btn danger" style="flex:0 0 auto" data-uno="1">卸下</button>` : `<span style="font-size:11px;color:var(--muted)">默认</span>`}
       </div>`;
       const uniqueO = [...new Set(state.invOutfits)];
@@ -1691,39 +1692,39 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const o = getOutfit(oid);
         const cnt = state.invOutfits.filter(x => x === oid).length;
         const bstr = Object.entries(o.bonus).map(([k,v])=>`${k}+${v}`).join(' ') || '无加成';
-        html += `<div class="list-row"><span>${o.icon} <b>${o.name}</b> <span style="color:var(--muted)">${bstr} · 物防+${o.pdef} 魔防+${o.mdef} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqo="${oid}">穿戴</button></div>`;
+        html += `<div class="list-row"><span style="display:inline-flex;align-items:center;gap:6px">${vt.gear('outfit', o.id)} <b>${o.name}</b> <span style="color:var(--muted)">${bstr} · 物防+${o.pdef} 魔防+${o.mdef} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqo="${oid}">穿戴</button></div>`;
       }
       if (!uniqueO.length) {
         html += `<div class="insp-desc" style="padding:14px 0;text-align:center">背包里暂时没有其他服装，开启「午餐盒」或派居民去「废土」可掉落新服装！</div>`;
       }
     } else if (category === 'pet') {
       const cur = getPet(d.pet);
-      document.getElementById('gearTitle').textContent = `🐾 ${d.name} · 选择宠物`;
+      document.getElementById('gearTitle').innerHTML = `${vt.icon('paw')} ${d.name} · 选择宠物`;
       html += `<div class="list-row" style="border-color:#f472b6">
-        <span>${cur.icon} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${cur.desc}</span></span>
+        <span style="display:inline-flex;align-items:center;gap:6px">${vt.gear('pet', cur.id)} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${cur.desc}</span></span>
         ${d.pet && d.pet !== 'none' ? `<button class="insp-btn danger" style="flex:0 0 auto" data-unp="1">放回背包</button>` : `<span style="font-size:11px;color:var(--muted)">未携带</span>`}
       </div>`;
       const uniqueP = [...new Set(state.invPets || [])];
       for (const pid of uniqueP) {
         const pt = getPet(pid);
         const cnt = state.invPets.filter(x => x === pid).length;
-        html += `<div class="list-row"><span>${pt.icon} <b>${pt.name}</b> <span style="color:var(--muted)">${pt.desc} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqp="${pid}">携带</button></div>`;
+        html += `<div class="list-row"><span style="display:inline-flex;align-items:center;gap:6px">${vt.gear('pet', pt.id)} <b>${pt.name}</b> <span style="color:var(--muted)">${pt.desc} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqp="${pid}">携带</button></div>`;
       }
       if (!uniqueP.length) {
         html += `<div class="insp-desc" style="padding:14px 0;text-align:center">背包里暂时没有其他宠物，开启「午餐盒」有机会抽出稀有与传说宠物！</div>`;
       }
     } else if (category === 'other') {
       const cur = getOther(d.other);
-      document.getElementById('gearTitle').textContent = `🎒 ${d.name} · 选择其他饰品`;
+      document.getElementById('gearTitle').innerHTML = `${vt.icon('tag')} ${d.name} · 选择其他饰品`;
       html += `<div class="list-row" style="border-color:#38bdf8">
-        <span>${cur.icon} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${cur.desc}</span></span>
+        <span style="display:inline-flex;align-items:center;gap:6px">${vt.gear('other', cur.id)} <b>当前：${cur.name}</b> <span style="color:var(--muted)">${cur.desc}</span></span>
         ${d.other && d.other !== 'none' ? `<button class="insp-btn danger" style="flex:0 0 auto" data-unx="1">卸下</button>` : `<span style="font-size:11px;color:var(--muted)">未佩戴</span>`}
       </div>`;
       const uniqueX = [...new Set(state.invOthers || [])];
       for (const xid of uniqueX) {
         const ox = getOther(xid);
         const cnt = state.invOthers.filter(x => x === xid).length;
-        html += `<div class="list-row"><span>${ox.icon} <b>${ox.name}</b> <span style="color:var(--muted)">${ox.desc} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqx="${xid}">佩戴</button></div>`;
+        html += `<div class="list-row"><span style="display:inline-flex;align-items:center;gap:6px">${vt.gear('other', ox.id)} <b>${ox.name}</b> <span style="color:var(--muted)">${ox.desc} · 库存 ${cnt}</span></span><button class="insp-btn" style="flex:0 0 auto" data-eqx="${xid}">佩戴</button></div>`;
       }
       if (!uniqueX.length) {
         html += `<div class="insp-desc" style="padding:14px 0;text-align:center">背包里暂时没有其他饰品，开启「午餐盒」或探索「废土」可获取！</div>`;
@@ -3411,7 +3412,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const btn = document.createElement('button');
       btn.className = 'fps-room-btn' + (rm.id === fpsState.roomId ? ' active' : '');
       btn.dataset.roomId = String(rm.id);
-      btn.textContent = `${def.icon || '🏠'} ${def.name}`;
+      btn.innerHTML = `${vt.room(rm.type)} ${def.name}`;
       btn.onclick = () => { sfx.click(); teleportFPSToRoom(rm.id); };
       strip.appendChild(btn);
     });
@@ -3447,9 +3448,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     bar.innerHTML = '';
     const lbl = document.createElement('span');
     lbl.className = 'fps-elev-label';
-    lbl.textContent = fpsState.ridingElev
-      ? `🛗 前往 ${activeRow === 0 ? 'G' : `B${activeRow}`}...`
-      : (inCab ? '🛗 选择楼层' : (cabAtRow ? '🛗 轿厢已到达' : '🛗 电梯井'));
+    lbl.innerHTML = fpsState.ridingElev
+      ? `${vt.icon('elevator')} 前往 ${activeRow === 0 ? 'G' : `B${activeRow}`}...`
+      : (inCab ? `${vt.icon('elevator')} 选择楼层` : (cabAtRow ? `${vt.icon('elevator')} 轿厢已到达` : `${vt.icon('elevator')} 电梯井`));
     bar.appendChild(lbl);
 
     if (!cabAtRow && !fpsState.ridingElev) {
@@ -3603,7 +3604,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     fpsState.crouch = !fpsState.crouch;
     const btn = document.getElementById('fpsCrouchBtn');
     if (btn) {
-      btn.textContent = fpsState.crouch ? '🧎 蹲下' : '🧍 站立';
+      btn.innerHTML = `${vt.icon('user')} ${fpsState.crouch ? '蹲下' : '站立'}`;
       btn.classList.toggle('active', fpsState.crouch);
     }
   }
@@ -3938,7 +3939,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     const panoBtn = document.createElement('button');
     panoBtn.className = 'e3d-btn' + (elev3d.modalFocusRoomId === null ? ' active' : '');
-    panoBtn.textContent = '🏠 全景';
+    panoBtn.innerHTML = `${vt.icon('home')} 全景`;
     panoBtn.onclick = () => {
       sfx.click();
       elev3d.modalFocusRoomId = null;
@@ -3970,13 +3971,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     const glbBtn = document.createElement('button');
     glbBtn.className = 'e3d-btn';
-    glbBtn.textContent = elev3d.customGLBName ? `📦 ${elev3d.customGLBName}` : '📦 导入GLB';
+    glbBtn.innerHTML = `${vt.icon('cube')} ${elev3d.customGLBName ? elev3d.customGLBName : '导入GLB'}`;
     glbBtn.onclick = () => { sfx.click(); triggerGLBFilePicker(); };
     hud.appendChild(glbBtn);
 
     const resetBtn = document.createElement('button');
     resetBtn.className = 'e3d-btn';
-    resetBtn.textContent = '⌖ 回正';
+    resetBtn.innerHTML = `${vt.icon('target')} 回正`;
     resetBtn.onclick = () => {
       elev3d.theta = 0.28; elev3d.phi = 0.14;
       elev3d.radius = elev3d.modalFocusRoomId ? 8.2 : 23.5;
@@ -4679,7 +4680,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const pct = clamp(q.prog / q.target * 100, 0, 100);
       return `<div class="qm-item ${q.done ? 'done' : ''}" data-qidx="${idx}">
         <div style="display:flex;justify-content:space-between;gap:4px">
-          <span>${q.done ? '✅ ' : ''}${q.text}</span>
+          <span style="display:inline-flex;align-items:center;gap:4px">${q.done ? `${vt.icon('check', 'ico-pip')} ` : ''}${q.text}</span>
           <span style="color:var(--amber);font-weight:700">${q.done ? '领奖' : `${q.prog}/${q.target}`}</span>
         </div>
         <div class="qm-bar"><div class="qm-fill" style="width:${pct}%"></div></div>
@@ -4736,14 +4737,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const hurtList = vaultDs.filter(d => d.downed || d.hp < d.maxHp - 5);
       const radList = vaultDs.filter(d => (d.rad || 0) >= 2);
       pop.innerHTML = `
-        <div class="rp-head"><span>🏥 医疗补给与急救</span><span style="color:var(--muted)">全所 ${vaultDs.length} 人</span></div>
-        <div class="rp-row"><span>💉 治疗针库存</span><b style="color:#f87171">${state.stim || 0}</b></div>
-        <div class="rp-row"><span>☢ 消辐宁库存</span><b style="color:#a3e635">${state.radaway || 0}</b></div>
+        <div class="rp-head"><span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('medkit')} 医疗补给与急救</span><span style="color:var(--muted)">全所 ${vaultDs.length} 人</span></div>
+        <div class="rp-row"><span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('syringe')} 治疗针库存</span><b style="color:#f87171">${state.stim || 0}</b></div>
+        <div class="rp-row"><span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('radiation')} 消辐宁库存</span><b style="color:#a3e635">${state.radaway || 0}</b></div>
         <div class="rp-row"><span>需治疗 / 昏迷人员</span><b>${hurtList.length} 人</b></div>
         <div class="rp-row"><span>受辐射影响人员</span><b>${radList.length} 人</b></div>
         <div class="insp-btns" style="margin-top:4px">
-          <button class="insp-btn" id="btnPopHealAll" ${(!hurtList.length || (state.stim || 0) <= 0) ? 'disabled' : ''}>💉 一键治疗</button>
-          <button class="insp-btn warn" id="btnPopRadAll" ${(!radList.length || (state.radaway || 0) <= 0) ? 'disabled' : ''}>☢ 一键清辐</button>
+          <button class="insp-btn" id="btnPopHealAll" ${(!hurtList.length || (state.stim || 0) <= 0) ? 'disabled' : ''}>${vt.icon('syringe')} 一键治疗</button>
+          <button class="insp-btn warn" id="btnPopRadAll" ${(!radList.length || (state.radaway || 0) <= 0) ? 'disabled' : ''}>${vt.icon('radiation')} 一键清辐</button>
         </div>
       `;
       const bHeal = document.getElementById('btnPopHealAll');
@@ -4778,14 +4779,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const wasteN = state.dwellers.filter(d => d.status === 'wasteland').length;
       const incN = state.rooms.filter(r => r.incident).length;
       pop.innerHTML = `
-        <div class="rp-head"><span>${clk.icon} ${clk.phaseLabel} · 第 ${state.day || 1} 天 ${clk.text}</span><span style="color:var(--pip)">${avgHappy}% 幸福</span></div>
-        <div class="rp-row"><span>资源流逝（调试）</span><b style="color:${state.pauseDrain ? '#7dd3fc' : '#4ade80'}">${state.pauseDrain ? '🧊 已暂停' : '▶ 正常消耗'}</b></div>
+        <div class="rp-head"><span style="display:inline-flex;align-items:center;gap:5px">${vt.phase(clk.phase)} ${clk.phaseLabel} · 第 ${state.day || 1} 天 ${clk.text}</span><span style="color:var(--pip)">${avgHappy}% 幸福</span></div>
+        <div class="rp-row"><span>资源流逝（调试）</span><b style="color:${state.pauseDrain ? '#7dd3fc' : '#4ade80'};display:inline-flex;align-items:center;gap:4px">${state.pauseDrain ? `${vt.icon('snowflake')} 已暂停` : `${vt.icon('play')} 正常消耗`}</b></div>
         <div class="rp-row"><span>供电网格状态</span><b style="color:${isPowerOnline() ? '#4ade80' : '#f87171'}">${isPowerOnline() ? '正常运转' : '电力不足'}</b></div>
         <div class="rp-row"><span>已建房间 / 废土人数</span><b>${state.rooms.length} 间 · ${wasteN} 人</b></div>
         <div class="rp-row"><span>当前灾害警报</span><b style="color:${incN > 0 ? '#f87171' : 'var(--text)'}">${incN > 0 ? incN + ' 处突发' : '安全平稳'}</b></div>
         <div class="insp-btns" style="margin-top:4px">
-          <button class="insp-btn warn" id="btnPopOpenSchedule">📅 打开时间表</button>
-          <button class="insp-btn" id="btnPopOpenDebug">🧪 调试面板</button>
+          <button class="insp-btn warn" id="btnPopOpenSchedule">${vt.icon('calendar')} 打开时间表</button>
+          <button class="insp-btn" id="btnPopOpenDebug">${vt.icon('flask')} 调试面板</button>
         </div>
       `;
       const bSch = document.getElementById('btnPopOpenSchedule');
@@ -4796,9 +4797,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     const meta = {
-      power: { title: '⚡ 电力收支详情', hint: !isPowerOnline() ? '⚠ 电力低于阈值，部分设施已停摆' : '保持电力富余可确保所有房间满速运行' },
-      food:  { title: '🍖 食物收支详情', hint: state.food < 15 ? '⚠ 食物紧缺，居民生命将受损' : '餐厅产出与地下人数直接决定消耗' },
-      water: { title: '💧 水源收支详情', hint: state.water < 15 ? '⚠ 水源紧缺，居民将累积辐射' : '净水站可稳定供应全所饮水与净化' }
+      power: { title: `${vt.icon('bolt', 'ico-amber')} 电力收支详情`, hint: !isPowerOnline() ? '电力低于阈值，部分设施已停摆' : '保持电力富余可确保所有房间满速运行' },
+      food:  { title: `${vt.icon('utensils', 'ico-food')} 食物收支详情`, hint: state.food < 15 ? '食物紧缺，居民生命将受损' : '餐厅产出与地下人数直接决定消耗' },
+      water: { title: `${vt.icon('droplet', 'ico-water')} 水源收支详情`, hint: state.water < 15 ? '水源紧缺，居民将累积辐射' : '净水站可稳定供应全所饮水与净化' }
     }[kind];
     if (!meta) return;
     const b = getResourceBreakdown(kind);
@@ -4887,12 +4888,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const dayEl = document.getElementById('txtDayPhase');
     const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
     if (dayEl) {
-      dayEl.textContent = `${clk.icon} D${state.day || 1} ${clk.text}`;
+      dayEl.innerHTML = `${vt.phase(clk.phase)} D${state.day || 1} ${clk.text}`;
     }
     syncPauseDrainUI();
     const schedBadge = document.getElementById('schedClockBadge');
     if (schedBadge) {
-      schedBadge.textContent = `${clk.icon} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
+      schedBadge.innerHTML = `${vt.phase(clk.phase)} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
     }
     if (document.getElementById('scheduleModal')?.classList.contains('show')) {
       syncSchedulePlayhead(clk.hour);
@@ -4925,8 +4926,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     const doorCount = state.dwellers.filter(d => d.status === 'door').length;
     const da = document.getElementById('doorAlert');
-    da.style.display = doorCount > 0 ? 'inline' : 'none';
-    da.textContent = `🚪 ${doorCount} 位新幸存者等候接收`;
+    da.style.display = doorCount > 0 ? 'inline-flex' : 'none';
+    da.innerHTML = `${vt.icon('door')} ${doorCount} 位新幸存者等候接收`;
 
     const hint = document.getElementById('hintBanner');
     const cancelBtn = document.getElementById('btnCancelMode');
@@ -4953,7 +4954,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const cost = getBuildCost(id);
       const card = document.createElement('button');
       card.className = 'build-card' + (buildType === id ? ' selected' : '') + (state.caps < cost ? ' cant-afford' : '');
-      card.innerHTML = `<div class="bc-title"><span>${cfg.icon} ${cfg.name}</span></div><div class="bc-cost">💰 ${cost}</div><div class="bc-desc">${cfg.desc}</div>`;
+      card.innerHTML = `<div class="bc-title"><span style="display:inline-flex;align-items:center;gap:5px">${vt.room(id)} ${cfg.name}</span></div><div class="bc-cost">${vt.icon('coins')} ${cost}</div><div class="bc-desc">${cfg.desc}</div>`;
       card.addEventListener('click', () => {
         sfx.click();
         if (pendingBuildCell) {
@@ -4983,35 +4984,36 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const room = getRoomById(selectedRoomId);
     if (!room) { panel.classList.remove('show'); return; }
     const cfg = ROOM_TYPES[room.type];
-    document.getElementById('inspTitle').textContent = `${cfg.icon} ${cfg.name} ${room.level > 1 ? 'Lv.' + room.level : ''}`;
+    document.getElementById('inspTitle').innerHTML = `${vt.room(room.type)} ${cfg.name} ${room.level > 1 ? 'Lv.' + room.level : ''}`;
     const workers = getDwellersInRoom(room.id), maxW = getRoomMaxWorkers(room);
 
     let html = `<div class="insp-desc">${cfg.desc}</div>`;
     if (cfg.produces) {
       const upCost = room.level < 3 ? Math.round(cfg.cost * room.width * (room.level === 1 ? 1.4 : 2.3)) : null;
+      const prodIco = cfg.produces === 'power' ? vt.icon('bolt') : cfg.produces === 'food' ? vt.icon('utensils') : cfg.produces === 'water' ? vt.icon('droplet') : cfg.produces === 'stim' ? vt.icon('syringe') : vt.icon('radiation');
       html += `<div class="insp-stats">
-        <div class="insp-stat">单次产出<b>${getRoomYield(room)} ${cfg.icon}</b></div>
+        <div class="insp-stat">单次产出<b>${getRoomYield(room)} ${prodIco}</b></div>
         <div class="insp-stat">人员 / 上限<b>${workers.length} / ${maxW}</b></div>
         <div class="insp-stat">房间规模<b>${room.width} 格 · Lv.${room.level}</b></div>
         <div class="insp-stat">极速风险<b>${Math.round(room.rushRisk)}%</b></div>
       </div>`;
-      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${d.gender==='M'?'👨':'👩'} ${d.name} (${effStat(d, cfg.stat)})</div>`).join('') + `</div>`;
+      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${vt.icon('user')} ${d.name} (${effStat(d, cfg.stat)})</div>`).join('') + `</div>`;
       html += `<div class="insp-btns">`;
-      html += `<button class="insp-btn warn" id="btnInspElev3D">🧊 3D 检视</button>`;
-      if (room.ready) html += `<button class="insp-btn" id="btnInspCollect">✨ 收集</button>`;
-      html += `<button class="insp-btn warn" id="btnInspRush">⚡ 极速生产</button>`;
-      if (upCost) html += `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>⬆ 升级 (${upCost}💰)</button>`;
+      html += `<button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button>`;
+      if (room.ready) html += `<button class="insp-btn" id="btnInspCollect">${vt.icon('sparkles')} 收集</button>`;
+      html += `<button class="insp-btn warn" id="btnInspRush">${vt.icon('bolt')} 极速生产</button>`;
+      if (upCost) html += `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>${vt.icon('arrowUp')} 升级 (${upCost})</button>`;
       html += `<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
     } else if (room.type === 'door') {
       const visitors = state.dwellers.filter(d => d.status === 'door');
       html += `<div class="insp-stats"><div class="insp-stat">门口等待<b>${visitors.length} 人</b></div><div class="insp-stat">废土探险<b>${state.dwellers.filter(d=>d.status==='wasteland').length} 人</b></div></div>`;
       if (visitors.length) html += `<div class="insp-btns">` + visitors.map(v => `<button class="insp-btn" data-accept="${v.id}">接收 ${v.name}</button>`).join('') + `</div>`;
-      html += `<div class="insp-btns" style="margin-top:6px"><button class="insp-btn warn" id="btnOpenWaste">🏜 派遣废土探险</button><button class="insp-btn warn" id="btnInspElev3D">🧊 3D 检视</button></div>`;
+      html += `<div class="insp-btns" style="margin-top:6px"><button class="insp-btn warn" id="btnOpenWaste">${vt.icon('compass')} 派遣废土探险</button><button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button></div>`;
     } else {
       const upCost = (room.type !== 'elevator' && room.level < 3) ? Math.round(cfg.cost * room.width * (room.level === 1 ? 1.4 : 2.3)) : null;
       html += `<div class="insp-stats"><div class="insp-stat">规模<b>${room.width} 格 · Lv.${room.level}</b></div><div class="insp-stat">人员<b>${workers.length} / ${maxW}</b></div></div>`;
-      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${d.gender==='M'?'👨':'👩'} ${d.name}</div>`).join('') + `</div>`;
-      html += `<div class="insp-btns"><button class="insp-btn warn" id="btnInspElev3D">🧊 3D 检视</button>${upCost ? `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>⬆ 升级 (${upCost}💰)</button>` : ''}<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
+      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${vt.icon('user')} ${d.name}</div>`).join('') + `</div>`;
+      html += `<div class="insp-btns"><button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button>${upCost ? `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>${vt.icon('arrowUp')} 升级 (${upCost})</button>` : ''}<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
     }
 
     body.innerHTML = html; panel.classList.add('show');
@@ -5034,16 +5036,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     for (const d of state.dwellers) {
       const r = getRoomById(d.roomId);
       const w = getWeapon(d.weapon), o = getOutfit(d.outfit);
-      const actMeta = SCHEDULE_ACTIVITIES[d.scheduleActivity || 'work'] || SCHEDULE_ACTIVITIES.work;
-      const loc = d.status === 'door' ? '🚪 门口' : d.status === 'wasteland' ? '🏜 废土' : (r ? `${ROOM_TYPES[r.type].icon}${ROOM_TYPES[r.type].name}` : '闲置');
-      const schedTag = d.status === 'vault' ? ` · ${actMeta.icon}${d.sleeping ? '睡眠中' : actMeta.label}` : '';
+      const actKey = d.scheduleActivity || 'work';
+      const actMeta = SCHEDULE_ACTIVITIES[actKey] || SCHEDULE_ACTIVITIES.work;
+      const loc = d.status === 'door' ? `${vt.icon('door')} 门口` : d.status === 'wasteland' ? `${vt.icon('compass')} 废土` : (r ? `${vt.room(r.type)} ${ROOM_TYPES[r.type].name}` : '闲置');
+      const schedTag = d.status === 'vault' ? ` · ${vt.activity(actKey)} ${d.sleeping ? '睡眠中' : actMeta.label}` : '';
       const row = document.createElement('div'); row.className = 'list-row';
       row.innerHTML = `
         <div>
           <b style="color:${d.legend ? '#facc15' : (d.gender==='M' ? '#93c5fd' : '#f9a8d4')}">${d.legend ? '★' : (d.gender==='M' ? '♂' : '♀')} ${d.name}</b>
-          <span style="color:var(--muted);margin-left:5px">Lv.${d.level} · HP ${Math.round(d.hp)} · ${loc}${schedTag}</span>
-          <div style="font-size:11px;color:var(--muted);margin-top:2px">
-            S:${effStat(d,'S')} P:${effStat(d,'P')} E:${effStat(d,'E')} C:${effStat(d,'C')} I:${effStat(d,'I')} A:${effStat(d,'A')} · ${w.icon}${w.name} / ${o.icon}${o.name}
+          <span style="color:var(--muted);margin-left:5px;display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap">Lv.${d.level} · HP ${Math.round(d.hp)} · ${loc}${schedTag}</span>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:4px;flex-wrap:wrap">
+            <span>S:${effStat(d,'S')} P:${effStat(d,'P')} E:${effStat(d,'E')} C:${effStat(d,'C')} I:${effStat(d,'I')} A:${effStat(d,'A')}</span> · ${vt.gear('weapon', w.id)} ${w.name} / ${vt.gear('outfit', o.id)} ${o.name}
           </div>
         </div>
         <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">
@@ -5081,8 +5084,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         <button class="w-tab ${wasteTab === 'active' ? 'active' : ''}" data-wtab="active">探索中 (${explorers.length})</button>
         <button class="w-tab ${wasteTab === 'dispatch' ? 'active' : ''}" data-wtab="dispatch">派遣居民 (${candidates.length})</button>
         <div style="margin-left:auto;font-size:11px;color:#cbd5e1;display:flex;gap:8px;align-items:center;">
-          <span>库存 💉<b style="color:#f87171">${state.stim}</b></span>
-          <span>☢<b style="color:#a3e635">${state.radaway || 0}</b></span>
+          <span style="display:inline-flex;align-items:center;gap:3px">库存 ${vt.icon('syringe', 'ico-danger')}<b style="color:#f87171">${state.stim}</b></span>
+          <span style="display:inline-flex;align-items:center;gap:3px">${vt.icon('radiation', 'ico-rad')}<b style="color:#a3e635">${state.radaway || 0}</b></span>
         </div>
       </div>`;
 
@@ -5098,12 +5101,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         html += `<div class="w-card">
           <div class="w-card-head">
             <div>
-              <b style="font-size:13px;color:#f8fafc">${d.legend ? '⭐' : ''}${d.name}</b>
-              <span style="font-size:11px;color:#94a3b8;margin-left:6px">📍 ${(w.dist || 0).toFixed(1)} km · ${Math.round(w.time || 0)}s</span>
+              <b style="font-size:13px;color:#f8fafc;display:inline-flex;align-items:center;gap:3px">${d.legend ? vt.icon('star', 'ico-amber') : ''}${d.name}</b>
+              <span style="font-size:11px;color:#94a3b8;margin-left:6px;display:inline-flex;align-items:center;gap:3px">${vt.icon('pin')} ${(w.dist || 0).toFixed(1)} km · ${Math.round(w.time || 0)}s</span>
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap">
-              <button class="insp-btn" style="padding:3px 7px;font-size:10.5px" data-wstim="${d.id}" ${d.hp >= d.maxHp || ((w.carryStim || 0) <= 0 && state.stim <= 0) ? 'disabled' : ''}>💉 ${w.carryStim || 0}</button>
-              <button class="insp-btn" style="padding:3px 7px;font-size:10.5px;border-color:#a3e635;color:#bef264" data-wrad="${d.id}" ${(d.rad || 0) <= 0 || ((w.carryRad || 0) <= 0 && (state.radaway || 0) <= 0) ? 'disabled' : ''}>☢ ${w.carryRad || 0}</button>
+              <button class="insp-btn" style="padding:3px 7px;font-size:10.5px" data-wstim="${d.id}" ${d.hp >= d.maxHp || ((w.carryStim || 0) <= 0 && state.stim <= 0) ? 'disabled' : ''}>${vt.icon('syringe')} ${w.carryStim || 0}</button>
+              <button class="insp-btn" style="padding:3px 7px;font-size:10.5px;border-color:#a3e635;color:#bef264" data-wrad="${d.id}" ${(d.rad || 0) <= 0 || ((w.carryRad || 0) <= 0 && (state.radaway || 0) <= 0) ? 'disabled' : ''}>${vt.icon('radiation')} ${w.carryRad || 0}</button>
               <button class="insp-btn warn" style="padding:3px 8px;font-size:10.5px" data-recall="${d.id}" ${w.returning ? 'disabled' : ''}>${w.returning ? `返程 ${Math.ceil(w.returnTime)}s` : '召回'}</button>
             </div>
           </div>
@@ -5114,16 +5117,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           <div class="w-pills">
             <span class="w-pill">HP ${Math.round(d.hp)}/${d.maxHp}</span>
             <span class="w-pill" style="color:#a3e635">辐射 ${Math.round(d.rad || 0)}%</span>
-            <span class="w-pill">💰 +${w.caps || 0}</span>
-            <span class="w-pill">💉 +${w.stim || 0}</span>
-            <span class="w-pill">☢ +${w.radaway || 0}</span>
+            <span class="w-pill">${vt.icon('coins')} +${w.caps || 0}</span>
+            <span class="w-pill">${vt.icon('syringe')} +${w.stim || 0}</span>
+            <span class="w-pill">${vt.icon('radiation')} +${w.radaway || 0}</span>
             ${gearHtml}
           </div>
           <div class="w-log">${(w.logs || []).slice(0, 10).join('<br>')}</div>
         </div>`;
       }
     } else {
-      html += `<div class="insp-desc" style="margin-bottom:6px">耐力（E）降低辐射累积，双防降低受伤；携带的 💉/☢ 会在危急时自动使用，返程时退回未用物资。</div>`;
+      html += `<div class="insp-desc" style="margin-bottom:6px">耐力（E）降低辐射累积，双防降低受伤；携带的治疗针/消辐宁会在危急时自动使用，返程时退回未用物资。</div>`;
       for (const d of candidates) {
         if (!wasteLoadout[d.id]) wasteLoadout[d.id] = { stim: Math.min(1, state.stim), rad: Math.min(1, state.radaway || 0) };
         const lo = wasteLoadout[d.id];
@@ -5134,13 +5137,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         html += `<div class="w-card">
           <div class="w-card-head">
             <div>
-              <b style="font-size:12.5px;color:#f8fafc">${d.legend ? '⭐' : ''}${d.name}</b>
+              <b style="font-size:12.5px;color:#f8fafc;display:inline-flex;align-items:center;gap:3px">${d.legend ? vt.icon('star', 'ico-amber') : ''}${d.name}</b>
               <span style="font-size:10.5px;color:#94a3b8;margin-left:5px">Lv.${d.level} · E:${effStat(d,'E')} · 攻${cs.atk} 物${cs.pdef}/魔${cs.mdef}</span>
-              <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${wp.icon}${wp.name} · HP ${Math.round(d.hp)}/${d.maxHp} · <span style="color:#a3e635">辐射 ${Math.round(d.rad || 0)}%</span></div>
+              <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px;display:flex;align-items:center;gap:4px">${vt.gear('weapon', wp.id)} ${wp.name} · HP ${Math.round(d.hp)}/${d.maxHp} · <span style="color:#a3e635">辐射 ${Math.round(d.rad || 0)}%</span></div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span class="w-stepper">💉<button class="w-step-btn" data-los="${d.id}" data-d="-1">−</button><b>${lo.stim}</b><button class="w-step-btn" data-los="${d.id}" data-d="1">+</button></span>
-              <span class="w-stepper">☢<button class="w-step-btn" data-lor="${d.id}" data-d="-1">−</button><b>${lo.rad}</b><button class="w-step-btn" data-lor="${d.id}" data-d="1">+</button></span>
+              <span class="w-stepper">${vt.icon('syringe', 'ico-danger')}<button class="w-step-btn" data-los="${d.id}" data-d="-1">−</button><b>${lo.stim}</b><button class="w-step-btn" data-los="${d.id}" data-d="1">+</button></span>
+              <span class="w-stepper">${vt.icon('radiation', 'ico-rad')}<button class="w-step-btn" data-lor="${d.id}" data-d="-1">−</button><b>${lo.rad}</b><button class="w-step-btn" data-lor="${d.id}" data-d="1">+</button></span>
               <button class="insp-btn" style="padding:4px 10px" data-send="${d.id}">出发</button>
             </div>
           </div>
@@ -5217,7 +5220,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const btn = document.getElementById('btnRotate');
     if (btn) {
       btn.classList.toggle('active', isRotated);
-      btn.textContent = isRotated ? '↻ 竖屏' : '↻ 横屏';
+      btn.innerHTML = `${vt.icon('rotate')} ${isRotated ? '竖屏' : '横屏'}`;
     }
     if (enable && document.documentElement.requestFullscreen) {
       // Optional native fullscreen + orientation lock (ignored if blocked)
@@ -5459,16 +5462,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const body = document.getElementById('offlineBody');
     if (!modal || !body) return;
     const durStr = formatOfflineDur(report.elapsedSec) + (report.capped ? '（已达 8 小时上限）' : '');
-    if (title) title.textContent = `⏱ 欢迎回来 · 离线 ${durStr}`;
+    if (title) title.innerHTML = `${vt.icon('clock')} 欢迎回来 · 离线 ${durStr}`;
 
     const g = report.gains;
     const pills = [];
-    if (g.power > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">⚡ +${g.power}</span>`);
-    if (g.food > 0) pills.push(`<span class="stat-chip" style="color:var(--food)">🍖 +${g.food}</span>`);
-    if (g.water > 0) pills.push(`<span class="stat-chip" style="color:var(--water)">💧 +${g.water}</span>`);
-    if (g.stim > 0) pills.push(`<span class="stat-chip" style="color:#f87171">💉 +${g.stim}</span>`);
-    if (g.radaway > 0) pills.push(`<span class="stat-chip" style="color:#a3e635">☢ +${g.radaway}</span>`);
-    if (g.caps > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">💰 +${g.caps}</span>`);
+    if (g.power > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">${vt.icon('bolt')} +${g.power}</span>`);
+    if (g.food > 0) pills.push(`<span class="stat-chip" style="color:var(--food)">${vt.icon('utensils')} +${g.food}</span>`);
+    if (g.water > 0) pills.push(`<span class="stat-chip" style="color:var(--water)">${vt.icon('droplet')} +${g.water}</span>`);
+    if (g.stim > 0) pills.push(`<span class="stat-chip" style="color:#f87171">${vt.icon('syringe')} +${g.stim}</span>`);
+    if (g.radaway > 0) pills.push(`<span class="stat-chip" style="color:#a3e635">${vt.icon('radiation')} +${g.radaway}</span>`);
+    if (g.caps > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">${vt.icon('coins')} +${g.caps}</span>`);
 
     const w = report.wasteSummary;
     const parts = [];
@@ -5479,9 +5482,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     const wLines = [];
-    if (w.returned.length) wLines.push(`🏠 平安归来：${w.returned.join('、')}`);
-    if (w.distanceKm > 0.05) wLines.push(`🏜 废土推进 +${w.distanceKm.toFixed(1)} km（触发 ${w.events} 次事件${w.caps > 0 ? `，探索暂存 +${w.caps} 💰` : ''}）`);
-    if (w.gearDrops.length) wLines.push(`🎒 发现装备：${w.gearDrops.slice(0, 6).join('、')}${w.gearDrops.length > 6 ? ` 等 ${w.gearDrops.length} 件` : ''}`);
+    if (w.returned.length) wLines.push(`<span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('home')} 平安归来：${w.returned.join('、')}</span>`);
+    if (w.distanceKm > 0.05) wLines.push(`<span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('compass')} 废土推进 +${w.distanceKm.toFixed(1)} km（触发 ${w.events} 次事件${w.caps > 0 ? `，探索暂存 +${w.caps} 瓶盖` : ''}）</span>`);
+    if (w.gearDrops.length) wLines.push(`<span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('box')} 发现装备：${w.gearDrops.slice(0, 6).join('、')}${w.gearDrops.length > 6 ? ` 等 ${w.gearDrops.length} 件` : ''}</span>`);
     if (wLines.length) {
       parts.push(`<div style="border-top:1px solid rgba(148,163,184,0.22);padding-top:8px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:#e2e8f0">${wLines.map(x => `<div>${x}</div>`).join('')}</div>`);
     }
@@ -5543,7 +5546,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       sfx.click();
       const open = _viewMenu.classList.toggle('show');
       _btnViewMenu.classList.toggle('active', open);
-      _btnViewMenu.textContent = open ? '⚙ 视角 ▾' : '⚙ 视角 ▴';
+      _btnViewMenu.innerHTML = `${vt.icon('sliders')} 视角 ${open ? '▾' : '▴'}`;
       if (open) {
         const bRect = _btnViewMenu.getBoundingClientRect();
         const barRect = document.getElementById('bottombar').getBoundingClientRect();
@@ -5562,14 +5565,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         if (btn.id === 'btnCamMode' || btn.id === 'btnQualityTier' || btn.id === 'btnCharStyle') return; // allow rapid toggle inside menu
         _viewMenu.classList.remove('show');
         _btnViewMenu.classList.remove('active');
-        _btnViewMenu.textContent = '⚙ 视角 ▴';
+        _btnViewMenu.innerHTML = `${vt.icon('sliders')} 视角 ▴`;
       });
     });
     document.addEventListener('click', e => {
       if (_viewMenu.classList.contains('show') && !_viewMenu.contains(e.target) && e.target !== _btnViewMenu) {
         _viewMenu.classList.remove('show');
         _btnViewMenu.classList.remove('active');
-        _btnViewMenu.textContent = '⚙ 视角 ▴';
+        _btnViewMenu.innerHTML = `${vt.icon('sliders')} 视角 ▴`;
       }
     });
   }
@@ -5937,13 +5940,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const paused = Boolean(state && state.pauseDrain);
     const bDbg = document.getElementById('btnDbgPauseDrain');
     if (bDbg) {
-      bDbg.textContent = paused ? '🧊 资源流逝: 已暂停' : '▶ 资源流逝: 正常';
+      bDbg.innerHTML = paused ? `${vt.icon('snowflake')} 资源流逝: 已暂停` : `${vt.icon('play')} 资源流逝: 正常`;
       bDbg.classList.toggle('paused', paused);
     }
     const dayChip = document.getElementById('chipDay');
     if (dayChip) {
       dayChip.title = paused
-        ? '当前资源流逝已暂停（可在 ⚙ -> 调试工具 中切换）'
+        ? '当前资源流逝已暂停（可在 设置 -> 调试工具 中切换）'
         : '点击查看时间与昼夜概况（或打开时间表）';
     }
   }
@@ -5952,7 +5955,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (!state) return;
     const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
     const badge = document.getElementById('dbgClockBadge');
-    if (badge) badge.textContent = `${clk.icon} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
+    if (badge) badge.innerHTML = `${vt.phase(clk.phase)} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
     syncPauseDrainUI();
     const statsEl = document.getElementById('dbgStats');
     if (statsEl) {
@@ -6051,7 +6054,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     state.schedules = ensureSchedules(state.schedules);
     const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
     const badge = document.getElementById('schedClockBadge');
-    if (badge) badge.textContent = `${clk.icon} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
+    if (badge) badge.innerHTML = `${vt.phase(clk.phase)} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
     syncPauseDrainUI();
 
     const brushWrap = document.getElementById('schedBrushes');
@@ -6062,9 +6065,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'sched-brush-btn' + (schedBrush === act ? ' active' : '');
-        btn.style.background = schedBrush === act ? meta.bg : 'rgba(15, 23, 28, 0.9)';
-        btn.style.color = schedBrush === act ? '#090e10' : meta.color;
-        btn.textContent = `${meta.icon} ${meta.label}`;
+        btn.style.background = schedBrush === act ? meta.bg : 'rgba(9, 13, 22, 0.92)';
+        btn.style.color = schedBrush === act ? '#0F172A' : meta.color;
+        btn.innerHTML = `${vt.activity(act)} ${meta.label}`;
         btn.title = meta.desc;
         btn.onclick = () => {
           sfx.click();
@@ -6167,8 +6170,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'sched-dw-chip' + (schedSelectedDwellerId === d.id ? ' selected' : '');
-        const actIcon = (SCHEDULE_ACTIVITIES[d.scheduleActivity || 'work'] || SCHEDULE_ACTIVITIES.work).icon;
-        chip.textContent = `${actIcon} ${d.name}`;
+        const actKey = d.scheduleActivity || 'work';
+        chip.innerHTML = `${vt.activity(actKey)} ${d.name}`;
         chip.title = schedSelectedDwellerId === d.id ? '点击其他作息组的「移入」按钮即可换组' : '点击选中此居民以切换作息组';
         chip.onclick = () => {
           sfx.click();
@@ -6209,11 +6212,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const prefsBar = document.createElement('div');
       prefsBar.className = 'sched-prefs';
 
-      const makePrefSelect = (label, roomsList, curVal, onPick) => {
+      const makePrefSelect = (labelHtml, roomsList, curVal, onPick) => {
         const wrapItem = document.createElement('label');
         wrapItem.className = 'sched-pref-item';
         const span = document.createElement('span');
-        span.textContent = label;
+        span.innerHTML = labelHtml;
+        span.style.display = 'inline-flex';
+        span.style.alignItems = 'center';
+        span.style.gap = '4px';
         wrapItem.appendChild(span);
         const sel = document.createElement('select');
         sel.className = 'sched-pref-select';
@@ -6237,13 +6243,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         return wrapItem;
       };
 
-      prefsBar.appendChild(makePrefSelect('🍖 专属餐厅', diners, sched.preferredDinerId ?? null, id => {
+      prefsBar.appendChild(makePrefSelect(`${vt.icon('utensils')} 专属餐厅`, diners, sched.preferredDinerId ?? null, id => {
         sched.preferredDinerId = id;
         dispatchScheduleForGroup(sched.id);
         saveGame();
         toast(id ? `已为「${sched.name}」指定专属餐厅` : `「${sched.name}」已恢复自动选择餐厅`);
       }));
-      prefsBar.appendChild(makePrefSelect('🛏 专属宿舍', quarters, sched.preferredQuartersId ?? null, id => {
+      prefsBar.appendChild(makePrefSelect(`${vt.icon('bed')} 专属宿舍`, quarters, sched.preferredQuartersId ?? null, id => {
         sched.preferredQuartersId = id;
         dispatchScheduleForGroup(sched.id);
         saveGame();
@@ -6300,12 +6306,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   document.getElementById('btnTitleRotate').addEventListener('click', () => { sfx.click(); userManuallySetOrientation = true; setLandscapeMode(!isRotated); });
   document.getElementById('btnSpeed').addEventListener('click', e => {
     speed = speed === 1 ? 2 : speed === 2 ? 0 : 1;
-    e.target.textContent = speed === 0 ? '⏸' : speed + 'x';
-    e.target.classList.toggle('active', speed === 2); sfx.click();
+    const btn = e.currentTarget;
+    btn.innerHTML = speed === 0 ? vt.icon('pause') : speed + 'x';
+    btn.classList.toggle('active', speed === 2); sfx.click();
   });
   document.getElementById('btnMute').addEventListener('click', e => {
     sfx.muted = !sfx.muted;
-    e.target.textContent = sfx.muted ? '🔇 静音' : '🔊 音效';
+    const btn = e.currentTarget;
+    btn.innerHTML = `${vt.icon(sfx.muted ? 'volumeOff' : 'volume')} ${sfx.muted ? '静音' : '音效'}`;
     const cur = saveRepo.loadSettings();
     saveRepo.saveSettings({ ...cur, muted: sfx.muted });
   });
@@ -6519,7 +6527,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       } else if (codexTab === 'pet' || codexTab === 'other') {
         meta = item.desc || '特殊加成装备';
       } else if (codexTab === 'room') {
-        meta = `造价 ${item.cost || 0} 💰 · 耗电 ${item.powerUse || 0}` + (item.stat ? `<br>主属性：${item.stat}` : '');
+        meta = `造价 ${item.cost || 0} 瓶盖 · 耗电 ${item.powerUse || 0}` + (item.stat ? `<br>主属性：${item.stat}` : '');
       } else if (codexTab === 'dweller') {
         dwellerCur = state.dwellers.find(d => d.name === item.name) || null;
         if (dwellerCur) {
@@ -6531,7 +6539,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         }
       }
 
-      let avatarHtml = `<span class="cdx-icon">${unlocked ? item.icon : '❓'}</span>`;
+      const cdxSvg = !unlocked
+        ? vt.icon('question', 'vt-ico-md')
+        : (codexTab === 'room'
+            ? vt.room(item.id, 'vt-ico-md')
+            : (codexTab === 'dweller'
+                ? vt.icon(item.isLegend ? 'star' : 'user', item.isLegend ? 'vt-ico-md ico-amber' : 'vt-ico-md')
+                : vt.gear(codexTab, item.id, 'vt-ico-md')));
+      let avatarHtml = `<span class="cdx-icon">${cdxSvg}</span>`;
       if (unlocked && codexTab === 'dweller') {
         const isDarkItem = item.id === '黑希儿';
         const isSeeleItem = item.id === '希儿';
@@ -6627,7 +6642,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     _btnCamMode.onclick = () => {
       sfx.click();
       elev3d.orthoMode = !elev3d.orthoMode;
-      _btnCamMode.textContent = elev3d.orthoMode ? '🎥 正交' : '🎥 透视';
+      _btnCamMode.innerHTML = `${vt.icon('video')} ${elev3d.orthoMode ? '正交' : '透视'}`;
       _btnCamMode.classList.toggle('active', elev3d.orthoMode);
       toast(elev3d.orthoMode ? '已切换：正交 3D 剖面视角（无透视变形）' : '已切换：透视 3D 视角（强化地面与纵深）', 'ok');
     };
@@ -6877,7 +6892,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const initSettings = saveRepo.loadSettings();
     sfx.muted = Boolean(initSettings.muted);
     const muteBtn = document.getElementById('btnMute');
-    if (muteBtn) muteBtn.textContent = sfx.muted ? '🔇 静音' : '🔊 音效';
+    if (muteBtn) muteBtn.innerHTML = `${vt.icon(sfx.muted ? 'volumeOff' : 'volume')} ${sfx.muted ? '静音' : '音效'}`;
     document.body.dataset.hudMode = 'management';
   }
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

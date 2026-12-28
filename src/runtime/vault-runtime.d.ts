@@ -5,6 +5,7 @@ import type { SaveRepository } from '../core/save-repository';
 import type { ThreeWithLoaders } from '../services/vendor';
 import type { CharacterStyle, GameEventMap, GameState, QualityTier } from '../types/game';
 import type { computeSkyWeatherState } from '../core/sky-weather';
+import type { VtIconsApi } from '../ui/icons';
 
 export interface VaultRuntimeDeps {
   THREE: ThreeWithLoaders;
@@ -15,6 +16,7 @@ export interface VaultRuntimeDeps {
   skyWeather?: {
     computeSkyWeatherState: typeof computeSkyWeatherState;
   };
+  vtIcons?: VtIconsApi;
   initialQualityTier: QualityTier;
   initialCharacterStyle: CharacterStyle;
 }
