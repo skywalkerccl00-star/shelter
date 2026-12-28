@@ -215,6 +215,7 @@ function measureAnimatedBodyBounds(THREE: ThreeLike, root: ThreeLike): { bodyBox
 
   root.traverse((node: ThreeLike) => {
     if (!node.isMesh || !node.visible) return;
+    if (node.userData?.isOutline) return;
     const name = typeof node.name === 'string' ? node.name : '';
     if (name.startsWith('Mouth_')) return;
     // Ignore stowed/hidden weapons & calculator when measuring foot-to-head grounding
@@ -320,37 +321,111 @@ export function createGLBCharacterManager(
     return disc;
   }
 
+  function convertToAnimeBasicMaterial(orig: ThreeLike, isSkinned: boolean): ThreeLike {
+    if (!orig) return orig;
+    const hasMap = Boolean(orig.map);
+    if (hasMap) {
+      orig.map.encoding = THREE.sRGBEncoding;
+      orig.map.needsUpdate = true;
+    }
+    const baseColor = hasMap
+      ? new THREE.Color(0xffffff)
+      : (orig.color && typeof orig.color.clone === 'function' ? orig.color.clone() : new THREE.Color(0xffffff));
+    const mat = new THREE.MeshBasicMaterial({
+      color: baseColor,
+      map: hasMap ? orig.map : null,
+      transparent: Boolean(orig.transparent),
+      opacity: typeof orig.opacity === 'number' ? orig.opacity : 1,
+      alphaTest: typeof orig.alphaTest === 'number' ? orig.alphaTest : 0,
+      side: THREE.DoubleSide,
+      vertexColors: false,
+      skinning: isSkinned,
+    });
+    if (orig.name) mat.name = orig.name;
+    mat.userData = { isSharedGLBAsset: true };
+    mat.needsUpdate = true;
+    return mat;
+  }
+
   function tuneYuukaMaterials(root: ThreeLike) {
     root.traverse((node: ThreeLike) => {
       if (!node.isMesh) return;
+      if (node.userData?.isOutline) return;
       // Avoid z-fighting from stacked duplicate mouth overlay meshes
       if (typeof node.name === 'string' && node.name.startsWith('Mouth_') && node.name !== 'Mouth_401') {
         node.visible = false;
       }
       node.castShadow = true;
-      node.receiveShadow = true;
+      node.receiveShadow = false;
       node.frustumCulled = false; // SkinnedMesh bounds can lag behind skeletal animations
-      const mats = Array.isArray(node.material) ? node.material : [node.material];
-      for (const m of mats) {
-        if (!m) continue;
-        m.side = THREE.DoubleSide;
-        if (node.isSkinnedMesh) m.skinning = true;
-        if (typeof m.roughness === 'number') m.roughness = 0.92;
-        if (typeof m.metalness === 'number') m.metalness = 0.0;
-        if (m.map && m.emissive && typeof m.emissive.setHex === 'function') {
-          m.emissiveMap = m.map;
-          m.emissive.setHex(0xffffff);
-          const isHalo = typeof node.name === 'string' && node.name.toLowerCase().includes('halo');
-          m.emissiveIntensity = isHalo ? 0.95 : 0.56;
-        }
-        if (m.userData) m.userData.isSharedGLBAsset = true;
-        else m.userData = { isSharedGLBAsset: true };
-        m.needsUpdate = true;
+      if (Array.isArray(node.material)) {
+        node.material = node.material.map((m: ThreeLike) => convertToAnimeBasicMaterial(m, Boolean(node.isSkinnedMesh)));
+      } else if (node.material) {
+        node.material = convertToAnimeBasicMaterial(node.material, Boolean(node.isSkinnedMesh));
       }
       if (node.geometry) {
         node.geometry.userData = Object.assign({}, node.geometry.userData, { isSharedGLBAsset: true });
       }
     });
+  }
+
+  function addYuukaOutlines(root: ThreeLike, sc: number) {
+    const targets: ThreeLike[] = [];
+    root.traverse((node: ThreeLike) => {
+      if (!node.isMesh || !node.visible) return;
+      if (node.userData?.isOutline) return;
+      const nm = typeof node.name === 'string' ? node.name : '';
+      if (/^Mouth_/i.test(nm)) return;
+      if (!node.geometry?.attributes?.normal) return;
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      const isTransparent = mats.some(
+        (m: ThreeLike) => m && (m.transparent || (typeof m.alphaTest === 'number' && m.alphaTest > 0.05))
+      );
+      if (isTransparent) return;
+      targets.push(node);
+    });
+
+    const thickness = 0.004 / Math.max(0.001, sc);
+    const makeOutlineMat = (isSkinned: boolean): ThreeLike => {
+      const outlineMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color('#1e1b4b'),
+        side: THREE.BackSide,
+        skinning: isSkinned,
+      });
+      outlineMat.userData = { isSharedGLBAsset: true };
+      outlineMat.customProgramCacheKey = () => `yuuka-outline-${isSkinned ? 'skin' : 'static'}-${thickness.toFixed(6)}`;
+      outlineMat.onBeforeCompile = (shader: ThreeLike) => {
+        // 按归一化缩放比例反向换算，确保 1.62m 世界尺度下描边均匀清晰
+        shader.uniforms.uThickness = { value: thickness };
+        shader.vertexShader =
+          'uniform float uThickness;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\n#ifndef USE_ENVMAP\nvec3 objectNormal = vec3( normal );\n#endif\nfloat _oLen = length( objectNormal );\nif ( _oLen > 0.0001 ) transformed += ( objectNormal / _oLen ) * uThickness;'
+          );
+      };
+      return outlineMat;
+    };
+
+    let staticOutlineMat: ThreeLike = null;
+    let skinnedOutlineMat: ThreeLike = null;
+    for (const node of targets) {
+      let shell: ThreeLike;
+      if (node.isSkinnedMesh && node.skeleton) {
+        if (!skinnedOutlineMat) skinnedOutlineMat = makeOutlineMat(true);
+        shell = new THREE.SkinnedMesh(node.geometry, skinnedOutlineMat);
+        shell.bind(node.skeleton, node.bindMatrix);
+      } else {
+        if (!staticOutlineMat) staticOutlineMat = makeOutlineMat(false);
+        shell = new THREE.Mesh(node.geometry, staticOutlineMat);
+      }
+      shell.name = `${node.name || 'mesh'}_outline`;
+      shell.castShadow = false;
+      shell.receiveShadow = false;
+      shell.frustumCulled = false;
+      shell.userData = { isOutline: true, isSharedGLBAsset: true };
+      node.add(shell);
+    }
   }
 
   function loadYuuka(url = YUUKA_MODEL_URL): Promise<GLBCharacterTemplate | null> {
@@ -401,6 +476,7 @@ export function createGLBCharacterManager(
             scene.scale.setScalar(sc);
             // Ground strictly on animated Yuuka_Original_Body shoe soles (ignoring stowed weapons)
             scene.position.set(-ctr.x * sc, -bodyBox.min.y * sc, -ctr.z * sc);
+            addYuukaOutlines(scene, sc);
 
             yuukaTemplate = {
               scene,
@@ -437,8 +513,9 @@ export function createGLBCharacterManager(
     const cloned = SkeletonUtils.clone(yuukaTemplate.scene);
     cloned.traverse((node: ThreeLike) => {
       if (node.isMesh) {
-        node.castShadow = true;
-        node.receiveShadow = true;
+        const isOutline = Boolean(node.userData?.isOutline);
+        node.castShadow = !isOutline;
+        node.receiveShadow = false;
         node.frustumCulled = false;
         if (node.isSkinnedMesh && node.material) {
           const mats = Array.isArray(node.material) ? node.material : [node.material];

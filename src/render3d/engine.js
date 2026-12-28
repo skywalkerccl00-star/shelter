@@ -149,6 +149,9 @@ export function createVault3DEngine(THREE, deps) {
       const qProfile = resolveQualityProfile(currentQualityTier, isSwGl, 4);
       elev3d.qualityProfile = qProfile;
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: qProfile.antialias, preserveDrawingBuffer: false });
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.toneMappingExposure = 1.0;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qProfile.pixelRatioCap));
       renderer.shadowMap.enabled = qProfile.shadows;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
