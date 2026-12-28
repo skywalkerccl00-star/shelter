@@ -8,6 +8,9 @@ import {
   makeCanvasTex,
   calEmissive,
   getSharedAdapterMats,
+  getSharedBoxGeo,
+  getSharedPlaneGeo,
+  getSharedCylGeo,
   buildAirlockSideWall3D,
 } from './room-adapter';
 import { DOOR_CENTER_Z_GAME, doorKeyFor } from '../door-logic';
@@ -180,6 +183,7 @@ export function createWorld3D(THREE, ctx) {
       outerW: 2.50,
       wallThick: ROOM_SPEC.wallThick,
       clearH: ROOM_SPEC.clearH,
+      totalH: ROOM_SPEC.totalH,
       slabThick: ROOM_SPEC.slabThick,
       depth: ROOM_SPEC.depth,
       carW: 1.56,
@@ -204,22 +208,26 @@ export function createWorld3D(THREE, ctx) {
     const cwZGame = SHAFT.cwZModel + zGameOffset; // -2.56m
     const roomByRow = new Map(shaftRooms.map(r => [r.row, r]));
 
+    const boxG = (bw, bh, bd) => getSharedBoxGeo(THREE, elev3d, bw, bh, bd);
+    const planeG = (pw, ph) => getSharedPlaneGeo(THREE, elev3d, pw, ph);
+    const cylG = (rt, rb, ch, seg = 12) => getSharedCylGeo(THREE, elev3d, rt, rb, ch, seg);
+
     const buildHydraulicBuffer = (x, z) => {
       const bg = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.32), et.steelDark);
+      const base = new THREE.Mesh(boxG(0.32, 0.05, 0.32), et.steelDark);
       base.position.set(0, 0.025, 0);
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.105, 0.36, 14), et.hazardYellow);
+      const cyl = new THREE.Mesh(cylG(0.095, 0.105, 0.36, 12), et.hazardYellow);
       cyl.position.set(0, 0.23, 0);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.08, 14), et.steelDark);
+      const band = new THREE.Mesh(cylG(0.10, 0.10, 0.08, 12), et.steelDark);
       band.position.set(0, 0.20, 0);
       bg.add(base, cyl, band);
       for (let i = 0; i < 3; i++) {
-        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.016, 8, 16), et.steelMid);
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.016, 6, 14), et.steelMid);
         coil.rotation.x = Math.PI / 2;
         coil.position.set(0, 0.44 + i * 0.042, 0);
         bg.add(coil);
       }
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.095, 0.06, 14), et.castIron);
+      const cap = new THREE.Mesh(cylG(0.105, 0.095, 0.06, 12), et.castIron);
       cap.position.set(0, 0.59, 0);
       bg.add(cap);
       bg.position.set(x, 0, z);
@@ -230,10 +238,10 @@ export function createWorld3D(THREE, ctx) {
       const v1 = new THREE.Vector3(...p1);
       const v2 = new THREE.Vector3(...p2);
       const len = v1.distanceTo(v2);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(radius * 2, len, radius * 2), et.steelDark);
+      const mesh = new THREE.Mesh(boxG(radius * 2, len, radius * 2), et.steelDark);
       mesh.position.copy(v1).add(v2).multiplyScalar(0.5);
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
-      mesh.castShadow = true;
+      mesh.castShadow = false;
       return mesh;
     };
 
@@ -256,13 +264,13 @@ export function createWorld3D(THREE, ctx) {
       const leafThick = 0.046;
       const makeLeaf = (isRear) => {
         const lg = new THREE.Group();
-        const lm = new THREE.Mesh(new THREE.BoxGeometry(leafThick, leafH, leafW - 0.01), am.doorLeaf);
+        const lm = new THREE.Mesh(boxG(leafThick, leafH, leafW - 0.01), am.doorLeaf);
         lm.position.y = leafH * 0.5;
-        const haz = new THREE.Mesh(new THREE.BoxGeometry(leafThick + 0.006, 0.14, leafW - 0.04), am.hazardMat);
+        const haz = new THREE.Mesh(boxG(leafThick + 0.006, 0.14, leafW - 0.04), am.hazardMat);
         haz.position.y = 0.14;
-        const vpFrame = new THREE.Mesh(new THREE.BoxGeometry(leafThick + 0.008, 0.36, 0.18), am.darkSteel);
+        const vpFrame = new THREE.Mesh(boxG(leafThick + 0.008, 0.36, 0.18), am.darkSteel);
         vpFrame.position.set(0, 1.48, isRear ? 0.04 : -0.04);
-        const vpGlass = new THREE.Mesh(new THREE.BoxGeometry(leafThick + 0.012, 0.28, 0.12), am.doorGlass);
+        const vpGlass = new THREE.Mesh(boxG(leafThick + 0.012, 0.28, 0.12), am.doorGlass);
         vpGlass.position.set(0, 1.48, isRear ? 0.04 : -0.04);
         lg.add(lm, haz, vpFrame, vpGlass);
         return lg;
@@ -279,7 +287,7 @@ export function createWorld3D(THREE, ctx) {
         emissiveIntensity: 0.45,
         roughness: 0.25,
       });
-      const led = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.18), ledMat);
+      const led = new THREE.Mesh(boxG(0.05, 0.08, 0.18), ledMat);
       const dir = side === 'left' ? 1 : -1;
       led.position.set(xCenter + dir * (SHAFT.wallThick * 0.5 + 0.028), ROOM_SPEC.doorHeight + 0.18, ROOM_SPEC.doorCenterZ);
       wg.add(led);
@@ -321,7 +329,7 @@ export function createWorld3D(THREE, ctx) {
       shaftDoors.push(innerL, innerR);
 
       const backWall = new THREE.Mesh(
-        new THREE.BoxGeometry(SHAFT.outerW, SHAFT.clearH, SHAFT.wallThick),
+        boxG(SHAFT.outerW, SHAFT.clearH, SHAFT.wallThick),
         et.indBack
       );
       backWall.position.set(0, SHAFT.clearH * 0.5, -SHAFT.wallThick * 0.5);
@@ -341,7 +349,7 @@ export function createWorld3D(THREE, ctx) {
       fg.add(buildTrussBeam([-halfInner + 0.08, SHAFT.clearH * 0.5, tz], [ halfInner - 0.08, SHAFT.clearH - 0.06, tz], 0.020));
       fg.add(buildTrussBeam([ halfInner - 0.08, SHAFT.clearH * 0.5, tz], [-halfInner + 0.08, SHAFT.clearH - 0.06, tz], 0.020));
 
-      const stencil = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.58), et.getStencilMat(label));
+      const stencil = new THREE.Mesh(planeG(0.92, 0.58), et.getStencilMat(label));
       stencil.position.set(0, 1.98, 0.095);
       fg.add(stencil);
 
@@ -349,29 +357,29 @@ export function createWorld3D(THREE, ctx) {
       const railSpanH = SHAFT.totalH;
       [-1, 1].forEach((s) => {
         const xBase = s * (halfInner - 0.045);
-        const flange = new THREE.Mesh(new THREE.BoxGeometry(0.03, railSpanH, 0.14), et.steelDark);
+        const flange = new THREE.Mesh(boxG(0.03, railSpanH, 0.14), et.steelDark);
         flange.position.set(xBase, railSpanH * 0.5, SHAFT.carCenterZModel);
-        const web = new THREE.Mesh(new THREE.BoxGeometry(0.075, railSpanH, 0.032), et.steelBright);
+        const web = new THREE.Mesh(boxG(0.075, railSpanH, 0.032), et.steelBright);
         web.position.set(xBase - s * 0.04, railSpanH * 0.5, SHAFT.carCenterZModel);
         fg.add(flange, web);
 
         [0.55, 2.25].forEach((by) => {
-          const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.22), et.steelMid);
+          const bracket = new THREE.Mesh(boxG(0.09, 0.06, 0.22), et.steelMid);
           bracket.position.set(xBase, by, SHAFT.carCenterZModel);
           fg.add(bracket);
         });
 
-        const cwRail = new THREE.Mesh(new THREE.BoxGeometry(0.03, railSpanH, 0.03), et.steelBright);
+        const cwRail = new THREE.Mesh(boxG(0.03, railSpanH, 0.03), et.steelBright);
         cwRail.position.set(s * (SHAFT.cwW * 0.5 + 0.04), railSpanH * 0.5, SHAFT.cwZModel);
         fg.add(cwRail);
 
         // Call button box at Z = 1.75m
-        const cBox = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.13), et.steelDark);
+        const cBox = new THREE.Mesh(boxG(0.06, 0.28, 0.13), et.steelDark);
         cBox.position.set(s * halfInner - s * 0.03, 1.32, 1.75);
         const cLedMat = new THREE.MeshStandardMaterial({
           color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.4, roughness: 0.25,
         });
-        const cLed = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.055, 0.055), cLedMat);
+        const cLed = new THREE.Mesh(boxG(0.025, 0.055, 0.055), cLedMat);
         cLed.position.set(s * halfInner - s * 0.062, 1.36, 1.75);
         fg.add(cBox, cLed);
         floorLEDs.push({ mat: cLedMat, row: r });
@@ -382,35 +390,35 @@ export function createWorld3D(THREE, ctx) {
       const ceilY = SHAFT.clearH + ceilH * 0.5;
       const sideBeamLen = SHAFT.depth - 0.18;
       const sideBeamW = SHAFT.wallThick + 0.14;
-      const leftSlab = new THREE.Mesh(new THREE.BoxGeometry(sideBeamW, ceilH, sideBeamLen), et.slabSide);
+      const leftSlab = new THREE.Mesh(boxG(sideBeamW, ceilH, sideBeamLen), et.slabSide);
       leftSlab.position.set(-halfOuter + sideBeamW * 0.5, ceilY, sideBeamLen * 0.5);
-      const rightSlab = new THREE.Mesh(new THREE.BoxGeometry(sideBeamW, ceilH, sideBeamLen), et.slabSide);
+      const rightSlab = new THREE.Mesh(boxG(sideBeamW, ceilH, sideBeamLen), et.slabSide);
       rightSlab.position.set(halfOuter - sideBeamW * 0.5, ceilY, sideBeamLen * 0.5);
-      const backSlab = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW, ceilH, SHAFT.wallThick), et.slabSide);
+      const backSlab = new THREE.Mesh(boxG(SHAFT.outerW, ceilH, SHAFT.wallThick), et.slabSide);
       backSlab.position.set(0, ceilY, -SHAFT.wallThick * 0.5);
-      const frontBeam = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW, ceilH, 0.18), et.slabSide);
+      const frontBeam = new THREE.Mesh(boxG(SHAFT.outerW, ceilH, 0.18), et.slabSide);
       frontBeam.position.set(0, ceilY, SHAFT.depth - 0.09);
-      const frontTrim = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW + 0.02, 0.035, 0.025), et.hazardYellow);
+      const frontTrim = new THREE.Mesh(boxG(SHAFT.outerW + 0.02, 0.035, 0.025), et.hazardYellow);
       frontTrim.position.set(0, SHAFT.clearH + 0.02, SHAFT.depth - 0.01);
       fg.add(leftSlab, rightSlab, backSlab, frontBeam, frontTrim);
 
       // 5) Bottom pit floor & hydraulic buffers on deepest row
       if (isBottom) {
         const pitBase = new THREE.Mesh(
-          new THREE.BoxGeometry(SHAFT.outerW, 0.104, SHAFT.depth + SHAFT.wallThick),
+          boxG(SHAFT.outerW, 0.104, SHAFT.depth + SHAFT.wallThick),
           et.slabSide
         );
         pitBase.position.set(0, -0.068, (SHAFT.depth - SHAFT.wallThick) * 0.5);
         pitBase.receiveShadow = true;
         const pitFloor = new THREE.Mesh(
-          new THREE.BoxGeometry(SHAFT.innerW, 0.016, SHAFT.depth),
+          boxG(SHAFT.innerW, 0.016, SHAFT.depth),
           et.diamondFloor
         );
         pitFloor.position.set(0, -0.008, SHAFT.depth * 0.5);
         pitFloor.receiveShadow = true;
-        const pitCut = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW, 0.12, 0.04), am.cutSectionMat);
+        const pitCut = new THREE.Mesh(boxG(SHAFT.outerW, 0.12, 0.04), am.cutSectionMat);
         pitCut.position.set(0, -0.06, SHAFT.depth - 0.02);
-        const cwBuf = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.16, 0.20), et.hazardYellow);
+        const cwBuf = new THREE.Mesh(boxG(0.68, 0.16, 0.20), et.hazardYellow);
         cwBuf.position.set(0, 0.08, SHAFT.cwZModel);
         fg.add(pitBase, pitFloor, pitCut, cwBuf);
         fg.add(buildHydraulicBuffer(-0.42, SHAFT.carCenterZModel));
@@ -418,7 +426,7 @@ export function createWorld3D(THREE, ctx) {
       }
 
       if (isTop) {
-        const topRing = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW + 0.04, 0.04, 0.04), et.hazardYellow);
+        const topRing = new THREE.Mesh(boxG(SHAFT.outerW + 0.04, 0.04, 0.04), et.hazardYellow);
         topRing.position.set(0, SHAFT.clearH + 0.06, SHAFT.depth - 0.01);
         fg.add(topRing);
       }
@@ -433,43 +441,43 @@ export function createWorld3D(THREE, ctx) {
         const corridorClearCx = sgn * (halfOuter + corridorClearW * 0.5); // +/- 1.625m
 
         const subFloor = new THREE.Mesh(
-          new THREE.BoxGeometry(bayW, 0.104, SHAFT.depth + SHAFT.wallThick),
+          boxG(bayW, 0.104, SHAFT.depth + SHAFT.wallThick),
           am.darkSteel
         );
         subFloor.position.set(bayCx, -0.068, (SHAFT.depth - SHAFT.wallThick) * 0.5);
         subFloor.receiveShadow = true;
 
         const topFloor = new THREE.Mesh(
-          new THREE.BoxGeometry(corridorClearW, 0.016, SHAFT.depth),
+          boxG(corridorClearW, 0.016, SHAFT.depth),
           et.corridorFloorMat
         );
         topFloor.position.set(corridorClearCx, -0.008, SHAFT.depth * 0.5);
         topFloor.receiveShadow = true;
 
         const backCorridor = new THREE.Mesh(
-          new THREE.BoxGeometry(bayW, SHAFT.clearH, SHAFT.wallThick),
+          boxG(bayW, SHAFT.clearH, SHAFT.wallThick),
           et.corridorWallMat
         );
         backCorridor.position.set(bayCx, SHAFT.clearH * 0.5, -SHAFT.wallThick * 0.5);
         backCorridor.receiveShadow = true;
 
         const ceilCorridor = new THREE.Mesh(
-          new THREE.BoxGeometry(bayW, 0.08, SHAFT.depth + SHAFT.wallThick),
+          boxG(bayW, 0.08, SHAFT.depth + SHAFT.wallThick),
           et.corridorCeilMat
         );
         ceilCorridor.position.set(bayCx, SHAFT.clearH + 0.04, (SHAFT.depth - SHAFT.wallThick) * 0.5);
 
-        const cutFloor = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.12, 0.04), am.cutSectionMat);
+        const cutFloor = new THREE.Mesh(boxG(bayW, 0.12, 0.04), am.cutSectionMat);
         cutFloor.position.set(bayCx, -0.06, SHAFT.depth - 0.02);
-        const cutCeil = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.08, 0.04), am.cutSectionMat);
+        const cutCeil = new THREE.Mesh(boxG(bayW, 0.08, 0.04), am.cutSectionMat);
         cutCeil.position.set(bayCx, SHAFT.clearH + 0.04, SHAFT.depth - 0.02);
 
-        const lampHousing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 1.35), et.steelDark);
+        const lampHousing = new THREE.Mesh(boxG(0.42, 0.04, 1.35), et.steelDark);
         lampHousing.position.set(corridorClearCx, SHAFT.clearH - 0.02, 2.35);
-        const lampGlow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 1.25), et.corridorLampMat);
+        const lampGlow = new THREE.Mesh(boxG(0.32, 0.02, 1.25), et.corridorLampMat);
         lampGlow.position.set(corridorClearCx, SHAFT.clearH - 0.045, 2.35);
 
-        const guideStrip = new THREE.Mesh(new THREE.BoxGeometry(corridorClearW - 0.06, 0.008, 0.12), am.hazardMat);
+        const guideStrip = new THREE.Mesh(boxG(corridorClearW - 0.06, 0.008, 0.12), am.hazardMat);
         guideStrip.position.set(corridorClearCx, 0.004, ROOM_SPEC.doorCenterZ);
 
         const adjOpen = typeof hasAdjacentRoom === 'function' ? hasAdjacentRoom(floorRoom, side) : false;
@@ -699,28 +707,31 @@ export function createWorld3D(THREE, ctx) {
     rBar.position.x = cww * 0.5 + 0.02;
     cwGroup.add(topBar, botBar, lBar, rBar);
     const blockH = (cwh - 0.08) / 8;
+    const cwBlockGeo = boxG(cww - 0.02, blockH - 0.015, cwd);
     for (let i = 0; i < 8; i++) {
       const blk = new THREE.Mesh(
-        new THREE.BoxGeometry(cww - 0.02, blockH - 0.015, cwd),
+        cwBlockGeo,
         i % 2 === 0 ? et.castIron : et.steelDark
       );
       blk.position.y = -cwh * 0.5 + 0.04 + (i + 0.5) * blockH;
       cwGroup.add(blk);
     }
-    const shackle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.10, 0.08), et.steelBright);
+    const shackle = new THREE.Mesh(boxG(0.24, 0.10, 0.08), et.steelBright);
     shackle.position.y = cwh * 0.5 + 0.12;
     cwGroup.add(shackle);
     cwGroup.position.set(0, 0.9, cwZGame);
     sg.add(cwGroup);
 
     const cables = [];
+    const cableGeo = cylG(0.012, 0.012, 1.0, 6);
+    const cwCableGeo = cylG(0.011, 0.011, 1.0, 6);
     lugOffsets.forEach((lx) => {
-      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.0, 8), et.cableMat);
+      const cable = new THREE.Mesh(cableGeo, et.cableMat);
       sg.add(cable);
       cables.push({ mesh: cable, x: lx, z: carCenterZGame, isCW: false });
     });
     [-0.18, 0.18].forEach((cx) => {
-      const cwCable = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1.0, 8), et.cableMat);
+      const cwCable = new THREE.Mesh(cwCableGeo, et.cableMat);
       sg.add(cwCable);
       cables.push({ mesh: cwCable, x: cx, z: cwZGame, isCW: true });
     });
@@ -834,7 +845,8 @@ export function createWorld3D(THREE, ctx) {
       roadMat: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.78, metalness: 0.08 }),
       sandMat: new THREE.MeshStandardMaterial({ color: 0x6b563a, roughness: 0.95, metalness: 0.02 }),
       mesaNearMat: new THREE.MeshStandardMaterial({ color: 0x4f3f2b, roughness: 0.92, metalness: 0.02 }),
-      mesaFarMat: new THREE.MeshStandardMaterial({ color: 0x3b3529, roughness: 0.95, metalness: 0.02 }),
+      mesaMidMat: new THREE.MeshStandardMaterial({ color: 0x45392a, roughness: 0.94, metalness: 0.02 }),
+      mesaFarMat: new THREE.MeshStandardMaterial({ color: 0x363b38, roughness: 0.96, metalness: 0.02 }),
       boardMat,
       postMat: new THREE.MeshStandardMaterial({ color: 0x2c2926, roughness: 0.65, metalness: 0.5 }),
       rockMat: new THREE.MeshStandardMaterial({ color: 0x564734, roughness: 0.94, metalness: 0.03 }),
@@ -965,15 +977,12 @@ export function createWorld3D(THREE, ctx) {
       return mesh;
     }
 
-    const midMat = new THREE.MeshStandardMaterial({ color: 0x45392a, roughness: 0.94, metalness: 0.02 });
-    const mistFarMat = new THREE.MeshStandardMaterial({ color: 0x363b38, roughness: 0.96, metalness: 0.02 });
-
     // Near rolling desert dunes / foothills
-    g.add(makeMountainRidge3D(260, 12, 120, 8, -16.5, st.mesaNearMat, 1.2, 0.4, 3.8, false));
+    g.add(makeMountainRidge3D(260, 12, 96, 6, -16.5, st.mesaNearMat, 1.2, 0.4, 3.8, false));
     // Mid dramatic jagged canyon range
-    g.add(makeMountainRidge3D(280, 14, 130, 8, -24.5, midMat, 4.7, 0.9, 6.2, true));
+    g.add(makeMountainRidge3D(280, 14, 104, 6, -24.5, st.mesaMidMat, 4.7, 0.9, 6.2, true));
     // Far sweeping atmospheric mountain silhouette
-    g.add(makeMountainRidge3D(320, 16, 130, 8, -33.5, mistFarMat, 8.9, 1.4, 8.4, true));
+    g.add(makeMountainRidge3D(320, 16, 104, 6, -33.5, st.mesaFarMat, 8.9, 1.4, 8.4, true));
 
     return g;
   }
@@ -1314,21 +1323,40 @@ export function createWorld3D(THREE, ctx) {
     inp.click();
   }
 
-  function syncVault3DDwellers() {
+  const _roomMap = new Map();
+  const _activeDwellerIds = new Set();
+
+  function syncVault3DDwellers(visBounds = null) {
     if (!elev3d.dwellersGroup) return;
     const dg = elev3d.dwellersGroup;
-    const activeIds = new Set();
-    const heroDweller = state.dwellers.find(d => d.status === 'vault' && (d.uniqueLook === 'ellen' || d.name === '艾莲'))
-                     || state.dwellers.find(d => d.status === 'vault');
-    const heroId = heroDweller ? heroDweller.id : -1;
+    const activeIds = _activeDwellerIds;
+    activeIds.clear();
+
+    const rooms = state.rooms || [];
+    _roomMap.clear();
+    for (let i = 0; i < rooms.length; i++) _roomMap.set(rooms[i].id, rooms[i]);
+
+    const dwellers = state.dwellers || [];
+    let heroId = -1;
+    for (let i = 0; i < dwellers.length; i++) {
+      const dd = dwellers[i];
+      if (dd.status !== 'vault') continue;
+      if (dd.uniqueLook === 'ellen' || dd.name === '艾莲') {
+        heroId = dd.id;
+        break;
+      }
+      if (heroId === -1) heroId = dd.id;
+    }
 
     const fpsActive = typeof isFpsOpen === 'function' ? isFpsOpen() : false;
     const activeStyle = typeof getCharacterStyle === 'function' ? getCharacterStyle() : 'chibi';
     const nowT = typeof getGlobalT === 'function' ? getGlobalT() : 0;
     const animDt = Math.min(0.08, Math.max(0.001, lastAnimT > 0 ? (nowT - lastAnimT) : 0.016));
     lastAnimT = nowT;
+    const scaleX = elev3d._roomsScaleX || 1;
+    const cullInline = Boolean(visBounds && !fpsActive);
 
-    for (const d of state.dwellers) {
+    for (const d of dwellers) {
       if (d.status !== 'vault' || !d.x) continue;
       const isEllen = (d.uniqueLook === 'ellen' || d.name === '艾莲');
       const isDarkSeele = (d.uniqueLook === 'dark_seele' || d.name === '黑希儿');
@@ -1372,10 +1400,10 @@ export function createWorld3D(THREE, ctx) {
           obj = makeProceduralDweller3D(d);
         }
         dg.add(obj);
-        entry = { obj, glbActor, wander, wantCustom, wantYuuka, outfitKey, weaponKey, styleKey: activeStyle, formKey };
+        entry = { obj, glbActor, wander, wantCustom, wantYuuka, outfitKey, weaponKey, styleKey: activeStyle, formKey, lastScale: NaN };
         elev3d.dwellerMeshes.set(d.id, entry);
       }
-      const rm = getRoomById(d.roomId);
+      const rm = _roomMap.get(d.roomId) || null;
       const isTraveling = Boolean(d.travelState || d.roaming);
       const cellX = (d.x - layout.x0) / Math.max(1, layout.cellW);
       const wx = (cellX - COLS * 0.5) * elev3d.UNIT_W;
@@ -1384,10 +1412,24 @@ export function createWorld3D(THREE, ctx) {
         ? (roomCellBounds3D(Math.max(0, Math.min(8, rmRowFloat))).yBot + 0.12)
         : (rm ? (roomCellBounds3D(rm.row).yBot + 0.12) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + 0.12));
       const hs = getDwellerHeightScale(d);
-      const _hsEff = hs * (wantYuuka ? 1.0 : 1.0);
-      entry.obj.scale.set(_hsEff, _hsEff, _hsEff);
+      const _hsEff = hs;
+      if (entry.lastScale !== _hsEff) {
+        entry.lastScale = _hsEff;
+        entry.obj.scale.set(_hsEff, _hsEff, _hsEff);
+      }
+
+      const checkWx = (entry.glbActor && entry.wander && entry.wander.initialized && !isTraveling) ? entry.wander.x : wx;
+      const wxWorld = checkWx * scaleX;
+      const isVisible = !cullInline || (
+        wxWorld >= visBounds.minX - 4.0 &&
+        wxWorld <= visBounds.maxX + 4.0 &&
+        yFloorExact >= visBounds.minY - 3.5 &&
+        yFloorExact <= visBounds.maxY + 3.5
+      );
+      if (entry.obj.visible !== isVisible) entry.obj.visible = isVisible;
 
       if (entry.glbActor && entry.wander && rm && !isTraveling) {
+        if (!isVisible) continue;
         // True 3D floor-plane wandering inside the room's clear walkable area (both X and Z)
         const roomCx = (rm.col + (rm.width || 1) * 0.5 - COLS * 0.5) * elev3d.UNIT_W;
         const halfW = Math.max(0.55, (rm.width || 1) * elev3d.UNIT_W * 0.5 - 0.68);
@@ -1420,7 +1462,7 @@ export function createWorld3D(THREE, ctx) {
         ? (roomCellBounds3D(Math.max(0, Math.min(8, rmRowFloat))).yBot + floorPad)
         : (rm ? (roomCellBounds3D(rm.row).yBot + floorPad) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + floorPad));
       const inElevWait = Boolean(d.travelState && d.travelState.phase === 'inElev');
-      const bob = (d.downed || inElevWait || wantYuuka) ? 0 : Math.abs(Math.sin(d.walkPhase || 0)) * (wantCustom ? 0.035 : 0.055);
+      const bob = (!isVisible || d.downed || inElevWait || wantYuuka) ? 0 : Math.abs(Math.sin(d.walkPhase || 0)) * (wantCustom ? 0.035 : 0.055);
       // Split residents into two distinct depth lanes; traveling / roaming residents align to DOOR_CENTER_Z_GAME
       const isBackLane = !wantCustom && !wantYuuka && ((d.id || 0) % 2 === 1);
       const laneOffset = (((d.id || 0) >> 1) % 3 - 1) * 0.12;
@@ -1428,7 +1470,7 @@ export function createWorld3D(THREE, ctx) {
         ? DOOR_CENTER_Z_GAME
         : (wantCustom ? 0.74 : (wantYuuka ? 0.62 : (isBackLane ? (-0.62 + laneOffset) : (0.62 + laneOffset))));
       const prevWz = typeof d.wz === 'number' ? d.wz : targetWz;
-      const wz = prevWz + (targetWz - prevWz) * Math.min(1, animDt * 7.0);
+      const wz = isVisible ? (prevWz + (targetWz - prevWz) * Math.min(1, animDt * 7.0)) : targetWz;
       d.wx = wx;
       d.wz = wz;
       if (entry.wander && isTraveling) {
@@ -1437,6 +1479,10 @@ export function createWorld3D(THREE, ctx) {
         entry.wander.z = wz;
       }
       entry.obj.position.set(wx, yFloor + bob + ((d.downed && !wantYuuka) ? 0.11 : 0), wz);
+
+      // Skip skeletal / limb / yaw updates when culled off-screen in inline view
+      if (!isVisible) continue;
+
       const targetRoll = (d.downed && !wantYuuka) ? Math.PI * 0.48 : 0;
       entry.obj.rotation.z += (targetRoll - entry.obj.rotation.z) * 0.22;
       const isMovingNow = !d.downed && !inElevWait && Math.abs((d.targetX || d.x) - d.x) > 1.5;
@@ -1464,13 +1510,13 @@ export function createWorld3D(THREE, ctx) {
       } else if (wantCustom && entry.obj.userData && entry.obj.userData.customMixer) {
         entry.obj.userData.customMixer.update(animDt);
       } else if (!wantCustom && entry.obj.userData.legLPivot) {
-        const swing = d.downed ? 0 : (isMovingNow ? Math.sin(d.walkPhase || 0) * 0.55 : Math.sin(getGlobalT() * 1.8 + d.id) * 0.04);
+        const swing = d.downed ? 0 : (isMovingNow ? Math.sin(d.walkPhase || 0) * 0.55 : Math.sin(nowT * 1.8 + d.id) * 0.04);
         entry.obj.userData.legLPivot.rotation.x = swing;
         entry.obj.userData.legRPivot.rotation.x = -swing;
         entry.obj.userData.armLPivot.rotation.x = -swing * 0.7;
         entry.obj.userData.armRPivot.rotation.x = swing * 0.7;
         if (entry.obj.userData.headGroup && !d.downed) {
-          entry.obj.userData.headGroup.rotation.z = Math.sin(getGlobalT() * 1.4 + d.id * 1.7) * 0.035;
+          entry.obj.userData.headGroup.rotation.z = Math.sin(nowT * 1.4 + d.id * 1.7) * 0.035;
         }
       }
     }

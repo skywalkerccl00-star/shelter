@@ -5,12 +5,26 @@ export interface QualityProfile {
   pixelRatioCap: number;
   antialias: boolean;
   shadows: boolean;
+  shadowMapSize: number;
+  shadowUpdateIntervalMs: number;
   anisotropy: number;
   useAfterDraw: boolean;
   maxLights: number;
 }
 
 let cachedSoftwareGl: boolean | null = null;
+
+export function detectMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const coarse = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    const shortSide = Math.min(window.innerWidth || 9999, window.innerHeight || 9999);
+    const hasTouch = typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0;
+    return coarse || (hasTouch && shortSide <= 950);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Probes WebGL renderer string (never user-agent) to detect software rasterizers
@@ -46,9 +60,10 @@ export function resolveQualityProfile(
   tier: QualityTier,
   isSoftwareGl: boolean,
   maxDeviceAnisotropy = 4,
+  isMobile = false,
 ): QualityProfile {
   const effective: Exclude<QualityTier, 'auto'> =
-    tier === 'auto' ? (isSoftwareGl ? 'low' : 'high') : tier;
+    tier === 'auto' ? (isSoftwareGl ? 'low' : isMobile ? 'medium' : 'high') : tier;
 
   if (effective === 'low') {
     return {
@@ -56,6 +71,8 @@ export function resolveQualityProfile(
       pixelRatioCap: 1.0,
       antialias: false,
       shadows: false,
+      shadowMapSize: 512,
+      shadowUpdateIntervalMs: 120,
       anisotropy: 1,
       useAfterDraw: isSoftwareGl,
       maxLights: 2,
@@ -64,19 +81,23 @@ export function resolveQualityProfile(
   if (effective === 'medium') {
     return {
       effectiveTier: 'medium',
-      pixelRatioCap: isSoftwareGl ? 1.0 : 1.5,
+      pixelRatioCap: isSoftwareGl ? 1.0 : isMobile ? 1.35 : 1.5,
       antialias: !isSoftwareGl,
       shadows: !isSoftwareGl,
-      anisotropy: Math.min(4, Math.max(1, maxDeviceAnisotropy)),
+      shadowMapSize: 512,
+      shadowUpdateIntervalMs: isMobile ? 66 : 40,
+      anisotropy: Math.min(isMobile ? 2 : 4, Math.max(1, maxDeviceAnisotropy)),
       useAfterDraw: isSoftwareGl,
-      maxLights: 3,
+      maxLights: isMobile ? 2 : 3,
     };
   }
   return {
     effectiveTier: 'high',
-    pixelRatioCap: isSoftwareGl ? 1.0 : 2.0,
+    pixelRatioCap: isSoftwareGl ? 1.0 : isMobile ? 1.65 : 2.0,
     antialias: !isSoftwareGl,
     shadows: !isSoftwareGl,
+    shadowMapSize: isMobile ? 512 : 1024,
+    shadowUpdateIntervalMs: isMobile ? 45 : 25,
     anisotropy: isSoftwareGl ? 1 : Math.max(1, maxDeviceAnisotropy),
     useAfterDraw: isSoftwareGl,
     maxLights: 4,

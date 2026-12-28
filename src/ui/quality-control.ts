@@ -2,7 +2,7 @@ import type { EventBus } from '../core/event-bus';
 import type { SaveRepository } from '../core/save-repository';
 import type { PwaService } from '../services/pwa';
 import type { CharacterStyle, GameEventMap, QualityTier } from '../types/game';
-import { detectSoftwareWebGL } from '../render3d/quality';
+import { detectMobileDevice, detectSoftwareWebGL } from '../render3d/quality';
 import { vtIcon } from './icons';
 
 const STYLE_LABELS: Record<CharacterStyle, string> = {
@@ -27,19 +27,23 @@ export function mountQualityAndPwaUI(
   onCharacterStyleChange?: (style: CharacterStyle) => void,
 ) {
   const isSoftwareGl = detectSoftwareWebGL();
+  const isMobile = detectMobileDevice();
   let currentTier: QualityTier = saveRepo.loadSettings().qualityTier;
   let currentStyle: CharacterStyle = saveRepo.loadSettings().characterStyle;
 
   const btnQuality = document.getElementById('btnQualityTier');
   const btnCharStyle = document.getElementById('btnCharStyle');
   const btnInstall = document.getElementById('btnPwaInstall');
+  const btnTitleInstall = document.getElementById('btnTitlePwaInstall');
   const iosModal = document.getElementById('iosInstallModal');
   const btnCloseIos = document.getElementById('btnCloseIosInstall');
   const offlineBanner = document.getElementById('offlineBanner');
 
   function syncQualityLabel() {
     if (!btnQuality) return;
-    const tag = currentTier === 'auto' ? `自动(${isSoftwareGl ? '省电' : '极致'})` : TIER_LABELS[currentTier];
+    const tag = currentTier === 'auto'
+      ? `自动(${isSoftwareGl ? '省电' : isMobile ? '均衡' : '极致'})`
+      : TIER_LABELS[currentTier];
     btnQuality.innerHTML = `${vtIcon('gauge')} 画质: ${tag}`;
   }
 
@@ -89,26 +93,32 @@ export function mountQualityAndPwaUI(
   });
 
   function syncInstallBtn() {
-    if (!btnInstall) return;
     const st = pwa.getState();
-    if (st.isInstalled) {
-      btnInstall.style.display = 'none';
-      return;
+    const targets = [btnInstall, btnTitleInstall].filter(Boolean) as HTMLElement[];
+    for (const el of targets) {
+      if (st.isInstalled) {
+        el.style.display = 'none';
+        continue;
+      }
+      if (st.isInstallable) {
+        el.style.display = 'flex';
+        el.innerHTML = el === btnTitleInstall
+          ? `${vtIcon('phone')} 安装为独立应用`
+          : `${vtIcon('phone')} 安装应用`;
+        continue;
+      }
+      if (st.isIOS) {
+        el.style.display = 'flex';
+        el.innerHTML = el === btnTitleInstall
+          ? `${vtIcon('phone')} 添加到主屏幕（像 App 一样打开）`
+          : `${vtIcon('phone')} 添加到主屏`;
+        continue;
+      }
+      el.style.display = 'none';
     }
-    if (st.isInstallable) {
-      btnInstall.style.display = 'flex';
-      btnInstall.innerHTML = `${vtIcon('phone')} 安装应用`;
-      return;
-    }
-    if (st.isIOS) {
-      btnInstall.style.display = 'flex';
-      btnInstall.innerHTML = `${vtIcon('phone')} 添加到主屏`;
-      return;
-    }
-    btnInstall.style.display = 'none';
   }
 
-  btnInstall?.addEventListener('click', async () => {
+  async function triggerInstall() {
     bus.emit('sfx', { name: 'click' });
     const st = pwa.getState();
     if (st.isInstallable) {
@@ -118,7 +128,10 @@ export function mountQualityAndPwaUI(
     if (st.isIOS) {
       iosModal?.classList.add('show');
     }
-  });
+  }
+
+  btnInstall?.addEventListener('click', triggerInstall);
+  btnTitleInstall?.addEventListener('click', triggerInstall);
 
   btnCloseIos?.addEventListener('click', () => {
     iosModal?.classList.remove('show');

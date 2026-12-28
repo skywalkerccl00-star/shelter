@@ -1,7 +1,8 @@
 import { SkeletonUtils } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { CharacterAction } from '../types/game';
+import { resolvePublicAsset } from '../utils/asset-url';
 
-export const YUUKA_MODEL_URL = '/assets/models/Yuuka.glb';
+export const YUUKA_MODEL_URL = resolvePublicAsset('assets/models/Yuuka.glb');
 
 const YUUKA_ANIM_PRIORITIES: Record<CharacterAction, readonly string[]> = {
   idle: ['Cafe_Idle', 'Normal_Idle', 'Formation_Idle', 'Stand_Idle'],

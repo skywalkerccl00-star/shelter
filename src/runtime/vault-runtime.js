@@ -2408,6 +2408,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     syncVault3DRooms,
     syncVault3DDwellers,
     stepElev3DRig,
+    updateInteriorLightPool,
+    stepShadowRefresh,
+    requestShadowUpdate,
+    setRoomsScaleX,
     triggerGLBFilePicker,
     loadCustomGLBFromFile,
     loadYuukaGLB,
@@ -2423,6 +2427,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   const canvas = document.getElementById('gameCanvas');
   let ctx = canvas.getContext('2d');
   const fgCtx = ctx;
+  let _inlineHostEl = null;
+  let _fpsHostEl = null;
+  let _fpsCoordsEl = null;
+  let _elev3dViewportEl = null;
+  let _lastFpsCoords = '';
+  let _lastInlineShakeTransform = '';
+  const _inlineVisBounds = { minX: -30, maxX: 30, minY: -40, maxY: 20 };
+  const _fpsLampDesc = { x: 0, y: 0, z: 0, color: 0xfffbeb, intensity: 0.34, distance: 8.5, decay: 1.5 };
 
   function syncViewportVars() {
     const app = document.getElementById('app');
@@ -3638,22 +3650,19 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (!fpsState.cam) {
       fpsState.cam = new THREE.PerspectiveCamera(48, 1.7, 0.08, 80);
     }
-    if (!fpsState.lamp) {
-      fpsState.lamp = new THREE.PointLight(0xfffbeb, 0.22, 7.5, 2.0);
-      elev3d.scene.add(fpsState.lamp);
-    }
-    fpsState.lamp.intensity = fpsState.lampOn ? 0.22 : 0;
     const lampBtn = document.getElementById('fpsLampBtn');
     if (lampBtn) lampBtn.classList.toggle('active', fpsState.lampOn);
 
     // Mount the shared WebGL canvas directly inside #fpsCanvasHost
-    const host = document.getElementById('fpsCanvasHost');
+    const host = _fpsHostEl || (_fpsHostEl = document.getElementById('fpsCanvasHost'));
     fpsState.prevHost = elev3d.renderer.domElement.parentNode;
     host.innerHTML = '';
     host.appendChild(elev3d.renderer.domElement);
 
     // Use true 1:1 metric scale while walking inside 3D rooms
-    if (elev3d.roomsGroup) elev3d.roomsGroup.scale.set(1, 1, 1);
+    setRoomsScaleX(1);
+    elev3d.fpsW = 0; elev3d.fpsH = 0;
+    requestShadowUpdate(true);
 
     fpsState.open = true;
     setHudViewMode('fps');
@@ -3678,38 +3687,41 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     document.getElementById('fpsOverlay').classList.remove('open');
     document.getElementById('fpsElevBar')?.classList.remove('show');
     setHudViewMode(observerMode ? 'observer' : 'management');
-    if (fpsState.lamp) fpsState.lamp.intensity = 0;
     if (elev3d.renderer && elev3d.renderer.domElement.parentNode) {
       elev3d.renderer.domElement.parentNode.removeChild(elev3d.renderer.domElement);
     }
-    const inlineHost = document.getElementById('inline3dLayer');
+    const inlineHost = _inlineHostEl || (_inlineHostEl = document.getElementById('inline3dLayer'));
     if (elev3d.renderer && inlineHost) {
       elev3d.renderer.domElement.style.width = '100%';
       elev3d.renderer.domElement.style.height = '100%';
       elev3d.renderer.domElement.style.display = 'block';
       inlineHost.appendChild(elev3d.renderer.domElement);
     }
+    elev3d.fpsW = 0; elev3d.fpsH = 0;
     elev3d.inlineW = 0; elev3d.inlineH = 0;
+    requestShadowUpdate(true);
   }
 
   function renderFPSFrame(dt) {
     if (!elev3dReady() || !fpsState.open || !fpsState.cam) return;
-    const host = document.getElementById('fpsCanvasHost');
+    const host = _fpsHostEl || (_fpsHostEl = document.getElementById('fpsCanvasHost'));
     // IMPORTANT: use clientWidth/clientHeight (pre-transform local size) instead of getBoundingClientRect()
     // so CSS rotate(90deg) on #app.force-landscape never swaps aspect ratio or stretches the 3D scene!
     const rw = Math.max(240, Math.round(host.clientWidth || layout.canvasW || 640));
     const rh = Math.max(160, Math.round(host.clientHeight || layout.canvasH || 360));
-    if (elev3d.renderer.domElement.width !== rw || elev3d.renderer.domElement.height !== rh) {
+    if (elev3d.fpsW !== rw || elev3d.fpsH !== rh) {
+      elev3d.fpsW = rw; elev3d.fpsH = rh;
       elev3d.renderer.setSize(rw, rh, false);
       fpsState.cam.aspect = rw / rh;
       fpsState.cam.updateProjectionMatrix();
     }
 
+    const nowMs = performance.now();
     // Ensure 1:1 world meters & sync rooms/dwellers/animations
-    elev3d.roomsGroup.scale.set(1, 1, 1);
+    setRoomsScaleX(1);
     syncVault3DRooms();
-    syncVault3DDwellers();
-    stepElev3DRig(performance.now());
+    syncVault3DDwellers(null);
+    stepElev3DRig(nowMs, null);
 
     // First-person horizontal movement along camera yaw
     const spd = (fpsState.crouch ? 1.35 : 2.15) * dt;
@@ -3833,24 +3845,31 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     fpsState.cam.rotation.order = 'YXZ';
     fpsState.cam.position.set(fpsState.x, eyeY, fpsState.z);
     fpsState.cam.rotation.set(fpsState.pitch, fpsState.yaw, 0);
-    if (fpsState.lamp) {
-      fpsState.lamp.position.set(fpsState.x, eyeY - 0.08, fpsState.z);
+    if (fpsState.lampOn) {
+      _fpsLampDesc.x = fpsState.x;
+      _fpsLampDesc.y = eyeY - 0.08;
+      _fpsLampDesc.z = fpsState.z;
+      updateInteriorLightPool(fpsState.x, eyeY, fpsState.z, false, _fpsLampDesc);
+    } else {
+      updateInteriorLightPool(fpsState.x, eyeY, fpsState.z, false, null);
     }
+    stepShadowRefresh(nowMs);
 
     elev3d.renderer.render(elev3d.scene, fpsState.cam);
 
-    const coordsEl = document.getElementById('fpsCoords');
+    const coordsEl = _fpsCoordsEl || (_fpsCoordsEl = document.getElementById('fpsCoords'));
     if (coordsEl) {
-      coordsEl.textContent = `${(fpsState.x - b.cx).toFixed(1)}, ${fpsState.z.toFixed(1)}, ${(eyeY - b.yFloor).toFixed(2)}m`;
+      const nextCoords = `${(fpsState.x - b.cx).toFixed(1)}, ${fpsState.z.toFixed(1)}, ${(eyeY - b.yFloor).toFixed(2)}m`;
+      if (_lastFpsCoords !== nextCoords) {
+        _lastFpsCoords = nextCoords;
+        coordsEl.textContent = nextCoords;
+      }
     }
   }
 
 
   function renderVault3DInline() {
     if (!elev3dReady() || elev3d.modalOpen || fpsState.open) return;
-    syncVault3DRooms();
-    syncVault3DDwellers();
-    stepElev3DRig(performance.now());
 
     const maxBuiltRow = getBuiltFocusRow();
     const spanRows = 0.88 + maxBuiltRow;
@@ -3876,7 +3895,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const cellAspect2D = layout.cellW / Math.max(1, layout.cellH);
     const baseAspect3D = elev3d.UNIT_W / elev3d.UNIT_H;
     const sx = cellAspect2D / baseAspect3D;
-    elev3d.roomsGroup.scale.set(sx, 1, 1);
+    setRoomsScaleX(sx);
 
     const totalW3D = (COLS + sidePadCols * 2) * elev3d.UNIT_W * sx;
     const yTop3D = (0.88 + skyPadRows) * elev3d.UNIT_H;
@@ -3901,6 +3920,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     const x3d = px => ((px - vx) / Math.max(1, vw) - 0.5) * totalW3D;
     const y3d = py => centerY + (0.5 - (py - vy) / Math.max(1, vh)) * totalH3D;
+    const visL = x3d(scrLeft);
+    const visR = x3d(scrRight);
+    const visT = y3d(scrTop);
+    const visB = y3d(scrBottom);
+    _inlineVisBounds.minX = visL;
+    _inlineVisBounds.maxX = visR;
+    _inlineVisBounds.minY = visB;
+    _inlineVisBounds.maxY = visT;
 
     // Off-axis perspective projection mapped 1:1 to screen pan (cam.x, cam.y):
     const worldCenterX = (layout.canvasW * 0.5 - (vx + vw * 0.5)) / Math.max(1, vw) * totalW3D;
@@ -3916,24 +3943,31 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     elev3d.inlineCam.updateMatrixWorld();
 
     if (elev3d.orthoMode) {
-      const oLeft   = x3d(scrLeft)   - camX;
-      const oRight  = x3d(scrRight)  - camX;
-      const oTop    = y3d(scrTop)    - camY;
-      const oBottom = y3d(scrBottom) - camY;
+      const oLeft   = visL - camX;
+      const oRight  = visR - camX;
+      const oTop    = visT - camY;
+      const oBottom = visB - camY;
       elev3d.inlineCam.projectionMatrix.makeOrthographic(oLeft, oRight, oTop, oBottom, near, far);
     } else {
       const sNear = near / dFront;
-      const left   = (x3d(scrLeft)   - camX) * sNear;
-      const right  = (x3d(scrRight)  - camX) * sNear;
-      const top    = (y3d(scrTop)    - camY) * sNear;
-      const bottom = (y3d(scrBottom) - camY) * sNear;
+      const left   = (visL - camX) * sNear;
+      const right  = (visR - camX) * sNear;
+      const top    = (visT - camY) * sNear;
+      const bottom = (visB - camY) * sNear;
       elev3d.inlineCam.projectionMatrix.makePerspective(left, right, top, bottom, near, far);
     }
     elev3d.inlineCam.projectionMatrixInverse.copy(elev3d.inlineCam.projectionMatrix).invert();
 
+    const nowMs = performance.now();
+    syncVault3DRooms();
+    syncVault3DDwellers(_inlineVisBounds);
+    stepElev3DRig(nowMs, _inlineVisBounds);
+    updateInteriorLightPool(camX, camY, 0, true);
+    stepShadowRefresh(nowMs);
+
     elev3d.renderer.render(elev3d.scene, elev3d.inlineCam);
     // Keep WebGL canvas layered natively inside #inline3dLayer — zero WebGL->2D copy!
-    const inlineHost = document.getElementById('inline3dLayer');
+    const inlineHost = _inlineHostEl || (_inlineHostEl = document.getElementById('inline3dLayer'));
     if (inlineHost && elev3d.renderer.domElement.parentNode !== inlineHost) {
       elev3d.renderer.domElement.style.width = '100%';
       elev3d.renderer.domElement.style.height = '100%';
@@ -4004,7 +4038,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (fpsState.open) closeFPSMode();
     syncVault3DRooms();
     const modal = document.getElementById('elev3dModal');
-    const vp = document.getElementById('elev3dViewport');
+    const vp = _elev3dViewportEl || (_elev3dViewportEl = document.getElementById('elev3dViewport'));
     elev3d.modalOpen = true;
     setHudViewMode('inspector_3d');
     elev3d.modalFocusRoomId = focusRoomId;
@@ -4028,13 +4062,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     elev3d.renderer.domElement.style.width = '100%';
     elev3d.renderer.domElement.style.height = '100%';
     elev3d.renderer.domElement.style.display = 'block';
-    const rect = vp.getBoundingClientRect();
-    const w = Math.max(240, rect.width || 480);
-    const h = Math.max(180, rect.height || 320);
+    const w = Math.max(240, Math.round(vp.clientWidth || 480));
+    const h = Math.max(180, Math.round(vp.clientHeight || 320));
+    elev3d.modalW = w; elev3d.modalH = h;
     elev3d.renderer.setSize(w, h, false);
     elev3d.modalCam.aspect = w / h;
     elev3d.modalCam.updateProjectionMatrix();
     elev3d.inlineW = 0; elev3d.inlineH = 0;
+    requestShadowUpdate(true);
     refreshElev3DModalButtons();
   }
 
@@ -4047,30 +4082,34 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (elev3d.renderer && elev3d.renderer.domElement.parentNode) {
       elev3d.renderer.domElement.parentNode.removeChild(elev3d.renderer.domElement);
     }
-    const inlineHost = document.getElementById('inline3dLayer');
+    const inlineHost = _inlineHostEl || (_inlineHostEl = document.getElementById('inline3dLayer'));
     if (elev3d.renderer && inlineHost) {
       elev3d.renderer.domElement.style.width = '100%';
       elev3d.renderer.domElement.style.height = '100%';
       elev3d.renderer.domElement.style.display = 'block';
       inlineHost.appendChild(elev3d.renderer.domElement);
     }
+    elev3d.modalW = 0; elev3d.modalH = 0;
     elev3d.inlineW = 0; elev3d.inlineH = 0;
+    requestShadowUpdate(true);
   }
 
   function renderElev3DModalFrame() {
     if (!elev3dReady() || !elev3d.modalOpen) return;
-    syncVault3DDwellers();
-    const vp = document.getElementById('elev3dViewport');
-    const rect = vp.getBoundingClientRect();
-    if (rect.width > 10 && rect.height > 10) {
-      const rw = Math.round(rect.width), rh = Math.round(rect.height);
-      if (elev3d.renderer.domElement.width !== rw || elev3d.renderer.domElement.height !== rh) {
-        elev3d.renderer.setSize(rw, rh, false);
-        elev3d.modalCam.aspect = rw / rh;
-        elev3d.modalCam.updateProjectionMatrix();
-      }
+    const nowMs = performance.now();
+    syncVault3DDwellers(null);
+    const vp = _elev3dViewportEl || (_elev3dViewportEl = document.getElementById('elev3dViewport'));
+    const rw = Math.round(vp.clientWidth || 0);
+    const rh = Math.round(vp.clientHeight || 0);
+    if (rw > 10 && rh > 10 && (elev3d.modalW !== rw || elev3d.modalH !== rh)) {
+      elev3d.modalW = rw; elev3d.modalH = rh;
+      elev3d.renderer.setSize(rw, rh, false);
+      elev3d.modalCam.aspect = rw / rh;
+      elev3d.modalCam.updateProjectionMatrix();
     }
-    stepElev3DRig(performance.now());
+    stepElev3DRig(nowMs, null);
+    updateInteriorLightPool(elev3d.targetX, elev3d.targetY, 0, false);
+    stepShadowRefresh(nowMs);
     const x = elev3d.targetX + elev3d.radius * Math.sin(elev3d.theta) * Math.cos(elev3d.phi);
     const y = elev3d.targetY + elev3d.radius * Math.sin(elev3d.phi);
     const z = elev3d.radius * Math.cos(elev3d.theta) * Math.cos(elev3d.phi);
@@ -4529,9 +4568,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const use3D = typeof elev3dReady === 'function' && elev3dReady() && !elev3d.modalOpen && !fpsState.open;
     const sxShake = cameraShake > 0.2 ? rand(-cameraShake, cameraShake) : 0;
     const syShake = cameraShake > 0.2 ? rand(-cameraShake, cameraShake) : 0;
-    const inlineHost = document.getElementById('inline3dLayer');
+    const inlineHost = _inlineHostEl || (_inlineHostEl = document.getElementById('inline3dLayer'));
     if (inlineHost) {
-      inlineHost.style.transform = (sxShake || syShake) ? `translate(${sxShake.toFixed(1)}px, ${syShake.toFixed(1)}px)` : '';
+      const nextTransform = (sxShake || syShake) ? `translate(${sxShake.toFixed(1)}px, ${syShake.toFixed(1)}px)` : '';
+      if (_lastInlineShakeTransform !== nextTransform) {
+        _lastInlineShakeTransform = nextTransform;
+        inlineHost.style.transform = nextTransform;
+      }
     }
 
     if (use3D && bgCtx) {
@@ -4595,38 +4638,42 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     ctx.globalAlpha = 1;
 
     // Surface explorers: walk LEFT out of the Vault Door and gradually fade into the far horizon!
-    state.dwellers.filter(d => d.status === 'wasteland').forEach((d, idx) => {
-      const wt = d.waste ? (d.waste.time || 0) : 0;
-      const startX = layout.x0 + layout.cellW * 0.28;
-      const endX = Math.min(-24, layout.x0 - layout.cellW * 1.65);
-      let prog, facing;
-      if (d.waste && d.waste.returning) {
-        // Returning: fade back in from the far left and walk right into the Vault Door
-        const rt = Math.max(0, d.waste.returnTime || 0);
-        prog = clamp(rt / 6.0, 0, 1);
-        facing = 1;
-      } else {
-        // Departing: walk left from door over ~8.5s and fade out at the horizon
-        prog = clamp(wt / 8.5, 0, 1);
-        facing = -1;
-        if (prog >= 1) return; // Already disappeared into the wasteland!
+    let wasteIdx = 0;
+    let doorIdx = 0;
+    for (let i = 0; i < state.dwellers.length; i++) {
+      const d = state.dwellers[i];
+      if (d.status === 'wasteland') {
+        const wt = d.waste ? (d.waste.time || 0) : 0;
+        const startX = layout.x0 + layout.cellW * 0.28;
+        const endX = Math.min(-24, layout.x0 - layout.cellW * 1.65);
+        let prog, facing;
+        if (d.waste && d.waste.returning) {
+          // Returning: fade back in from the far left and walk right into the Vault Door
+          const rt = Math.max(0, d.waste.returnTime || 0);
+          prog = clamp(rt / 6.0, 0, 1);
+          facing = 1;
+        } else {
+          // Departing: walk left from door over ~8.5s and fade out at the horizon
+          prog = clamp(wt / 8.5, 0, 1);
+          facing = -1;
+          if (prog >= 1) { wasteIdx++; continue; } // Already disappeared into the wasteland!
+        }
+        const ex = startX + (endX - startX) * prog;
+        const alpha = prog < 0.62 ? 1 : clamp(1 - (prog - 0.62) / 0.38, 0, 1);
+        d.dir = facing;
+        d.walkPhase = globalT * 6.5 + wasteIdx * 1.7;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        drawDweller(d, ex, layout.groundY - 4, false);
+        ctx.restore();
+        wasteIdx++;
+      } else if (d.status === 'door') {
+        d.x = Math.max(18, layout.x0 - 24 - doorIdx * 24);
+        d.y = layout.groundY - 4;
+        drawDweller(d, d.x, d.y, false);
+        doorIdx++;
       }
-      const ex = startX + (endX - startX) * prog;
-      const alpha = prog < 0.62 ? 1 : clamp(1 - (prog - 0.62) / 0.38, 0, 1);
-      d.dir = facing;
-      d.walkPhase = globalT * 6.5 + idx * 1.7;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      drawDweller(d, ex, layout.groundY - 4, false);
-      ctx.restore();
-    });
-
-    // Visitors at door
-    state.dwellers.filter(d => d.status === 'door').forEach((d, idx) => {
-      d.x = Math.max(18, layout.x0 - 24 - idx * 24);
-      d.y = layout.groundY - 4;
-      drawDweller(d, d.x, d.y, false);
-    });
+    }
 
     for (const d of state.dwellers) {
       if (d.status !== 'vault' || d.id === draggingDwellerId || !d.x) continue;

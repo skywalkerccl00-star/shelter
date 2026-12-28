@@ -199,7 +199,6 @@
     padding: 10px 12px; min-width: 220px; max-width: min(300px, calc(100% - 20px));
     background: var(--panel);
     background-image: var(--vault-dots); background-size: 20px 20px;
-    backdrop-filter: blur(10px);
     border: 1px solid var(--panel-border);
     border-top: 2px solid var(--amber);
     border-radius: 7px;
@@ -250,7 +249,7 @@
     position: absolute; right: max(10px, env(safe-area-inset-right)); top: 10px; z-index: 16;
     display: none; align-items: center; gap: 4px;
     background: var(--panel); border: 1px solid var(--panel-border);
-    border-radius: 6px; padding: 4px; backdrop-filter: blur(8px);
+    border-radius: 6px; padding: 4px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
     font-variant-numeric: tabular-nums;
   }
@@ -279,7 +278,7 @@
     width: auto; max-width: calc(100% - 20px);
     background: var(--panel);
     border: 1px solid var(--panel-border); border-radius: 6px;
-    padding: 5px 9px; backdrop-filter: blur(8px);
+    padding: 5px 9px;
     box-shadow: 0 6px 18px rgba(0,0,0,0.55);
     display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto;
     font-variant-numeric: tabular-nums;
@@ -336,7 +335,6 @@
     padding: 7px;
     background: var(--panel);
     background-image: var(--vault-dots); background-size: 20px 20px;
-    backdrop-filter: blur(12px);
     border: 1px solid var(--panel-border);
     border-top: 2px solid var(--amber);
     border-radius: 7px;
@@ -392,7 +390,7 @@
     border-top: 2px solid var(--amber);
     border-radius: 8px; padding: 12px 14px;
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.8);
-    z-index: 26; display: none; backdrop-filter: blur(12px);
+    z-index: 26; display: none;
     font-variant-numeric: tabular-nums;
   }
   #inspector.show { display: block; }
@@ -453,7 +451,7 @@
     border: 1px solid var(--panel-border);
     border-top: 2px solid var(--amber);
     border-radius: 8px; padding: 10px 12px;
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.85); z-index: 27; display: none; backdrop-filter: blur(12px);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.85); z-index: 27; display: none;
   }
   #buildDrawer.show { display: flex; flex-direction: column; }
   .build-grid {
@@ -478,9 +476,9 @@
 
   /* Generic Modal — Vault-Tec Crafting Terminal Card */
   .modal-backdrop {
-    position: absolute; inset: 0; background: rgba(6, 10, 18, 0.8);
+    position: absolute; inset: 0; background: rgba(6, 10, 18, 0.86);
     display: none; align-items: center; justify-content: center;
-    padding: 8px; z-index: 42; backdrop-filter: blur(6px);
+    padding: 8px; z-index: 42;
   }
   .modal-backdrop.show { display: flex; }
   .modal-card {
@@ -661,7 +659,6 @@
     border: 2px solid var(--amber);
     border-radius: 10px; padding: 26px 24px;
     box-shadow: 0 0 38px rgba(252, 211, 77, 0.2), 0 24px 60px rgba(0, 0, 0, 0.88);
-    backdrop-filter: blur(12px);
   }
   .vault-logo {
     position: relative;
@@ -720,7 +717,6 @@
     background: var(--panel); border: 1px solid var(--pip);
     color: #ECFDF5; padding: 6px 14px; border-radius: 5px;
     font-size: 12px; font-weight: 700; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
-    backdrop-filter: blur(8px);
     animation: toast-in 0.2s ease;
   }
   .toast.warn { border-color: var(--amber); color: var(--amber); }

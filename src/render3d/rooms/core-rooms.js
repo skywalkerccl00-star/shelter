@@ -6,6 +6,8 @@ import {
   srgbTex,
   makeCanvasTex,
   calEmissive,
+  getSharedBoxGeo,
+  getSharedCylGeo,
   getSharedAdapterMats,
   buildAirlockSideWall3D,
   addStdFloorCeilingSlabs3D,
@@ -763,15 +765,17 @@ export function createCoreRooms(THREE, ctx) {
     root.add(equip);
 
     const mkBox = (bw, bh, bd, mat, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
+      const m = new THREE.Mesh(getSharedBoxGeo(THREE, elev3d, bw, bh, bd), mat);
       m.position.set(x, y, z);
-      m.castShadow = true; m.receiveShadow = true;
+      m.castShadow = bw >= 0.35 || bh >= 0.6;
+      m.receiveShadow = true;
       return m;
     };
     const mkCyl = (rt, rb, ch, seg, mat, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, ch, seg), mat);
+      const m = new THREE.Mesh(getSharedCylGeo(THREE, elev3d, rt, rb, ch, seg), mat);
       m.position.set(x, y, z);
-      m.castShadow = true; m.receiveShadow = true;
+      m.castShadow = rt >= 0.12 || ch >= 0.5;
+      m.receiveShadow = true;
       return m;
     };
 
@@ -1152,12 +1156,18 @@ export function createCoreRooms(THREE, ctx) {
     root.add(equip);
 
     const mkBox = (bw, bh, bd, mat, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
-      m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
+      const m = new THREE.Mesh(getSharedBoxGeo(THREE, elev3d, bw, bh, bd), mat);
+      m.position.set(x, y, z);
+      m.castShadow = bw >= 0.35 || bh >= 0.6;
+      m.receiveShadow = true;
+      return m;
     };
     const mkCyl = (rt, rb, ch, seg, mat, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, ch, seg), mat);
-      m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
+      const m = new THREE.Mesh(getSharedCylGeo(THREE, elev3d, rt, rb, ch, seg), mat);
+      m.position.set(x, y, z);
+      m.castShadow = rt >= 0.12 || ch >= 0.5;
+      m.receiveShadow = true;
+      return m;
     };
 
     function buildWaterTank(opts) {

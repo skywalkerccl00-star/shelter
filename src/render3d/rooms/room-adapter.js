@@ -47,6 +47,49 @@ export function calEmissive(val = 0.7, maxCap = 0.78) {
   return Math.min(maxCap, Math.max(0.05, val * 0.68));
 }
 
+export function getSharedGeo(elev3d, key, factory) {
+  if (!elev3d._sharedGeos) elev3d._sharedGeos = new Map();
+  let geo = elev3d._sharedGeos.get(key);
+  if (!geo) {
+    geo = factory();
+    elev3d._sharedGeos.set(key, geo);
+  }
+  return geo;
+}
+
+export function getSharedBoxGeo(THREE, elev3d, w, h, d) {
+  const nw = Number.isFinite(w) ? w : 1;
+  const nh = Number.isFinite(h) ? h : 1;
+  const nd = Number.isFinite(d) ? d : 1;
+  return getSharedGeo(
+    elev3d,
+    `box:${nw.toFixed(4)}:${nh.toFixed(4)}:${nd.toFixed(4)}`,
+    () => new THREE.BoxGeometry(nw, nh, nd),
+  );
+}
+
+export function getSharedPlaneGeo(THREE, elev3d, w, h) {
+  const nw = Number.isFinite(w) ? w : 1;
+  const nh = Number.isFinite(h) ? h : 1;
+  return getSharedGeo(
+    elev3d,
+    `plane:${nw.toFixed(4)}:${nh.toFixed(4)}`,
+    () => new THREE.PlaneGeometry(nw, nh),
+  );
+}
+
+export function getSharedCylGeo(THREE, elev3d, rt, rb, h, seg = 12) {
+  const nrt = Number.isFinite(rt) ? rt : 1;
+  const nrb = Number.isFinite(rb) ? rb : 1;
+  const nh = Number.isFinite(h) ? h : 1;
+  const nseg = Number.isFinite(seg) ? seg : 12;
+  return getSharedGeo(
+    elev3d,
+    `cyl:${nrt.toFixed(4)}:${nrb.toFixed(4)}:${nh.toFixed(4)}:${nseg}`,
+    () => new THREE.CylinderGeometry(nrt, nrb, nh, nseg),
+  );
+}
+
 export function getSharedAdapterMats(THREE, elev3d) {
   if (elev3d.adapterTex) return elev3d.adapterTex;
 
@@ -155,22 +198,24 @@ export function buildAirlockSideWall3D(THREE, elev3d, opts) {
   const frontLen = depth - ROOM_SPEC.doorFrontStart;
   const lintelH = clearH - ROOM_SPEC.doorHeight;
 
+  const boxG = (bw, bh, bd) => getSharedBoxGeo(THREE, elev3d, bw, bh, bd);
+
   // 1. Rear solid wall (back .. 1.90)
-  const rearWall = new THREE.Mesh(new THREE.BoxGeometry(wallThick, clearH, rearLen), wallMat);
+  const rearWall = new THREE.Mesh(boxG(wallThick, clearH, rearLen), wallMat);
   rearWall.position.set(xCenter, clearH * 0.5, zOrigin + rearLen * 0.5);
   rearWall.castShadow = true;
   rearWall.receiveShadow = true;
   g.add(rearWall);
 
   // 2. Front solid wall (3.00 .. 4.00)
-  const frontWall = new THREE.Mesh(new THREE.BoxGeometry(wallThick, clearH, frontLen), wallMat);
+  const frontWall = new THREE.Mesh(boxG(wallThick, clearH, frontLen), wallMat);
   frontWall.position.set(xCenter, clearH * 0.5, doorFrontZ + frontLen * 0.5);
   frontWall.castShadow = true;
   frontWall.receiveShadow = true;
   g.add(frontWall);
 
   // 3. Door lintel above opening (Y = 2.15 .. clearH)
-  const lintelWall = new THREE.Mesh(new THREE.BoxGeometry(wallThick, lintelH, ROOM_SPEC.doorWidth), wallMat);
+  const lintelWall = new THREE.Mesh(boxG(wallThick, lintelH, ROOM_SPEC.doorWidth), wallMat);
   lintelWall.position.set(xCenter, ROOM_SPEC.doorHeight + lintelH * 0.5, doorCenterZ);
   lintelWall.castShadow = true;
   lintelWall.receiveShadow = true;
@@ -179,30 +224,30 @@ export function buildAirlockSideWall3D(THREE, elev3d, opts) {
   // 4. Heavy steel doorway jambs & header
   const frameDepth = 0.075;
   const frameW = wallThick + 0.024;
-  const jambRear = new THREE.Mesh(new THREE.BoxGeometry(frameW, ROOM_SPEC.doorHeight, frameDepth), am.darkSteel);
+  const jambRear = new THREE.Mesh(boxG(frameW, ROOM_SPEC.doorHeight, frameDepth), am.darkSteel);
   jambRear.position.set(xCenter, ROOM_SPEC.doorHeight * 0.5, doorRearZ + frameDepth * 0.5);
-  const jambFront = new THREE.Mesh(new THREE.BoxGeometry(frameW, ROOM_SPEC.doorHeight, frameDepth), am.darkSteel);
+  const jambFront = new THREE.Mesh(boxG(frameW, ROOM_SPEC.doorHeight, frameDepth), am.darkSteel);
   jambFront.position.set(xCenter, ROOM_SPEC.doorHeight * 0.5, doorFrontZ - frameDepth * 0.5);
   const headerBeam = new THREE.Mesh(
-    new THREE.BoxGeometry(frameW + 0.006, 0.08, ROOM_SPEC.doorWidth),
+    boxG(frameW + 0.006, 0.08, ROOM_SPEC.doorWidth),
     am.darkSteel
   );
   headerBeam.position.set(xCenter, ROOM_SPEC.doorHeight - 0.04, doorCenterZ);
   g.add(jambRear, jambFront, headerBeam);
 
   // Threshold wear plate
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(wallThick + 0.03, 0.016, ROOM_SPEC.doorWidth), am.midSteel);
+  const sill = new THREE.Mesh(boxG(wallThick + 0.03, 0.016, ROOM_SPEC.doorWidth), am.midSteel);
   sill.position.set(xCenter, 0.008, doorCenterZ);
   g.add(sill);
 
   // Overhead sliding track on interior side + status LED (defaults to closed amber / locked red)
   const railX = xCenter + inwardSign * (wallThick * 0.5 + 0.025);
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.06, ROOM_SPEC.doorWidth + 0.72), am.midSteel);
+  const rail = new THREE.Mesh(boxG(0.055, 0.06, ROOM_SPEC.doorWidth + 0.72), am.midSteel);
   rail.position.set(railX, ROOM_SPEC.doorHeight + 0.07, doorCenterZ);
   g.add(rail);
 
   const initialLedMat = canOpen === false ? am.ledLocked : am.ledClosed;
-  const ledBox = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.14), initialLedMat);
+  const ledBox = new THREE.Mesh(boxG(0.04, 0.05, 0.14), initialLedMat);
   ledBox.position.set(xCenter + inwardSign * (wallThick * 0.5 + 0.022), ROOM_SPEC.doorHeight + 0.17, doorCenterZ);
   g.add(ledBox);
 
@@ -210,20 +255,24 @@ export function buildAirlockSideWall3D(THREE, elev3d, opts) {
     const leafW = (ROOM_SPEC.doorWidth - 0.10) * 0.5;
     const leafH = ROOM_SPEC.doorHeight - 0.08;
     const leafT = 0.042;
+    const bodyGeo = boxG(leafT, leafH, leafW);
+    const hazGeo = boxG(leafT + 0.006, 0.14, leafW - 0.04);
+    const vpFrameGeo = boxG(leafT + 0.008, 0.36, 0.18);
+    const vpGlassGeo = boxG(leafT + 0.012, 0.28, 0.12);
 
     const makeLeaf = (dirSign) => {
       const lg = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(leafT, leafH, leafW), am.doorLeaf);
+      const body = new THREE.Mesh(bodyGeo, am.doorLeaf);
       body.position.y = leafH * 0.5;
       lg.add(body);
       // Hazard stripe near bottom of door leaf
-      const haz = new THREE.Mesh(new THREE.BoxGeometry(leafT + 0.006, 0.14, leafW - 0.04), am.hazardMat);
+      const haz = new THREE.Mesh(hazGeo, am.hazardMat);
       haz.position.y = 0.14;
       lg.add(haz);
       // Armored viewport glass
-      const vpFrame = new THREE.Mesh(new THREE.BoxGeometry(leafT + 0.008, 0.36, 0.18), am.darkSteel);
+      const vpFrame = new THREE.Mesh(vpFrameGeo, am.darkSteel);
       vpFrame.position.set(0, 1.48, -dirSign * 0.06);
-      const vpGlass = new THREE.Mesh(new THREE.BoxGeometry(leafT + 0.012, 0.28, 0.12), am.doorGlass);
+      const vpGlass = new THREE.Mesh(vpGlassGeo, am.doorGlass);
       vpGlass.position.set(0, 1.48, -dirSign * 0.06);
       lg.add(vpFrame, vpGlass);
       return lg;
@@ -313,29 +362,31 @@ export function addStdFloorCeilingSlabs3D(THREE, elev3d, root, opts) {
   const czOuter = originMode === 'center' ? (-wallThick * 0.5) : (depth * 0.5 - wallThick * 0.5);
   const czFront = originMode === 'center' ? (depth * 0.5) : depth;
 
+  const boxG = (bw, bh, bd) => getSharedBoxGeo(THREE, elev3d, bw, bh, bd);
+
   // Floor sub-slab stays cleanly inside Y = [-0.12 .. 0.00] so stacked rows never clip!
-  const floorSub = new THREE.Mesh(new THREE.BoxGeometry(outerW, 0.104, depth + wallThick), am.darkSteel);
+  const floorSub = new THREE.Mesh(boxG(outerW, 0.104, depth + wallThick), am.darkSteel);
   floorSub.position.set(cx, -0.068, czOuter);
   floorSub.receiveShadow = true;
   root.add(floorSub);
 
   // Finished interior floor surface (top exactly Y = 0.000)
-  const floorTop = new THREE.Mesh(new THREE.BoxGeometry(innerW, 0.016, depth), floorMat);
+  const floorTop = new THREE.Mesh(boxG(innerW, 0.016, depth), floorMat);
   floorTop.position.set(cx, -0.008, cz);
   floorTop.receiveShadow = true;
   root.add(floorTop);
 
   // Ceiling slab stays cleanly inside Y = [clearH .. clearH + 0.08]
-  const ceilSlab = new THREE.Mesh(new THREE.BoxGeometry(outerW, 0.08, depth + wallThick), ceilMat);
+  const ceilSlab = new THREE.Mesh(boxG(outerW, 0.08, depth + wallThick), ceilMat);
   ceilSlab.position.set(cx, clearH + 0.04, czOuter);
   ceilSlab.castShadow = true;
   ceilSlab.receiveShadow = true;
   root.add(ceilSlab);
 
   // Front cutaway dark-steel/hatch trim along floor and ceiling front cut edge
-  const frontFloorCut = new THREE.Mesh(new THREE.BoxGeometry(outerW, 0.12, 0.04), am.cutSectionMat);
+  const frontFloorCut = new THREE.Mesh(boxG(outerW, 0.12, 0.04), am.cutSectionMat);
   frontFloorCut.position.set(cx, -0.06, czFront - 0.02);
-  const frontCeilCut = new THREE.Mesh(new THREE.BoxGeometry(outerW, 0.08, 0.04), am.cutSectionMat);
+  const frontCeilCut = new THREE.Mesh(boxG(outerW, 0.08, 0.04), am.cutSectionMat);
   frontCeilCut.position.set(cx, clearH + 0.04, czFront - 0.02);
   root.add(frontFloorCut, frontCeilCut);
 }

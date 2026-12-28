@@ -10,6 +10,7 @@
  */
 
 import { createSpineWebGLBaker, type SpineWebGLBaker } from './spine-webgl-baker';
+import { resolvePublicAsset } from '../utils/asset-url';
 
 export type SeeleFormKey = '01' | '02' | '03' | '04';
 export type SpineAnimSlot = 'idle' | 'walk' | 'attack';
@@ -264,7 +265,7 @@ export function createSpineSpriteCache(spineRef: SpineGlobal | (() => SpineGloba
     };
     entries.set(formKey, entry);
 
-    const prefix = `assets/spine/${meta.base}`;
+    const prefix = resolvePublicAsset(`assets/spine/${meta.base}`);
     Promise.all([
       fetch(`${prefix}.atlas`).then(r => {
         if (!r.ok) throw new Error(`atlas HTTP ${r.status}`);

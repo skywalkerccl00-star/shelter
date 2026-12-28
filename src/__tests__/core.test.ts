@@ -30,7 +30,7 @@ import {
   wrapEnvelope,
 } from '../core/save-repository';
 import { resolveQualityProfile } from '../render3d/quality';
-import { CHARACTER_MANIFEST_SLOTS, CHARACTER_PROFILES, UNIFIED_ACTIONS } from '../render3d/character-style';
+import { CHARACTER_MANIFEST_SLOTS, CHARACTER_PROFILES, UNIFIED_ACTIONS, getSharedCharacterAssets } from '../render3d/character-style';
 import { pickBakedFrameIndex, resolveSpineFrameBudget } from '../runtime/spine-sprite-cache';
 import { createRoomWanderState3D, pickYuukaAnimName, stepRoomWander3D } from '../render3d/glb-character';
 import { computeSkyWeatherState } from '../core/sky-weather';
@@ -298,7 +298,22 @@ describe('EventBus and Quality Profiles', () => {
     expect(gpuHigh.effectiveTier).toBe('high');
     expect(gpuHigh.shadows).toBe(true);
     expect(gpuHigh.pixelRatioCap).toBe(2.0);
+    expect(gpuHigh.shadowMapSize).toBe(1024);
     expect(gpuHigh.anisotropy).toBe(8);
+    expect(gpuHigh.maxLights).toBe(4);
+
+    const mobileAuto = resolveQualityProfile('auto', false, 8, true);
+    expect(mobileAuto.effectiveTier).toBe('medium');
+    expect(mobileAuto.pixelRatioCap).toBe(1.35);
+    expect(mobileAuto.shadowMapSize).toBe(512);
+    expect(mobileAuto.shadowUpdateIntervalMs).toBe(66);
+    expect(mobileAuto.maxLights).toBe(2);
+    expect(mobileAuto.anisotropy).toBe(2);
+
+    const sharedChar = getSharedCharacterAssets();
+    expect(Array.isArray(sharedChar.geos)).toBe(true);
+    expect(Array.isArray(sharedChar.mats)).toBe(true);
+    expect(Array.isArray(sharedChar.texs)).toBe(true);
   });
 });
 

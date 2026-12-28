@@ -1,4 +1,5 @@
 import type { CharacterAction, CharacterManifest, CharacterStyle, DwellerState, OutfitConfig } from '../types/game';
+import { resolvePublicAsset } from '../utils/asset-url';
 
 export const UNIFIED_ACTIONS: readonly CharacterAction[] = [
   'idle',
@@ -74,7 +75,11 @@ export interface StylizedBuildOptions {
 type ThreeLike = any;
 
 let cachedToonRamp: unknown = null;
+let sharedOutlineMat: unknown = null;
 const faceTexCache = new Map<string, unknown>();
+const faceMatCache = new Map<string, unknown>();
+const toonMatCache = new Map<string, unknown>();
+const charGeoCache = new Map<string, unknown>();
 
 /** Shared toon ramp & canvas face textures that must not be disposed per-actor */
 export function getSharedToonTextures(): unknown[] {
@@ -86,6 +91,19 @@ export function getSharedToonTextures(): unknown[] {
   return out;
 }
 
+/** Shared geometries, materials, and textures for stylized dwellers */
+export function getSharedCharacterAssets(): { geos: unknown[]; mats: unknown[]; texs: unknown[] } {
+  const mats: unknown[] = [];
+  if (sharedOutlineMat) mats.push(sharedOutlineMat);
+  for (const m of toonMatCache.values()) if (m) mats.push(m);
+  for (const m of faceMatCache.values()) if (m) mats.push(m);
+  return {
+    geos: Array.from(charGeoCache.values()),
+    mats,
+    texs: getSharedToonTextures(),
+  };
+}
+
 /** Reserved dual-ratio GLB / Spine manifest slots for flagship characters */
 export const CHARACTER_MANIFEST_SLOTS: Record<string, CharacterManifest> = {
   seele: {
@@ -95,10 +113,10 @@ export const CHARACTER_MANIFEST_SLOTS: Record<string, CharacterManifest> = {
     renderMode: 'spine2d',
     fpsFallback: 'procedural3d',
     assets: {
-      spineAtlas: '/assets/spine/SeeleSpine01.atlas',
-      spineSkel: '/assets/spine/SeeleSpine01.skel',
-      animeGlb: '/assets/models/seele_anime.glb',
-      chibiGlb: '/assets/models/seele_chibi.glb',
+      spineAtlas: resolvePublicAsset('assets/spine/SeeleSpine01.atlas'),
+      spineSkel: resolvePublicAsset('assets/spine/SeeleSpine01.skel'),
+      animeGlb: resolvePublicAsset('assets/models/seele_anime.glb'),
+      chibiGlb: resolvePublicAsset('assets/models/seele_chibi.glb'),
     },
   },
   dark_seele: {
@@ -108,10 +126,10 @@ export const CHARACTER_MANIFEST_SLOTS: Record<string, CharacterManifest> = {
     renderMode: 'spine2d',
     fpsFallback: 'procedural3d',
     assets: {
-      spineAtlas: '/assets/spine/SeeleSpine03.atlas',
-      spineSkel: '/assets/spine/SeeleSpine03.skel',
-      animeGlb: '/assets/models/dark_seele_anime.glb',
-      chibiGlb: '/assets/models/dark_seele_chibi.glb',
+      spineAtlas: resolvePublicAsset('assets/spine/SeeleSpine03.atlas'),
+      spineSkel: resolvePublicAsset('assets/spine/SeeleSpine03.skel'),
+      animeGlb: resolvePublicAsset('assets/models/dark_seele_anime.glb'),
+      chibiGlb: resolvePublicAsset('assets/models/dark_seele_chibi.glb'),
     },
   },
   ellen: {
@@ -121,8 +139,8 @@ export const CHARACTER_MANIFEST_SLOTS: Record<string, CharacterManifest> = {
     renderMode: 'procedural3d',
     fpsFallback: 'procedural3d',
     assets: {
-      animeGlb: '/assets/models/ellen_anime.glb',
-      chibiGlb: '/assets/models/ellen_chibi.glb',
+      animeGlb: resolvePublicAsset('assets/models/ellen_anime.glb'),
+      chibiGlb: resolvePublicAsset('assets/models/ellen_chibi.glb'),
     },
   },
   yuuka: {
@@ -132,7 +150,7 @@ export const CHARACTER_MANIFEST_SLOTS: Record<string, CharacterManifest> = {
     renderMode: 'gltf3d',
     fpsFallback: 'gltf3d',
     assets: {
-      chibiGlb: '/assets/models/Yuuka.glb',
+      chibiGlb: resolvePublicAsset('assets/models/Yuuka.glb'),
     },
   },
 };
@@ -270,13 +288,30 @@ function createAnimeFaceTexture(
   return tex;
 }
 
+function getSharedOutlineMat(THREE: ThreeLike): ThreeLike {
+  if (!sharedOutlineMat) {
+    sharedOutlineMat = new THREE.MeshBasicMaterial({
+      color: 0x111827,
+      side: THREE.BackSide,
+    });
+  }
+  return sharedOutlineMat;
+}
+
+function getCachedCharGeo(key: string, factory: () => ThreeLike): ThreeLike {
+  let g = charGeoCache.get(key);
+  if (!g) {
+    g = factory();
+    charGeoCache.set(key, g);
+  }
+  return g;
+}
+
 function addOutlineMesh(THREE: ThreeLike, mesh: ThreeLike, scaleFactor: number, visible: boolean) {
-  const mat = new THREE.MeshBasicMaterial({
-    color: 0x111827,
-    side: THREE.BackSide,
-  });
-  const outline = new THREE.Mesh(mesh.geometry, mat);
+  const outline = new THREE.Mesh(mesh.geometry, getSharedOutlineMat(THREE));
   outline.scale.setScalar(scaleFactor);
+  outline.castShadow = false;
+  outline.receiveShadow = false;
   outline.userData = { isOutline: true };
   outline.visible = visible;
   mesh.add(outline);
@@ -370,8 +405,32 @@ function buildWeaponProp(THREE: ThreeLike, weaponId: string, toonMat: (c: string
 export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState> & Record<string, unknown>, opts: StylizedBuildOptions) {
   const prof = CHARACTER_PROFILES[opts.style] || CHARACTER_PROFILES.anime;
   const ramp = getToonRampTexture(THREE);
-  const mkToon = (color: string | number, extra: Record<string, unknown> = {}) =>
-    new THREE.MeshToonMaterial(Object.assign({ color, gradientMap: ramp }, extra));
+  const mkToon = (color: string | number, extra: Record<string, unknown> = {}) => {
+    const extraKeys = Object.keys(extra);
+    if (extraKeys.length === 0) {
+      const cKey = String(color);
+      let mat = toonMatCache.get(cKey);
+      if (!mat) {
+        mat = new THREE.MeshToonMaterial({ color, gradientMap: ramp });
+        toonMatCache.set(cKey, mat);
+      }
+      return mat;
+    }
+    return new THREE.MeshToonMaterial(Object.assign({ color, gradientMap: ramp }, extra));
+  };
+  const boxG = (w: number, h: number, dp: number) =>
+    getCachedCharGeo(`box:${w.toFixed(4)}:${h.toFixed(4)}:${dp.toFixed(4)}`, () => new THREE.BoxGeometry(w, h, dp));
+  const cylG = (rt: number, rb: number, h: number, seg: number) =>
+    getCachedCharGeo(`cyl:${rt.toFixed(4)}:${rb.toFixed(4)}:${h.toFixed(4)}:${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
+  const sphG = (r: number, ws: number, hs: number, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) =>
+    getCachedCharGeo(
+      `sph:${r.toFixed(4)}:${ws}:${hs}:${ps.toFixed(3)}:${pl.toFixed(3)}:${ts.toFixed(3)}:${tl.toFixed(3)}`,
+      () => new THREE.SphereGeometry(r, ws, hs, ps, pl, ts, tl),
+    );
+  const planeG = (w: number, h: number) =>
+    getCachedCharGeo(`pln:${w.toFixed(4)}:${h.toFixed(4)}`, () => new THREE.PlaneGeometry(w, h));
+  const coneG = (r: number, h: number, seg: number) =>
+    getCachedCharGeo(`con:${r.toFixed(4)}:${h.toFixed(4)}:${seg}`, () => new THREE.ConeGeometry(r, h, seg));
 
   const isDarkSeele = d.uniqueLook === 'dark_seele' || d.name === '黑希儿';
   const isSeele = !isDarkSeele && (d.uniqueLook === 'seele' || d.name === '希儿');
@@ -428,12 +487,13 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
     sy = 1,
     sz = 1,
     outlineScale = 1.07,
+    castShadow = true,
   ) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.scale.set(sx, sy, sz);
-    m.castShadow = true;
-    m.receiveShadow = true;
+    m.castShadow = castShadow;
+    m.receiveShadow = false;
     if (outlineScale > 1) {
       addOutlineMesh(THREE, m, outlineScale, opts.showOutlines);
     }
@@ -450,10 +510,10 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
   const makeLeg = (lx: number) => {
     const pivot = new THREE.Group();
     pivot.position.set(lx, hipY, 0);
-    addMesh(pivot, new THREE.CylinderGeometry(thighR, thighR * 0.85, prof.legLen * 0.72, 12), suitMat, 0, -prof.legLen * 0.36, 0, 1, 1, 1, 1.08);
+    addMesh(pivot, cylG(thighR, thighR * 0.85, prof.legLen * 0.72, 12), suitMat, 0, -prof.legLen * 0.36, 0, 1, 1, 1, 1.08, true);
     // Cute rounded boots flush at bottom (y = -hipY => world y = 0)
-    addMesh(pivot, new THREE.CylinderGeometry(thighR * 0.9, thighR * 1.02, prof.legLen * 0.28, 12), bootMat, 0, -prof.legLen * 0.84, 0.012, 1.04, 1, 1.25, 1.09);
-    addMesh(pivot, new THREE.SphereGeometry(thighR * 0.92, 10, 8), bootMat, 0, -hipY + 0.036, 0.055, 1.0, 0.72, 1.1, 1.08);
+    addMesh(pivot, cylG(thighR * 0.9, thighR * 1.02, prof.legLen * 0.28, 12), bootMat, 0, -prof.legLen * 0.84, 0.012, 1.04, 1, 1.25, 1.09, false);
+    addMesh(pivot, sphG(thighR * 0.92, 10, 8), bootMat, 0, -hipY + 0.036, 0.055, 1.0, 0.72, 1.1, 1.08, false);
     return pivot;
   };
   const legLPivot = makeLeg(-legSpread);
@@ -463,7 +523,7 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
   const torsoY = hipY + prof.torsoH * 0.5;
   addMesh(
     g,
-    new THREE.CylinderGeometry(prof.torsoW * 0.96, prof.torsoW * 0.82, prof.torsoH, 14),
+    cylG(prof.torsoW * 0.96, prof.torsoW * 0.82, prof.torsoH, 14),
     suitMat,
     0,
     torsoY,
@@ -472,11 +532,12 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
     1,
     0.76,
     1.07,
+    true,
   );
   // Vault / Maid / Seele chest stripe & collar trim
   addMesh(
     g,
-    new THREE.BoxGeometry(prof.torsoW * 0.42, prof.torsoH * 0.9, prof.torsoW * 1.38),
+    boxG(prof.torsoW * 0.42, prof.torsoH * 0.9, prof.torsoW * 1.38),
     isEllen ? whiteMat : stripeMat,
     0,
     torsoY + 0.01,
@@ -485,10 +546,11 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
     1,
     1,
     1.05,
+    false,
   );
   addMesh(
     g,
-    new THREE.CylinderGeometry(prof.torsoW * 0.98, prof.torsoW * 0.98, 0.042, 14),
+    cylG(prof.torsoW * 0.98, prof.torsoW * 0.98, 0.042, 14),
     bootMat,
     0,
     hipY + 0.035,
@@ -497,13 +559,14 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
     1,
     0.82,
     1.06,
+    false,
   );
 
   // Skirt accent for Ellen / Seele / Dark Seele
   if (isEllen || isSeele || isDarkSeele) {
     addMesh(
       g,
-      new THREE.CylinderGeometry(prof.torsoW * 0.96, prof.torsoW * 1.56, prof.style === 'chibi' ? 0.16 : 0.24, 16),
+      cylG(prof.torsoW * 0.96, prof.torsoW * 1.56, prof.style === 'chibi' ? 0.16 : 0.24, 16),
       suitMat,
       0,
       hipY - 0.02,
@@ -512,13 +575,14 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
       1,
       0.92,
       1.06,
+      true,
     );
   }
   // Ellen's iconic stylized red-tipped shark tail
   if (isEllen) {
     const tail = addMesh(
       g,
-      new THREE.ConeGeometry(0.068, prof.style === 'chibi' ? 0.34 : 0.48, 10),
+      coneG(0.068, prof.style === 'chibi' ? 0.34 : 0.48, 10),
       mkToon('#dc2626'),
       0,
       hipY + 0.02,
@@ -527,6 +591,7 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
       1,
       1.1,
       1.08,
+      false,
     );
     tail.rotation.x = -Math.PI * 0.42;
   }
@@ -537,9 +602,9 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
   const makeArm = (sx: number, side: number) => {
     const pivot = new THREE.Group();
     pivot.position.set(sx, shoulderY, 0);
-    addMesh(pivot, new THREE.SphereGeometry(armR * 1.15, 10, 8), suitMat, 0, 0, 0, 1, 1, 1, 1.09);
-    addMesh(pivot, new THREE.CylinderGeometry(armR, armR * 0.85, prof.armLen * 0.82, 10), suitMat, side * 0.014, -prof.armLen * 0.42, 0, 1, 1, 1, 1.09);
-    addMesh(pivot, new THREE.SphereGeometry(armR * 0.95, 10, 8), skinMat, side * 0.02, -prof.armLen * 0.86, 0, 1, 1.08, 0.9, 1.09);
+    addMesh(pivot, sphG(armR * 1.15, 10, 8), suitMat, 0, 0, 0, 1, 1, 1, 1.09, false);
+    addMesh(pivot, cylG(armR, armR * 0.85, prof.armLen * 0.82, 10), suitMat, side * 0.014, -prof.armLen * 0.42, 0, 1, 1, 1, 1.09, false);
+    addMesh(pivot, sphG(armR * 0.95, 10, 8), skinMat, side * 0.02, -prof.armLen * 0.86, 0, 1, 1.08, 0.9, 1.09, false);
     return pivot;
   };
   const armLPivot = makeArm(-prof.shoulderX, -1);
@@ -557,7 +622,7 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
 
   // --- Neck + Expressive Anime Head Group ---
   const neckY = hipY + prof.torsoH + prof.neckH * 0.5;
-  addMesh(g, new THREE.CylinderGeometry(prof.headRadius * 0.34, prof.headRadius * 0.42, prof.neckH + 0.02, 10), skinMat, 0, neckY, 0, 1, 1, 1, 1.06);
+  addMesh(g, cylG(prof.headRadius * 0.34, prof.headRadius * 0.42, prof.neckH + 0.02, 10), skinMat, 0, neckY, 0, 1, 1, 1, 1.06, false);
 
   const headGroup = new THREE.Group();
   const headY = hipY + prof.torsoH + prof.neckH + prof.headRadius * prof.headScaleY * 0.88;
@@ -565,7 +630,7 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
 
   const headMesh = addMesh(
     headGroup,
-    new THREE.SphereGeometry(prof.headRadius, 20, 16),
+    sphG(prof.headRadius, 20, 16),
     skinMat,
     0,
     0,
@@ -574,20 +639,26 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
     prof.headScaleY,
     0.94,
     1.055,
+    true,
   );
   // Subtle forward-facing anime face decal plane wrapped smoothly on front sphere
   const faceKey = isDarkSeele ? 'dark_seele' : isSeele ? `seele_${seeleForm}` : isEllen ? 'ellen' : String(d.gender || 'M');
+  const fullFaceKey = `${prof.style}:${faceKey}:${skinColor}:${mouthType}`;
   const faceTex = createAnimeFaceTexture(THREE, {
-    key: `${prof.style}:${faceKey}:${skinColor}:${mouthType}`,
+    key: fullFaceKey,
     skin: skinColor,
     eyeColor,
     blush: prof.style === 'chibi' ? 'rgba(251,113,133,0.45)' : 'rgba(251,113,133,0.28)',
     mouthType,
     eyeScale: prof.eyeScale,
   });
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, transparent: false });
+  let faceMat = faceMatCache.get(fullFaceKey) as ThreeLike;
+  if (!faceMat) {
+    faceMat = new THREE.MeshBasicMaterial({ map: faceTex, transparent: false });
+    faceMatCache.set(fullFaceKey, faceMat);
+  }
   const faceDisc = new THREE.Mesh(
-    new THREE.PlaneGeometry(prof.headRadius * 1.46, prof.headRadius * 1.38),
+    planeG(prof.headRadius * 1.46, prof.headRadius * 1.38),
     faceMat,
   );
   faceDisc.position.set(0, -prof.headRadius * 0.02, prof.headRadius * 0.86);
@@ -596,42 +667,42 @@ export function buildStylizedDweller3D(THREE: ThreeLike, d: Partial<DwellerState
 
   // Stylized layered anime hair (crown cap + back volume + side locks + front bangs)
   const hr = prof.headRadius;
-  addMesh(headGroup, new THREE.SphereGeometry(hr * 1.09, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, 0, hr * 0.08, -hr * 0.06, 1.03, prof.headScaleY * 1.04, 1.02, 1.06);
-  addMesh(headGroup, new THREE.SphereGeometry(hr * 1.06, 14, 12), hairMat, 0, -hr * 0.14, -hr * 0.34, 1.04, 1.02, 0.82, 1.06);
+  addMesh(headGroup, sphG(hr * 1.09, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, 0, hr * 0.08, -hr * 0.06, 1.03, prof.headScaleY * 1.04, 1.02, 1.06, false);
+  addMesh(headGroup, sphG(hr * 1.06, 14, 12), hairMat, 0, -hr * 0.14, -hr * 0.34, 1.04, 1.02, 0.82, 1.06, false);
   // Long flowing back hair for Seele form '04' (Herrscher of Rebirth dress)
   if (isSeele && seeleForm === '04') {
-    addMesh(headGroup, new THREE.BoxGeometry(hr * 1.85, hr * 2.55, hr * 0.55), hairMat, 0, -hr * 1.15, -hr * 0.62, 1, 1, 1, 1.06);
+    addMesh(headGroup, boxG(hr * 1.85, hr * 2.55, hr * 0.55), hairMat, 0, -hr * 1.15, -hr * 0.62, 1, 1, 1, 1.06, false);
   }
   // Side locks framing face
-  addMesh(headGroup, new THREE.BoxGeometry(hr * 0.32, hr * 1.12, hr * 0.44), hairMat, -hr * 0.88, -hr * 0.24, hr * 0.24, 1, 1, 1, 1.07);
-  addMesh(headGroup, new THREE.BoxGeometry(hr * 0.32, hr * 1.12, hr * 0.44), hairMat, hr * 0.88, -hr * 0.24, hr * 0.24, 1, 1, 1, 1.07);
+  addMesh(headGroup, boxG(hr * 0.32, hr * 1.12, hr * 0.44), hairMat, -hr * 0.88, -hr * 0.24, hr * 0.24, 1, 1, 1, 1.07, false);
+  addMesh(headGroup, boxG(hr * 0.32, hr * 1.12, hr * 0.44), hairMat, hr * 0.88, -hr * 0.24, hr * 0.24, 1, 1, 1, 1.07, false);
   // Front swept bangs above eyes
-  addMesh(headGroup, new THREE.BoxGeometry(hr * 1.48, hr * 0.42, hr * 0.34), hairMat, 0, hr * 0.48, hr * 0.78, 1, 1, 1, 1.05);
+  addMesh(headGroup, boxG(hr * 1.48, hr * 0.42, hr * 0.34), hairMat, 0, hr * 0.48, hr * 0.78, 1, 1, 1, 1.05, false);
 
   // Signature character hair ornaments
   if (isDarkSeele) {
     // Dark crimson flower ornament with glowing red core
-    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.32, 10, 8), mkToon('#1f2937'), -hr * 0.78, hr * 0.72, hr * 0.42, 1.1, 1.0, 0.55, 1.08);
-    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.16, 8, 8), mkToon('#ef4444'), -hr * 0.78, hr * 0.72, hr * 0.56, 1, 1, 0.7, 1.0);
+    addMesh(headGroup, sphG(hr * 0.32, 10, 8), mkToon('#1f2937'), -hr * 0.78, hr * 0.72, hr * 0.42, 1.1, 1.0, 0.55, 1.08, false);
+    addMesh(headGroup, sphG(hr * 0.16, 8, 8), mkToon('#ef4444'), -hr * 0.78, hr * 0.72, hr * 0.56, 1, 1, 0.7, 1.0, false);
   } else if (isSeele && seeleForm === '02') {
     // Silver-white flower clip for White Seele
-    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.32, 10, 8), mkToon('#e2e8f0'), hr * 0.78, hr * 0.72, hr * 0.42, 1.1, 1.0, 0.55, 1.07);
-    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.14, 8, 8), mkToon('#3b82f6'), hr * 0.78, hr * 0.72, hr * 0.56, 1, 1, 0.7, 1.0);
+    addMesh(headGroup, sphG(hr * 0.32, 10, 8), mkToon('#e2e8f0'), hr * 0.78, hr * 0.72, hr * 0.42, 1.1, 1.0, 0.55, 1.07, false);
+    addMesh(headGroup, sphG(hr * 0.14, 8, 8), mkToon('#3b82f6'), hr * 0.78, hr * 0.72, hr * 0.56, 1, 1, 0.7, 1.0, false);
   } else if (isSeele && seeleForm === '04') {
     // Ice-blue floral crown / crystal branch for Rebirth Seele
-    addMesh(headGroup, new THREE.SphereGeometry(hr * 0.34, 10, 8), mkToon('#7dd3fc'), -hr * 0.72, hr * 0.82, hr * 0.38, 1.2, 0.95, 0.65, 1.07);
-    const branch = addMesh(headGroup, new THREE.BoxGeometry(hr * 0.16, hr * 0.95, hr * 0.16), mkToon('#e0f2fe'), -hr * 0.88, hr * 1.18, hr * 0.25, 1, 1, 1, 1.06);
+    addMesh(headGroup, sphG(hr * 0.34, 10, 8), mkToon('#7dd3fc'), -hr * 0.72, hr * 0.82, hr * 0.38, 1.2, 0.95, 0.65, 1.07, false);
+    const branch = addMesh(headGroup, boxG(hr * 0.16, hr * 0.95, hr * 0.16), mkToon('#e0f2fe'), -hr * 0.88, hr * 1.18, hr * 0.25, 1, 1, 1, 1.06, false);
     branch.rotation.z = 0.48;
   } else if (isSeele) {
     const clipMat = mkToon('#38bdf8');
-    const wingA = addMesh(headGroup, new THREE.BoxGeometry(hr * 0.46, hr * 0.28, hr * 0.12), clipMat, -hr * 0.72, hr * 0.78, hr * 0.42, 1, 1, 1, 1.08);
+    const wingA = addMesh(headGroup, boxG(hr * 0.46, hr * 0.28, hr * 0.12), clipMat, -hr * 0.72, hr * 0.78, hr * 0.42, 1, 1, 1, 1.08, false);
     wingA.rotation.z = 0.4;
-    const wingB = addMesh(headGroup, new THREE.BoxGeometry(hr * 0.42, hr * 0.24, hr * 0.12), mkToon('#a855f7'), -hr * 0.92, hr * 0.62, hr * 0.42, 1, 1, 1, 1.08);
+    const wingB = addMesh(headGroup, boxG(hr * 0.42, hr * 0.24, hr * 0.12), mkToon('#a855f7'), -hr * 0.92, hr * 0.62, hr * 0.42, 1, 1, 1, 1.08, false);
     wingB.rotation.z = -0.35;
   } else if (isEllen) {
     const ribMat = mkToon('#dc2626');
-    addMesh(headGroup, new THREE.BoxGeometry(hr * 1.15, hr * 0.24, hr * 0.22), ribMat, 0, hr * 0.92, hr * 0.24, 1, 1, 1, 1.08);
-    const maidFrill = addMesh(headGroup, new THREE.BoxGeometry(hr * 1.38, hr * 0.14, hr * 0.18), whiteMat, 0, hr * 0.76, hr * 0.48, 1, 1, 1, 1.06);
+    addMesh(headGroup, boxG(hr * 1.15, hr * 0.24, hr * 0.22), ribMat, 0, hr * 0.92, hr * 0.24, 1, 1, 1, 1.08, false);
+    const maidFrill = addMesh(headGroup, boxG(hr * 1.38, hr * 0.14, hr * 0.18), whiteMat, 0, hr * 0.76, hr * 0.48, 1, 1, 1, 1.06, false);
     void maidFrill;
   }
 

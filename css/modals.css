@@ -25,7 +25,7 @@
     pointer-events: auto;
     background: var(--panel); border: 1px solid var(--panel-border);
     border-radius: 6px; padding: 5px 10px; color: var(--text); font-size: 11.5px;
-    backdrop-filter: blur(8px); font-variant-numeric: tabular-nums;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 58vw;
   }
   #fpsInfo b { color: var(--amber); font-size: 12.5px; }
@@ -36,7 +36,7 @@
     padding: 5px 10px; border-radius: 5px;
     border: 1px solid var(--panel-border); background: #1E293B;
     color: var(--text); font-size: 11.5px; font-weight: 700; cursor: pointer;
-    backdrop-filter: blur(8px); white-space: nowrap; transition: all 0.15s;
+    white-space: nowrap; transition: all 0.15s;
   }
   .fps-pill-btn:hover { border-color: var(--amber); color: var(--amber); background: #293548; }
   .fps-pill-btn.active { background: var(--amber); border-color: var(--amber); color: #0F172A; }
@@ -50,7 +50,6 @@
     overflow-x: auto; scrollbar-width: none;
     padding: 4px 6px; border-radius: 6px;
     background: var(--panel); border: 1px solid var(--panel-border);
-    backdrop-filter: blur(8px);
     width: fit-content; max-width: calc(100% - 146px - env(safe-area-inset-left) - env(safe-area-inset-right));
     margin: 0 auto;
   }
@@ -98,7 +97,7 @@
     border-radius: 8px; border: 1px solid var(--panel-border);
     background: var(--panel); color: var(--text); font-size: 14px; font-weight: 900;
     display: flex; align-items: center; justify-content: center; cursor: pointer;
-    user-select: none; -webkit-user-select: none; backdrop-filter: blur(6px);
+    user-select: none; -webkit-user-select: none;
   }
   .fps-dir-btn:active, .fps-dir-btn.pressed { background: rgba(74, 222, 128, 0.28); border-color: var(--amber); }
   #fpsHint {
@@ -230,7 +229,7 @@
     position: absolute; right: 8px; top: 8px; z-index: 4;
     display: flex; align-items: center; gap: 3px;
     background: var(--panel); border: 1px solid var(--panel-border);
-    border-radius: 7px; padding: 3px; backdrop-filter: blur(6px);
+    border-radius: 7px; padding: 3px;
   }
   .map-z-btn {
     width: 24px; height: 24px; border-radius: 5px;
@@ -288,7 +287,6 @@
     color: var(--amber);
     font-weight: 700;
     pointer-events: auto;
-    backdrop-filter: blur(8px);
   }
   #elev3dCloseBtn {
     width: 30px; height: 30px;
@@ -325,7 +323,6 @@
     border-radius: 6px;
     background: var(--panel);
     border: 1px solid var(--panel-border);
-    backdrop-filter: blur(8px);
   }
   .e3d-btn {
     border: 1px solid var(--panel-border);

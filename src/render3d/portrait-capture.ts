@@ -1,4 +1,4 @@
-import { buildStylizedDweller3D, getSharedToonTextures } from './character-style';
+import { buildStylizedDweller3D, getSharedCharacterAssets } from './character-style';
 import { disposeObject3D } from './dispose';
 import type { CharacterStyle, DwellerState, OutfitConfig } from '../types/game';
 
@@ -136,10 +136,11 @@ export class PortraitCaptureService {
       if (actor) {
         this.scene.remove(actor);
         if (!hasGlb) {
+          const shared = getSharedCharacterAssets();
           disposeObject3D(actor, {
-            geos: new Set(),
-            mats: new Set(),
-            texs: new Set(getSharedToonTextures()),
+            geos: new Set(shared.geos),
+            mats: new Set(shared.mats),
+            texs: new Set(shared.texs),
           });
         }
       }
