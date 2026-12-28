@@ -11,6 +11,7 @@ import { mountQualityAndPwaUI } from './ui/quality-control';
 import { mountSaveManagerUI } from './ui/save-manager';
 import type { GameEventMap } from './types/game';
 import { bootVaultRuntime } from './runtime/vault-runtime.js';
+import { computeSkyWeatherState } from './core/sky-weather';
 
 // 1. Mount pinned local npm vendors (Three.js r128 + GLTFLoader + Spine 4.1.56)
 const { THREE } = initLocalVendors();
@@ -54,6 +55,7 @@ const runtime = bootVaultRuntime({
   saveRepo,
   fixedLoop,
   coreRules,
+  skyWeather: { computeSkyWeatherState },
   initialQualityTier: initialSettings.qualityTier,
   initialCharacterStyle: initialSettings.characterStyle,
 });

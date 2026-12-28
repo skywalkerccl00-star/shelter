@@ -92,10 +92,15 @@ function wrapAngleRad(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
+function turnTowardRad(current: number, target: number, alpha: number): number {
+  return wrapAngleRad(current + wrapAngleRad(target - current) * alpha);
+}
+
 /**
  * Pure 3D floor-plane room wandering controller.
  * Moves smoothly across BOTH X and Z inside room bounds at constant walking speed,
- * turns smoothly toward the movement vector, and cycles walk/idle/work/happy cleanly.
+ * turns smoothly toward the movement vector while walking, and smoothly turns back
+ * to face the player camera (yaw = 0) when paused or in non-walk states.
  */
 export function stepRoomWander3D(
   w: RoomWanderState3D,
@@ -106,6 +111,7 @@ export function stepRoomWander3D(
 ): CharacterAction {
   const rand = opts.rand || Math.random;
   const stepDt = clampVal(dt, 0, 0.1);
+  const idleTurnAlpha = Math.min(1, stepDt * 7.5);
 
   if (!w.initialized || w.roomId !== roomId) {
     w.roomId = roomId;
@@ -129,7 +135,10 @@ export function stepRoomWander3D(
   w.targetZ = clampVal(w.targetZ, bounds.minZ, bounds.maxZ);
 
   if (opts.downed) return 'downed';
-  if (opts.incident) return 'attack';
+  if (opts.incident) {
+    w.yaw = turnTowardRad(w.yaw, 0, idleTurnAlpha);
+    return 'attack';
+  }
 
   if (w.mode === 'walk') {
     const dx = w.targetX - w.x;
@@ -137,7 +146,7 @@ export function stepRoomWander3D(
     const dist = Math.hypot(dx, dz);
     w.timer -= stepDt;
     if (dist <= 0.08 || w.timer <= 0) {
-      // Arrived: pause naturally, then pick next waypoint
+      // Arrived: pause naturally, begin turning toward front camera, then pick next waypoint
       const r = rand();
       if (r < 0.65) {
         w.mode = 'idle';
@@ -149,16 +158,19 @@ export function stepRoomWander3D(
         w.mode = 'happy';
         w.timer = 1.8 + rand() * 1.0;
       }
+      w.yaw = turnTowardRad(w.yaw, 0, idleTurnAlpha);
       return w.mode;
     }
     const move = Math.min(dist, w.speed * stepDt);
     w.x = clampVal(w.x + (dx / dist) * move, bounds.minX, bounds.maxX);
     w.z = clampVal(w.z + (dz / dist) * move, bounds.minZ, bounds.maxZ);
     const wantYaw = Math.atan2(dx, dz);
-    w.yaw = wrapAngleRad(w.yaw + wrapAngleRad(wantYaw - w.yaw) * Math.min(1, stepDt * 9.0));
+    w.yaw = turnTowardRad(w.yaw, wantYaw, Math.min(1, stepDt * 9.0));
     return 'walk';
   }
 
+  // Non-walking states (idle / work / happy): smoothly face the player camera (0 rad)
+  w.yaw = turnTowardRad(w.yaw, 0, idleTurnAlpha);
   w.timer -= stepDt;
   if (w.timer <= 0) {
     const wp = pickNextWaypoint(bounds, w.x, w.z, rand);

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   BACKUP_KEYS,
+  COLS,
   LEGACY_SAVE_KEY,
   OFFLINE_MAX_SEC,
   PRE_MIGRATION_KEY,
+  ROWS,
   SAVE_KEY,
   SCHEMA_VERSION,
+  VISIBLE_ROWS,
+  getStrataForRow,
 } from '../core/config';
 import { EventBus } from '../core/event-bus';
 import { FixedTimestepLoop } from '../core/fixed-loop';
@@ -29,6 +33,29 @@ import { resolveQualityProfile } from '../render3d/quality';
 import { CHARACTER_MANIFEST_SLOTS, CHARACTER_PROFILES, UNIFIED_ACTIONS } from '../render3d/character-style';
 import { pickBakedFrameIndex, resolveSpineFrameBudget } from '../runtime/spine-sprite-cache';
 import { createRoomWanderState3D, pickYuukaAnimName, stepRoomWander3D } from '../render3d/glb-character';
+import { computeSkyWeatherState } from '../core/sky-weather';
+import {
+  DOOR_CENTER_Z_GAME,
+  DOOR_OPEN_HALF_Z,
+  canDwellerOpenDoors,
+  findSameRowWalkableSpan,
+  isAlignedWithDoorOpening,
+  isNearDoorway,
+  isNonTaskRoomType,
+  planRouteBetweenRooms,
+} from '../render3d/door-logic';
+import {
+  DAY_DURATION_SEC,
+  clockHourToDayTime,
+  createCustomSchedule,
+  createDefaultSchedules,
+  dayTimeToClock,
+  ensureSchedules,
+  getActivityAtHour,
+  resolveTargetRoomForActivity,
+  ROUTINE_BUFF_DURATION_SEC,
+  computeRoutineEfficiencyMult,
+} from '../core/schedule';
 import type { GameEventMap, GameState } from '../types/game';
 
 function makeSampleState(): GameState {
@@ -288,13 +315,13 @@ describe('Anime / Chibi Character Profiles & Settings', () => {
   it('defaults and persists UserSettings.characterStyle in SaveRepository', () => {
     const storage = createMemoryStorage();
     const repo = new SaveRepository(storage);
-    expect(repo.loadSettings().characterStyle).toBe('anime');
+    expect(repo.loadSettings().characterStyle).toBe('chibi');
 
-    repo.saveSettings({ qualityTier: 'medium', characterStyle: 'chibi', muted: true });
-    expect(repo.loadSettings()).toEqual({ qualityTier: 'medium', characterStyle: 'chibi', muted: true });
+    repo.saveSettings({ qualityTier: 'medium', characterStyle: 'anime', muted: true });
+    expect(repo.loadSettings()).toEqual({ qualityTier: 'medium', characterStyle: 'anime', muted: true });
 
     storage.setItem('vault42_settings_v1', JSON.stringify({ qualityTier: 'high', characterStyle: 'invalid' }));
-    expect(repo.loadSettings().characterStyle).toBe('anime');
+    expect(repo.loadSettings().characterStyle).toBe('chibi');
   });
 
   it('registers separate Spine manifest slots for Seele and Dark Seele', () => {
@@ -395,4 +422,230 @@ describe('Yuuka 3D GLB character integration', () => {
     expect(stepRoomWander3D(w, 10, bounds, 0.05, { downed: true, rand })).toBe('downed');
     expect(stepRoomWander3D(w, 10, bounds, 0.05, { incident: true, rand })).toBe('attack');
   });
+
+  it('smoothly rotates yaw toward 0 (front camera) via shortest path in non-walk states and preserves downed yaw', () => {
+    const bounds = { minX: -1.5, maxX: 1.5, minZ: -0.78, maxZ: 0.86 };
+
+    for (const mode of ['idle', 'work', 'happy'] as const) {
+      const w = createRoomWanderState3D(10);
+      w.initialized = true;
+      w.mode = mode;
+      w.timer = 2.0;
+      w.yaw = Math.PI * 0.9; // rear-left facing
+
+      const firstYaw = Math.abs(w.yaw);
+      const act = stepRoomWander3D(w, 10, bounds, 0.05);
+      expect(act).toBe(mode);
+      expect(Math.abs(w.yaw)).toBeLessThan(firstYaw);
+      expect(w.yaw).toBeGreaterThan(0); // shortest path from +0.9π goes downward through +π/2 toward 0
+
+      for (let i = 0; i < 30; i++) {
+        stepRoomWander3D(w, 10, bounds, 0.05);
+      }
+      expect(Math.abs(w.yaw)).toBeLessThan(0.05);
+    }
+
+    // Incident attack smoothly turns toward front (0 rad)
+    const wIncident = createRoomWanderState3D(10);
+    wIncident.initialized = true;
+    wIncident.yaw = -Math.PI * 0.6;
+    for (let i = 0; i < 30; i++) {
+      expect(stepRoomWander3D(wIncident, 10, bounds, 0.05, { incident: true })).toBe('attack');
+    }
+    expect(Math.abs(wIncident.yaw)).toBeLessThan(0.05);
+
+    // Downed preserves yaw unchanged
+    const wDowned = createRoomWanderState3D(10);
+    wDowned.initialized = true;
+    wDowned.yaw = 1.23;
+    expect(stepRoomWander3D(wDowned, 10, bounds, 0.05, { downed: true })).toBe('downed');
+    expect(wDowned.yaw).toBeCloseTo(1.23, 6);
+  });
 });
+
+describe('Sky & 3D directional lighting synchronizer', () => {
+  it('stays within calibrated sRGB lighting bounds across dawn, noon, dusk, and night', () => {
+    const samples = [0, 20, 35, 65, 72, 85, 95].map(t => computeSkyWeatherState(t, 95));
+    for (const s of samples) {
+      expect(s.ambientIntensity).toBeGreaterThanOrEqual(0.10);
+      expect(s.ambientIntensity).toBeLessThanOrEqual(0.16);
+      expect(s.keyLightIntensity).toBeGreaterThanOrEqual(0.15);
+      expect(s.keyLightIntensity).toBeLessThanOrEqual(0.26);
+      expect(s.rimLightIntensity).toBeGreaterThanOrEqual(0.05);
+      expect(s.rimLightIntensity).toBeLessThanOrEqual(0.09);
+      expect(s.sunXNorm).toBeGreaterThanOrEqual(0);
+      expect(s.sunXNorm).toBeLessThanOrEqual(1);
+      expect(s.sunYNorm).toBeGreaterThanOrEqual(0);
+      expect(s.sunYNorm).toBeLessThanOrEqual(1);
+      expect(typeof s.horizonHazeColor).toBe('string');
+      expect(s.horizonHazeColor.length).toBeGreaterThan(0);
+      expect(typeof s.duneColor).toBe('string');
+      expect(s.duneColor.length).toBeGreaterThan(0);
+      expect(s.dustAlpha).toBeGreaterThan(0);
+      expect(s.dustAlpha).toBeLessThanOrEqual(1);
+      expect(s.nightGlowFactor).toBeGreaterThanOrEqual(0);
+      expect(s.nightGlowFactor).toBeLessThanOrEqual(1);
+    }
+
+    const noon = computeSkyWeatherState(34, 95);
+    const night = computeSkyWeatherState(82, 95);
+    expect(noon.isDay).toBe(true);
+    expect(night.isDay).toBe(false);
+    expect(noon.keyLightIntensity).toBeGreaterThan(night.keyLightIntensity);
+    expect(night.starAlpha).toBeGreaterThan(noon.starAlpha);
+    expect(noon.dustAlpha).toBeGreaterThan(night.dustAlpha);
+    expect(night.nightGlowFactor).toBeGreaterThan(noon.nightGlowFactor);
+  });
+});
+
+describe('Automatic sliding doors & routing', () => {
+  it('classifies non-task rooms and enforces dweller door permissions', () => {
+    expect(isNonTaskRoomType(null)).toBe(true);
+    expect(isNonTaskRoomType('quarters')).toBe(true);
+    expect(isNonTaskRoomType('diner')).toBe(true);
+    expect(isNonTaskRoomType('storage')).toBe(true);
+    expect(isNonTaskRoomType('power')).toBe(false);
+    expect(isNonTaskRoomType('radio')).toBe(false);
+    expect(isNonTaskRoomType('medbay')).toBe(false);
+
+    // Working dweller moving inside production room cannot open doors
+    expect(canDwellerOpenDoors({ status: 'vault', downed: false }, 'power')).toBe(false);
+    expect(canDwellerOpenDoors({ status: 'vault', downed: false }, 'radio')).toBe(false);
+    // Reassigned/traveling dweller MUST be allowed to open doors even if leaving a production room
+    expect(canDwellerOpenDoors({ status: 'vault', downed: false, travelState: { targetRoomId: 2, phase: 'toTarget' } }, 'power')).toBe(true);
+    // Non-task residents can open doors to roam freely
+    expect(canDwellerOpenDoors({ status: 'vault', downed: false }, 'quarters')).toBe(true);
+    expect(canDwellerOpenDoors({ status: 'vault', downed: false }, 'diner')).toBe(true);
+    expect(canDwellerOpenDoors({ status: 'vault', downed: false }, 'storage')).toBe(true);
+    expect(canDwellerOpenDoors({ status: 'vault', downed: false }, null)).toBe(true);
+    // Downed or wasteland dwellers never open doors
+    expect(canDwellerOpenDoors({ status: 'vault', downed: true, travelState: { targetRoomId: 2, phase: 'toTarget' } }, 'quarters')).toBe(false);
+    expect(canDwellerOpenDoors({ status: 'wasteland', downed: false }, null)).toBe(false);
+  });
+
+  it('checks doorway proximity and safe pass-through alignment', () => {
+    expect(isNearDoorway(-2.0, DOOR_CENTER_Z_GAME, -2.25)).toBe(true);
+    expect(isNearDoorway(0.0, DOOR_CENTER_Z_GAME, -2.25)).toBe(false);
+    expect(isNearDoorway(-2.2, 1.5, -2.25)).toBe(false);
+    expect(isAlignedWithDoorOpening(DOOR_CENTER_Z_GAME, DOOR_CENTER_Z_GAME, DOOR_OPEN_HALF_Z)).toBe(true);
+    expect(isAlignedWithDoorOpening(DOOR_CENTER_Z_GAME + DOOR_OPEN_HALF_Z + 0.1, DOOR_CENTER_Z_GAME, DOOR_OPEN_HALF_Z)).toBe(false);
+  });
+
+  it('plans same-floor, elevator, and disconnected teleport routes accurately', () => {
+    const rooms = [
+      { id: 1, type: 'power', row: 1, col: 0, width: 2 },
+      { id: 2, type: 'elevator', row: 1, col: 2, width: 1 },
+      { id: 3, type: 'quarters', row: 1, col: 3, width: 2 },
+      { id: 4, type: 'elevator', row: 2, col: 2, width: 1 },
+      { id: 5, type: 'radio', row: 2, col: 3, width: 1 },
+      { id: 6, type: 'storage', row: 2, col: 6, width: 1 }, // disconnected island
+    ];
+
+    const span1 = findSameRowWalkableSpan(rooms, 1, 0);
+    expect(span1.minCol).toBe(0);
+    expect(span1.maxCol).toBe(5);
+    expect(span1.rooms.map(r => r.id)).toEqual([1, 2, 3]);
+
+    expect(planRouteBetweenRooms(rooms, rooms[0], rooms[2])).toEqual({ kind: 'same-floor' });
+    expect(planRouteBetweenRooms(rooms, rooms[0], rooms[4])).toEqual({ kind: 'elevator', elevatorCol: 2 });
+    expect(planRouteBetweenRooms(rooms, rooms[0], rooms[5])).toEqual({ kind: 'teleport' });
+    expect(planRouteBetweenRooms(rooms, rooms[4], rooms[5])).toEqual({ kind: 'teleport' });
+  });
+});
+
+describe('24-hour clock & ONI schedule system', () => {
+  it('round-trips clock hours and aligns sunrise to 06:00', () => {
+    expect(dayTimeToClock(0, DAY_DURATION_SEC).text).toBe('06:00');
+    expect(dayTimeToClock(clockHourToDayTime(19, DAY_DURATION_SEC), DAY_DURATION_SEC).hour).toBe(19);
+    expect(dayTimeToClock(clockHourToDayTime(23, DAY_DURATION_SEC), DAY_DURATION_SEC).hour).toBe(23);
+    expect(dayTimeToClock(clockHourToDayTime(12, DAY_DURATION_SEC), DAY_DURATION_SEC).phase).toBe('day');
+    expect(dayTimeToClock(clockHourToDayTime(19, DAY_DURATION_SEC), DAY_DURATION_SEC).phase).toBe('evening');
+    expect(dayTimeToClock(clockHourToDayTime(23, DAY_DURATION_SEC), DAY_DURATION_SEC).phase).toBe('night');
+  });
+
+  it('sets default dinner at 19:00 and sleep at 23:00 and resolves target rooms', () => {
+    const schedules = createDefaultSchedules();
+    expect(getActivityAtHour(schedules, 'default', 7)).toBe('eat');
+    expect(getActivityAtHour(schedules, 'default', 12)).toBe('work');
+    expect(getActivityAtHour(schedules, 'default', 19)).toBe('eat');
+    expect(getActivityAtHour(schedules, 'default', 21)).toBe('rest');
+    expect(getActivityAtHour(schedules, 'default', 23)).toBe('sleep');
+    expect(getActivityAtHour(schedules, 'default', 2)).toBe('sleep');
+
+    const rooms = [
+      { id: 1, type: 'power', row: 1, col: 0, width: 2 },
+      { id: 2, type: 'diner', row: 1, col: 2, width: 1 },
+      { id: 3, type: 'quarters', row: 2, col: 1, width: 2 },
+    ];
+    expect(resolveTargetRoomForActivity('work', rooms, 1)).toBe(1);
+    expect(resolveTargetRoomForActivity('eat', rooms, 1)).toBe(2);
+    expect(resolveTargetRoomForActivity('sleep', rooms, 1)).toBe(3);
+    expect(resolveTargetRoomForActivity('rest', rooms, 1)).toBe(3);
+
+    const custom = createCustomSchedule(schedules);
+    expect(custom.blocks).toHaveLength(24);
+    expect(ensureSchedules(null).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('honors per-schedule preferred diner/quarters and falls back safely', () => {
+    const rooms = [
+      { id: 1, type: 'power', row: 1, col: 0, width: 2 },
+      { id: 2, type: 'diner', row: 1, col: 2, width: 1 },
+      { id: 3, type: 'diner', row: 4, col: 2, width: 1 },
+      { id: 4, type: 'quarters', row: 2, col: 1, width: 2 },
+      { id: 5, type: 'quarters', row: 5, col: 1, width: 2 },
+    ];
+    expect(resolveTargetRoomForActivity('eat', rooms, 1, null, { preferredDinerId: 3 })).toBe(3);
+    expect(resolveTargetRoomForActivity('sleep', rooms, 1, null, { preferredQuartersId: 5 })).toBe(5);
+    expect(resolveTargetRoomForActivity('rest', rooms, 1, null, { preferredQuartersId: 5 })).toBe(5);
+    // Deleted or wrong-type preferred IDs fall back to first available matching room
+    expect(resolveTargetRoomForActivity('eat', rooms, 1, null, { preferredDinerId: 999 })).toBe(2);
+    expect(resolveTargetRoomForActivity('sleep', rooms, 1, null, { preferredQuartersId: 2 })).toBe(4);
+    // Schedule normalization preserves valid room preferences
+    const norm = ensureSchedules([{ id: 's1', name: 'A组', blocks: [], preferredDinerId: 3, preferredQuartersId: 5 }]);
+    expect(norm[0].preferredDinerId).toBe(3);
+    expect(norm[0].preferredQuartersId).toBe(5);
+  });
+
+  it('computes fed and rested routine efficiency bonuses cleanly', () => {
+    expect(computeRoutineEfficiencyMult(0, 0)).toBe(1);
+    expect(computeRoutineEfficiencyMult(ROUTINE_BUFF_DURATION_SEC, 0)).toBe(1.1);
+    expect(computeRoutineEfficiencyMult(0, ROUTINE_BUFF_DURATION_SEC)).toBe(1.12);
+    expect(computeRoutineEfficiencyMult(ROUTINE_BUFF_DURATION_SEC, ROUTINE_BUFF_DURATION_SEC)).toBe(1.22);
+  });
+});
+
+describe('10x12 underground grid expansion & strata', () => {
+  it('expands buildable capacity to 10 cols x 12 rows while preserving 4-row baseline', () => {
+    expect(COLS).toBe(10);
+    expect(ROWS).toBe(12);
+    expect(VISIBLE_ROWS).toBe(4);
+    expect(COLS * ROWS).toBe(120);
+  });
+
+  it('transitions soil strata across loam (B1-B3), shale (B4-B7), and basalt (B8-B12)', () => {
+    expect(getStrataForRow(1).zone).toBe('loam');
+    expect(getStrataForRow(3).zone).toBe('loam');
+    expect(getStrataForRow(4).zone).toBe('shale');
+    expect(getStrataForRow(7).zone).toBe('shale');
+    expect(getStrataForRow(8).zone).toBe('basalt');
+    expect(getStrataForRow(12).zone).toBe('basalt');
+    // Clamps out-of-range inputs safely
+    expect(getStrataForRow(0).zone).toBe('loam');
+    expect(getStrataForRow(99).zone).toBe('basalt');
+  });
+
+  it('supports planning routes down to deep B12 rooms and right-edge column 9', () => {
+    const rooms = [
+      { id: 1, type: 'power', row: 1, col: 0, width: 2 },
+      { id: 2, type: 'elevator', row: 1, col: 2, width: 1 },
+      { id: 3, type: 'elevator', row: 12, col: 2, width: 1 },
+      { id: 4, type: 'storage', row: 12, col: 9, width: 1 },
+    ];
+    expect(planRouteBetweenRooms(rooms, rooms[0], rooms[2])).toEqual({ kind: 'elevator', elevatorCol: 2 });
+    expect(planRouteBetweenRooms(rooms, rooms[2], rooms[3])).toEqual({ kind: 'teleport' });
+    const span = findSameRowWalkableSpan(rooms, 1, 0);
+    expect(span.maxCol).toBe(3);
+  });
+});
+

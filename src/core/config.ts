@@ -17,8 +17,55 @@ export const BACKUP_KEYS = ['vault42_bak_0', 'vault42_bak_1'] as const;
 export const PRE_MIGRATION_KEY = 'vault42_pre_migrate_v3';
 export const SETTINGS_KEY = 'vault42_settings_v1';
 
-export const COLS = 8;
-export const ROWS = 4;
+export const COLS = 10;
+export const ROWS = 12;
+export const VISIBLE_ROWS = 4;
+
+export interface StrataStyle {
+  zone: 'loam' | 'shale' | 'basalt';
+  label: string;
+  bgTop: string;
+  bgBot: string;
+  facet: string;
+  border: string;
+  speck: string;
+}
+
+/** Returns depth-graded underground soil styling for rows 1..ROWS (loam -> shale -> basalt). */
+export function getStrataForRow(row: number): StrataStyle {
+  const r = Math.max(1, Math.min(ROWS, Math.floor(row)));
+  if (r <= 3) {
+    return {
+      zone: 'loam',
+      label: '浅土层',
+      bgTop: '#3a2b1e',
+      bgBot: '#2c2017',
+      facet: 'rgba(170,130,90,0.12)',
+      border: 'rgba(168,132,96,0.18)',
+      speck: 'rgba(214,180,140,0.12)',
+    };
+  }
+  if (r <= 7) {
+    return {
+      zone: 'shale',
+      label: '页岩层',
+      bgTop: '#261e19',
+      bgBot: '#1c1816',
+      facet: 'rgba(138,124,112,0.11)',
+      border: 'rgba(136,128,120,0.17)',
+      speck: 'rgba(182,174,166,0.11)',
+    };
+  }
+  return {
+    zone: 'basalt',
+    label: '玄武岩层',
+    bgTop: '#18181b',
+    bgBot: '#121316',
+    facet: 'rgba(110,126,144,0.12)',
+    border: 'rgba(120,136,154,0.18)',
+    speck: 'rgba(148,184,212,0.14)',
+  };
+}
 export const OFFLINE_MIN_SEC = 60;
 export const OFFLINE_MAX_SEC = 8 * 3600;
 export const POWER_RECOVER_RATIO = 0.08;

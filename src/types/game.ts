@@ -155,6 +155,11 @@ export interface DwellerState {
   other: string;
   status: 'vault' | 'wasteland' | 'door';
   roomId: number | null;
+  homeRoomId?: number | null;
+  scheduleId?: string;
+  sleeping?: boolean;
+  fedTimer?: number;
+  restedTimer?: number;
   downed?: boolean;
   downedTimer?: number;
   waste?: WasteState | null;
@@ -181,6 +186,9 @@ export interface GameState {
   stim: number;
   radaway: number;
   day: number;
+  dayTime?: number;
+  pauseDrain?: boolean;
+  schedules?: unknown[];
   lunchboxes?: number;
   lastSaveTime?: number;
   rooms: RoomState[];

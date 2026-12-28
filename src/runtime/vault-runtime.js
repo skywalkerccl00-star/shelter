@@ -2,11 +2,42 @@
 import { createVault3DEngine } from "../render3d/engine.js";
 import { afterDraw } from "../render3d/quality";
 import { createSpineSpriteCache, SEELE_FORM_META } from "./spine-sprite-cache";
+import {
+  DOOR_CENTER_Z_GAME,
+  DOOR_OPEN_HALF_Z,
+  DOOR_PASS_THRESHOLD,
+  WALL_HALF_THICK,
+  PLAYER_RADIUS,
+  isNonTaskRoomType,
+  isAlignedWithDoorOpening,
+  findRoomAtCell,
+  findSameRowWalkableSpan,
+  planRouteBetweenRooms,
+} from "../render3d/door-logic";
+import {
+  DAY_DURATION_SEC,
+  SCHEDULE_ACTIVITIES,
+  ACTIVITY_ORDER,
+  createDefaultSchedules,
+  ensureSchedules,
+  dayTimeToClock,
+  clockHourToDayTime,
+  getDwellerSchedule,
+  getActivityAtHour,
+  resolveTargetRoomForActivity,
+  createCustomSchedule,
+  ROUTINE_BUFF_DURATION_SEC,
+  computeRoutineEfficiencyMult,
+} from "../core/schedule";
+import {
+  COLS,
+  ROWS,
+  VISIBLE_ROWS,
+  getStrataForRow,
+} from "../core/config";
 
-export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, initialQualityTier, initialCharacterStyle }) {
+export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, skyWeather, initialQualityTier, initialCharacterStyle }) {
 // ==================== CONFIG ====================
-  const COLS = 8;
-  const ROWS = 4;
   const SAVE_KEY = 'vault42_landscape_v3';
 
   const ROOM_TYPES = {
@@ -145,18 +176,23 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   let incidentTimer = 50;
   let visitorTimer = 34;
   let saveTimer = 0;
-  let questCollapsed = false;
+  let questCollapsed = true;
   let powerOnline = true;
   let pendingOfflineReport = null;
   let loadedFromSave = false;
+  let observerMode = false;
+  let activeResPopover = null;
   const OFFLINE_MAX_SEC = 8 * 3600;
   const OFFLINE_MIN_SEC = 60;
 
   // UI Interaction
   let buildType = null;
+  let pendingBuildCell = null;
   let selectedRoomId = null;
   let selectedDwellerId = null;
   let draggingDwellerId = null;
+  let pendingDwellerId = null;
+  let dwellerHoldTimer = null;
   let gearTargetDwellerId = null;
   let pointerX = 0, pointerY = 0;
   let hoverCell = null;
@@ -168,14 +204,22 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   let tracers = []; // bullet laser lines
   let dust = [];
   let cameraShake = 0;
-  const cam = { x: 0, y: 0, zoom: 1, minZ: 0.55, maxZ: 2.5 };
+  const cam = { x: 0, y: 0, zoom: 1, minZ: 0.35, maxZ: 2.5 };
+
+  function getBuiltFocusRow() {
+    if (typeof state === 'undefined' || !state.rooms || !state.rooms.length) return Math.min(ROWS, 3);
+    const maxOccupied = Math.max(1, ...state.rooms.map(r => r.row || 0));
+    return Math.min(ROWS, Math.max(3, maxOccupied + 1));
+  }
 
   function clampCam() {
-    const maxPanX = Math.max(layout.canvasW * 0.65, layout.cellW * COLS * 0.65);
-    const maxR = (typeof state !== 'undefined' && state.rooms && state.rooms.length) ? Math.max(ROWS - 1, ...state.rooms.map(r => r.row)) : ROWS - 1;
-    const maxPanY = Math.max(layout.canvasH * 0.55, layout.cellH * (maxR + 1.5) * 0.85);
+    const gridW = layout.cellW * COLS;
+    const maxPanX = Math.max(layout.canvasW * 0.6, gridW * 0.62);
+    const minCamY = -Math.max(layout.canvasH * 0.38, layout.groundY * 0.65);
+    const pitBottomY = layout.groundY + ROWS * layout.cellH;
+    const maxCamY = Math.max(layout.canvasH * 0.55, (pitBottomY + layout.cellH * 0.85) - layout.canvasH * 0.5);
     cam.x = clamp(cam.x, -maxPanX, maxPanX);
-    cam.y = clamp(cam.y, -maxPanY, maxPanY);
+    cam.y = clamp(cam.y, minCamY, maxCamY);
   }
 
   function setZoom(nextZ, anchorSX = layout.canvasW * 0.5, anchorSY = layout.canvasH * 0.5) {
@@ -402,6 +446,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       makeDweller({ name:'周铭', gender:'M', status:'door', roomId:null, weapon:'shotgun', special:{ S:4,P:4,E:4,C:2,I:3,A:3,L:3 } })
     ];
 
+    for (const d of dwellers) {
+      d.homeRoomId = d.roomId ?? null;
+      d.scheduleId = 'default';
+      d.scheduleActivity = 'work';
+      d.sleeping = false;
+    }
+
     state = {
       power: 88, food: 78, water: 78, caps: 480, stim: 4, radaway: 3,
       lunchboxes: 1,
@@ -412,7 +463,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       unlockedOutposts: [],
       quests: makeQuests(),
       rooms, dwellers, nextId,
-      day: 1, dayTime: 0, elevatorY: 1,
+      schedules: createDefaultSchedules(),
+      pauseDrain: true,
+      day: 1, dayTime: clockHourToDayTime(8, DAY_DURATION_SEC), elevatorY: 1,
       raidersActive: false
     };
     computeCaps();
@@ -444,6 +497,24 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     state.unlockedOutposts = state.unlockedOutposts || [];
     state.quests = state.quests || makeQuests();
     if (typeof state.radaway !== 'number') state.radaway = 3;
+    if (typeof state.pauseDrain !== 'boolean') state.pauseDrain = true;
+    state.schedules = ensureSchedules(state.schedules);
+    // Finalize any in-flight reassignment from a previous session cleanly at the destination room
+    for (const d of state.dwellers) {
+      if (d.pendingRoomId != null) {
+        if (state.rooms.some(r => r.id === d.pendingRoomId)) d.roomId = d.pendingRoomId;
+        d.pendingRoomId = null;
+      }
+      if (d.homeRoomId == null && d.roomId != null) d.homeRoomId = d.roomId;
+      if (!d.scheduleId || !state.schedules.some(s => s.id === d.scheduleId)) d.scheduleId = state.schedules[0].id;
+      d.sleeping = false;
+      d.fedTimer = typeof d.fedTimer === 'number' ? Math.max(0, d.fedTimer) : 0;
+      d.restedTimer = typeof d.restedTimer === 'number' ? Math.max(0, d.restedTimer) : 0;
+      d.travelState = null;
+      d.roaming = false;
+      d.roamTargetX = null;
+      d.worldRow = null;
+    }
     nextId = state.nextId || (Math.max(10, ...state.rooms.map(r => r.id), ...state.dwellers.map(d => d.id)) + 1);
     computeCaps();
     powerOnline = state.power > 0.5;
@@ -508,7 +579,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
 
   const getRoomById = id => state.rooms.find(r => r.id === id) || null;
   const getRoomAt = (row, col) => state.rooms.find(r => r.row === row && col >= r.col && col < r.col + r.width) || null;
-  const getDwellersInRoom = roomId => state.dwellers.filter(d => d.status === 'vault' && d.roomId === roomId);
+  const getDwellersInRoom = roomId => state.dwellers.filter(d => d.status === 'vault' && !d.travelState && d.roomId === roomId);
+  const getReservedWorkersInRoom = roomId => state.dwellers.filter(d => d.status === 'vault' && ((d.homeRoomId ?? d.roomId) === roomId || d.pendingRoomId === roomId));
   const getRoomMaxWorkers = room => (room.type === 'elevator' || room.type === 'door') ? 0 : room.width * 2;
 
   function getRoomYield(room) {
@@ -530,15 +602,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     if (!workers.length) return 0;
     const statSum = workers.reduce((s, d) => s + effStat(d, cfg.stat), 0);
     const petBonus = workers.reduce((s, d) => s + (getPet(d.pet).prod || 0) + (getOther(d.other).prod || 0), 0);
-    return (0.55 + statSum * 0.14 + (room.level - 1) * 0.2) * (1 + petBonus);
+    const routineMult = workers.reduce((s, d) => s + computeRoutineEfficiencyMult(d.fedTimer, d.restedTimer), 0) / workers.length;
+    return (0.55 + statSum * 0.14 + (room.level - 1) * 0.2) * (1 + petBonus) * routineMult;
   }
 
   function getNetResourceRates() {
     const activePop = state.dwellers.filter(d => d.status === 'vault').length;
     const hasPower = isPowerOnline();
-    const drainPower = state.rooms.reduce((s, r) => s + (ROOM_TYPES[r.type].powerUse || 0) * r.width, 0) * 0.34;
-    const drainFood = activePop * 0.22;
-    const drainWater = activePop * 0.22;
+    const drainPaused = Boolean(state.pauseDrain);
+    const drainPower = drainPaused ? 0 : state.rooms.reduce((s, r) => s + (ROOM_TYPES[r.type].powerUse || 0) * r.width, 0) * 0.34;
+    const drainFood = drainPaused ? 0 : activePop * 0.22;
+    const drainWater = drainPaused ? 0 : activePop * 0.22;
     let prodPower = 0, prodFood = 0, prodWater = 0;
     for (const r of state.rooms) {
       const cfg = ROOM_TYPES[r.type];
@@ -594,7 +668,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
           a.level = Math.max(a.level, b.level);
           a.ready = a.ready || b.ready;
           a.progress = Math.max(a.progress, b.progress);
-          for (const d of state.dwellers) if (d.roomId === b.id) d.roomId = a.id;
+          for (const d of state.dwellers) {
+            if (d.roomId === b.id) d.roomId = a.id;
+            if (d.pendingRoomId === b.id) d.pendingRoomId = a.id;
+            if (d.travelState && d.travelState.targetRoomId === b.id) d.travelState.targetRoomId = a.id;
+          }
           state.rooms = state.rooms.filter(r => r.id !== b.id);
           if (selectedRoomId === b.id) selectedRoomId = a.id;
           const c = roomCenterWorld(a);
@@ -769,11 +847,92 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     const refund = Math.round(ROOM_TYPES[room.type].cost * room.width * 0.4);
     state.caps += refund;
     const fb = state.rooms.find(r => r.type === 'quarters' && r.id !== room.id) || state.rooms.find(r => r.type === 'power' && r.id !== room.id);
-    for (const d of state.dwellers) if (d.roomId === room.id) d.roomId = fb ? fb.id : null;
+    for (const d of state.dwellers) {
+      if (d.roomId === room.id) d.roomId = fb ? fb.id : null;
+      if (d.pendingRoomId === room.id) {
+        d.pendingRoomId = null;
+        d.travelState = null;
+        d.worldRow = null;
+      }
+      if (d.travelState && d.travelState.targetRoomId === room.id) {
+        d.travelState = null;
+        d.pendingRoomId = null;
+        d.worldRow = null;
+      }
+    }
     state.rooms = state.rooms.filter(r => r.id !== room.id);
     selectedRoomId = null; closeInspector();
     toast(`已拆除房间，返还 ${refund} 💰`);
     sfx.click(); computeCaps(); updateUI(); saveGame();
+  }
+
+  function startDwellerTravel(d, targetRoomId, reason = 'manual') {
+    const targetRoom = getRoomById(targetRoomId);
+    if (!d || !targetRoom) {
+      if (d) {
+        d.roomId = targetRoomId || null;
+        if (reason === 'manual') d.homeRoomId = targetRoomId || null;
+        d.pendingRoomId = null;
+        d.travelState = null;
+        d.roaming = false;
+        d.roamTargetX = null;
+        d.worldRow = null;
+        d.sleeping = false;
+      }
+      return;
+    }
+    if (reason === 'manual') {
+      d.homeRoomId = targetRoom.id;
+      d.sleeping = false;
+    }
+    // Determine starting room from current world coordinate if possible (for mid-walk reassignments)
+    let fromRoom = null;
+    if (typeof d.x === 'number' && layout && layout.cellW > 0) {
+      const colFloat = Math.floor((d.x - layout.x0) / layout.cellW);
+      const curRow = typeof d.worldRow === 'number'
+        ? Math.round(d.worldRow)
+        : (getRoomById(d.roomId)?.row ?? targetRoom.row);
+      fromRoom = findRoomAtCell(state.rooms, curRow, colFloat);
+    }
+    if (!fromRoom) fromRoom = getRoomById(d.roomId);
+
+    d.status = 'vault';
+    d.roaming = false;
+    d.roamTargetX = null;
+    d.sleeping = false;
+
+    const plan = planRouteBetweenRooms(state.rooms, fromRoom, targetRoom);
+    if (plan.kind === 'teleport' || !fromRoom || !Number.isFinite(d.x)) {
+      d.roomId = targetRoom.id;
+      d.pendingRoomId = reason === 'manual' ? null : d.pendingRoomId;
+      d.travelState = null;
+      d.worldRow = null;
+      if (reason === 'schedule' && d.scheduleActivity === 'sleep') d.sleeping = true;
+      return;
+    }
+    // Already inside the destination room and not crossing rooms
+    if (fromRoom.id === targetRoom.id && !d.travelState) {
+      d.roomId = targetRoom.id;
+      if (reason === 'manual') d.pendingRoomId = null;
+      d.travelState = null;
+      d.worldRow = null;
+      if (reason === 'schedule' && d.scheduleActivity === 'sleep') d.sleeping = true;
+      return;
+    }
+    if (reason === 'manual') d.pendingRoomId = targetRoom.id;
+    d.worldRow = fromRoom.row;
+    if (plan.kind === 'same-floor') {
+      d.travelState = { targetRoomId: targetRoom.id, phase: 'toTarget', reason };
+    } else {
+      d.travelState = {
+        targetRoomId: targetRoom.id,
+        elevatorCol: plan.elevatorCol,
+        fromRow: fromRoom.row,
+        toRow: targetRoom.row,
+        phase: 'toElev',
+        reason,
+      };
+    }
   }
 
   function assignDwellerToRoom(dwellerId, roomId) {
@@ -783,22 +942,29 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     if (room.type === 'elevator') { toast('不能指派到电梯井', 'warn'); return; }
     if (room.type === 'door') {
       // Allow moving to vault door to guard against raiders!
-      d.roomId = room.id; d.status = 'vault';
-      toast(`🛡️ ${d.name} 前往避难所大门执勤警戒！`);
-      selectedDwellerId = null; draggingDwellerId = null; sfx.click(); updateUI(); return;
+      startDwellerTravel(d, room.id, 'manual');
+      toast(`🛡️ ${d.name} 正在前往避难所大门执勤警戒！`);
+      selectedDwellerId = null; draggingDwellerId = null; sfx.click(); updateUI(); saveGame(); return;
     }
-    const workers = getDwellersInRoom(room.id);
+    const curAssigned = d.pendingRoomId ?? d.homeRoomId ?? d.roomId;
+    if (curAssigned === room.id && d.roomId === room.id && !d.travelState) {
+      selectedDwellerId = null; draggingDwellerId = null; return;
+    }
+    const workers = getReservedWorkersInRoom(room.id).filter(w => w.id !== d.id);
     const maxW = getRoomMaxWorkers(room);
-    if (d.roomId !== room.id && workers.length >= maxW) {
-      const old = d.roomId;
+    if (curAssigned !== room.id && workers.length >= maxW) {
+      const oldRoomId = curAssigned;
       const swapped = workers[0];
-      swapped.roomId = old; d.roomId = room.id;
-      toast(`🔄 ${d.name} 与 ${swapped.name} 互换岗位`);
+      startDwellerTravel(swapped, oldRoomId, 'manual');
+      startDwellerTravel(d, room.id, 'manual');
+      toast(`🔄 ${d.name} 正与 ${swapped.name} 互换岗位`);
     } else {
-      d.roomId = room.id;
-      toast(`✅ ${d.name} 已前往 ${ROOM_TYPES[room.type].name}`);
+      startDwellerTravel(d, room.id, 'manual');
+      const viaElev = d.travelState && d.travelState.phase === 'toElev';
+      toast(viaElev
+        ? `🛗 ${d.name} 正在前往电梯，到达${ROOM_TYPES[room.type].name}后开始工作`
+        : `🚶 ${d.name} 正在前往 ${ROOM_TYPES[room.type].name}`);
     }
-    d.status = 'vault';
     d.say = pick(SPEECH_LINES[room.type] || ['收到！']);
     d.sayTimer = 2.6;
     sfx.click();
@@ -812,12 +978,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     const maxR = getMaxResources();
     const curPop = state.dwellers.filter(x => x.status !== 'door').length;
     if (curPop >= maxR.pop) { sfx.error(); toast(`人口已满 (${curPop}/${maxR.pop})！请扩建宿舍`, 'danger'); return; }
-    const target = state.rooms.find(r => r.type !== 'door' && r.type !== 'elevator' && getDwellersInRoom(r.id).length < getRoomMaxWorkers(r))
+    const target = state.rooms.find(r => r.type !== 'door' && r.type !== 'elevator' && getReservedWorkersInRoom(r.id).length < getRoomMaxWorkers(r))
       || state.rooms.find(r => r.type === 'quarters') || state.rooms.find(r => r.type === 'power');
     d.status = 'vault';
-    d.roomId = target ? target.id : null;
+    d.roomId = state.rooms.find(r => r.type === 'door')?.id ?? (target ? target.id : null);
     d.x = layout.x0 + 0.5 * layout.cellW;
     d.y = layout.groundY - 6;
+    if (target) startDwellerTravel(d, target.id);
     d.say = '太好了！这里好安全！';
     d.sayTimer = 3.5;
     doorOpenAnim = 1;
@@ -1375,6 +1542,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
               </div>
               <div style="font-size:10px;color:#b7d7bc;">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · 辐${Math.round(d.rad)}%` : ''}</div>
             <div style="font-size:10px;color:var(--amber);">EXP ${Math.round(d.xp)}/${d.level * 50}</div>
+            ${((d.fedTimer || 0) > 0 || (d.restedTimer || 0) > 0) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:1px">${(d.fedTimer || 0) > 0 ? `<span class="sched-buff-tag fed">🍖 饱腹 +10%</span>` : ''}${(d.restedTimer || 0) > 0 ? `<span class="sched-buff-tag rested">💤 精力 +12%</span>` : ''}</div>` : ''}
             ${(() => {
               const cs = getCombatStats(d);
               const tColor = cs.atkType === '能量' ? '#38bdf8' : '#fbbf24';
@@ -1673,15 +1841,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     timeAcc += sdt;
 
     state.dayTime += sdt;
-    if (state.dayTime >= 95) { state.dayTime = 0; state.day++; toast(`🌅 第 ${state.day} 天到来`); }
+    if (state.dayTime >= DAY_DURATION_SEC) { state.dayTime -= DAY_DURATION_SEC; state.day++; toast(`🌅 第 ${state.day} 天到来`); }
 
     const activePop = state.dwellers.filter(d => d.status === 'vault').length;
     const maxR = getMaxResources();
 
-    const powerDrain = state.rooms.reduce((s, r) => s + (ROOM_TYPES[r.type].powerUse || 0) * r.width, 0) * 0.34;
-    state.power = Math.max(0, state.power - powerDrain * sdt);
-    state.food  = Math.max(0, state.food  - activePop * 0.22 * sdt);
-    state.water = Math.max(0, state.water - activePop * 0.22 * sdt);
+    if (!state.pauseDrain) {
+      const powerDrain = state.rooms.reduce((s, r) => s + (ROOM_TYPES[r.type].powerUse || 0) * r.width, 0) * 0.34;
+      state.power = Math.max(0, state.power - powerDrain * sdt);
+      state.food  = Math.max(0, state.food  - activePop * 0.22 * sdt);
+      state.water = Math.max(0, state.water - activePop * 0.22 * sdt);
+    }
 
     const hasPower = isPowerOnline();
     const hasRadio = state.rooms.some(r => r.type === 'radio' && getDwellersInRoom(r.id).length > 0 && hasPower);
@@ -1785,13 +1955,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       }
     }
 
-    // Dwellers
+    // Dwellers & ONI-style daily schedule dispatcher
+    const clockNow = dayTimeToClock(state.dayTime, DAY_DURATION_SEC);
+    const schedules = ensureSchedules(state.schedules);
     for (const d of state.dwellers) {
       if (d.sayTimer > 0) d.sayTimer -= dt;
       if (d.status === 'vault') {
         if (d.downed) {
+          d.sleeping = false;
           const rCur = getRoomById(d.roomId);
-          if ((!rCur || !rCur.incident) && state.food > 5 && state.water > 5) {
+          if ((!rCur || !rCur.incident) && (state.pauseDrain || (state.food > 5 && state.water > 5))) {
             d.downedTimer = (d.downedTimer || 0) + sdt;
             if (d.downedTimer >= 35) {
               d.downed = false;
@@ -1801,46 +1974,270 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
             }
           }
         } else {
-          if (state.food <= 0.1) {
+          if (!state.pauseDrain && state.food <= 0.1) {
             d.hp = Math.max(0, d.hp - 1.4 * sdt);
             if (d.hp <= 0) downDweller(d, '饥饿');
           }
-          if (state.water <= 0.1) d.rad = Math.min(50, d.rad + 1.1 * sdt);
+          if (!state.pauseDrain && state.water <= 0.1) d.rad = Math.min(50, d.rad + 1.1 * sdt);
           else if (d.rad > 0) d.rad = Math.max(0, d.rad - 0.5 * sdt);
-          const targetH = (state.food > 8 && state.water > 8 && hasPower) ? (hasRadio ? 99 : 92) : 42;
+          const buffHappyBonus = ((d.fedTimer || 0) > 0 ? 4 : 0) + ((d.restedTimer || 0) > 0 ? 4 : 0);
+          const targetH = Math.min(100, ((state.pauseDrain || (state.food > 8 && state.water > 8 && hasPower)) ? (hasRadio ? 95 : 88) : 42) + buffHappyBonus);
           d.happy += (targetH - d.happy) * Math.min(1, sdt * 0.06);
-          d.walkPhase += sdt * 2.3;
-        }
+          if ((d.fedTimer || 0) > 0) d.fedTimer = Math.max(0, d.fedTimer - sdt);
+          if ((d.restedTimer || 0) > 0) d.restedTimer = Math.max(0, d.restedTimer - sdt);
+          if (!d.sleeping) d.walkPhase += sdt * 2.3;
 
-        const r = getRoomById(d.roomId);
-        if (r) {
-          const rx = layout.x0 + r.col * layout.cellW + 18;
-          const rw = Math.max(10, r.width * layout.cellW - 36);
-          const ty = r.row === 0 ? layout.groundY - 6 : layout.groundY + r.row * layout.cellH - 6;
-          const drivenBy3DWander = isYuukaGLBReady?.() && (d.uniqueLook === 'yuuka' || d.name === '优香');
-          if (!d.downed && !drivenBy3DWander) {
-            d.moodTick -= sdt;
-            if (d.moodTick <= 0) {
-              d.moodTick = rand(4.5, 9.5);
-              d.targetX = rx + Math.random() * rw;
-              if (Math.random() < 0.14 && !d.sayTimer) {
-                d.say = pick(r.incident ? SPEECH_LINES.incident : (SPEECH_LINES[r.type] || ['真不错']));
-                d.sayTimer = 2.8;
+          // Evaluate schedule block for current hour (only overrides when not manually traveling or defending an incident)
+          if (d.homeRoomId == null && d.roomId != null) d.homeRoomId = d.roomId;
+          const dwSched = getDwellerSchedule(schedules, d.scheduleId);
+          const curAct = getActivityAtHour(schedules, d.scheduleId, clockNow.hour);
+          const prevAct = d.scheduleActivity;
+          d.scheduleActivity = curAct;
+          const curRoomObj = getRoomById(d.roomId);
+          const inIncidentRoom = Boolean(curRoomObj && curRoomObj.incident);
+          if (!inIncidentRoom && !(d.travelState && d.travelState.reason === 'manual')) {
+            const wantRoomId = resolveTargetRoomForActivity(curAct, state.rooms, d.homeRoomId ?? d.roomId, d.roomId, dwSched);
+            const alreadyTravelingThere = Boolean(d.travelState && d.travelState.targetRoomId === wantRoomId);
+            if (wantRoomId != null && d.roomId !== wantRoomId && !alreadyTravelingThere) {
+              const sameDestRoom = d.travelState ? false : (d.roomId === wantRoomId);
+              if (!sameDestRoom) {
+                startDwellerTravel(d, wantRoomId, 'schedule');
+                if (prevAct !== curAct && !d.sayTimer) {
+                  d.say = curAct === 'eat' ? '开饭啦！' : (curAct === 'sleep' ? '困了，去睡啦' : (curAct === 'rest' ? '休息一会儿～' : '上班打卡！'));
+                  d.sayTimer = 2.6;
+                }
               }
             }
-          } else if (!d.downed && drivenBy3DWander) {
-            d.moodTick -= sdt;
-            if (d.moodTick <= 0) {
-              d.moodTick = rand(5.5, 10.5);
-              if (Math.random() < 0.18 && !d.sayTimer) {
-                d.say = pick(r.incident ? SPEECH_LINES.incident : (SPEECH_LINES[r.type] || ['计算完毕！']));
-                d.sayTimer = 2.8;
+            if (!d.travelState && (wantRoomId == null || d.roomId === wantRoomId)) {
+              if (curAct === 'sleep') {
+                d.sleeping = true;
+                d.restedTimer = ROUTINE_BUFF_DURATION_SEC;
+                d.hp = Math.min(d.maxHp, d.hp + 1.8 * sdt);
+                d.happy = Math.min(100, d.happy + 0.7 * sdt);
+              } else if (curAct === 'eat') {
+                d.sleeping = false;
+                d.fedTimer = ROUTINE_BUFF_DURATION_SEC;
+                d.hp = Math.min(d.maxHp, d.hp + 0.5 * sdt);
+                d.happy = Math.min(100, d.happy + 0.9 * sdt);
+              } else if (curAct === 'rest') {
+                d.sleeping = false;
+                d.happy = Math.min(100, d.happy + 0.5 * sdt);
+              } else {
+                d.sleeping = false;
               }
             }
           }
-          if (!d.x) { d.x = d.targetX || rx + rw * 0.5; d.targetX = d.x; d.y = ty; }
-          if (!d.downed && !drivenBy3DWander) d.x += (d.targetX - d.x) * Math.min(1, sdt * 0.85);
-          d.y += (ty - d.y) * Math.min(1, sdt * 2.0);
+        }
+
+        const walkSpeedPx = Math.max(48, layout.cellW * 0.62);
+        const fpsHoldingElev = Boolean(fpsState && fpsState.open && (fpsState.ridingElev || getRoomById(fpsState.roomId)?.type === 'elevator'));
+
+        if (d.travelState && !d.downed) {
+          const ts = d.travelState;
+          const targetRm = getRoomById(ts.targetRoomId);
+          if (!targetRm) {
+            d.travelState = null;
+            d.pendingRoomId = null;
+            d.worldRow = null;
+          } else {
+            const finishArrival = () => {
+              const reason = ts.reason || 'manual';
+              d.roomId = targetRm.id;
+              if (reason === 'manual') d.pendingRoomId = null;
+              d.travelState = null;
+              d.roaming = false;
+              d.roamTargetX = null;
+              d.worldRow = null;
+              d.sleeping = (reason === 'schedule' && d.scheduleActivity === 'sleep');
+              d.say = d.sleeping
+                ? '晚安 💤'
+                : (reason === 'schedule' && d.scheduleActivity === 'eat'
+                    ? pick(['晚饭真香！', '能量补满～', '开动！'])
+                    : pick(SPEECH_LINES[targetRm.type] || ['已就位！']));
+              d.sayTimer = 2.4;
+              if (selectedRoomId === targetRm.id || selectedRoomId === d.roomId) renderInspector();
+              updateUI();
+              saveGame();
+            };
+
+            if (!Number.isFinite(d.x)) {
+              const c = roomCenterWorld(targetRm);
+              d.x = c.x; d.targetX = c.x; d.y = c.y;
+            }
+
+            if (ts.phase === 'toTarget') {
+              const destX = layout.x0 + (targetRm.col + targetRm.width * 0.5) * layout.cellW;
+              const destY = targetRm.row === 0 ? layout.groundY - 6 : layout.groundY + targetRm.row * layout.cellH - 6;
+              d.worldRow = targetRm.row;
+              d.targetX = destX;
+              const dx = destX - d.x;
+              if (Math.abs(dx) <= Math.max(6, walkSpeedPx * sdt)) {
+                d.x = destX;
+                d.y = destY;
+                finishArrival();
+              } else {
+                const step = Math.sign(dx) * walkSpeedPx * sdt;
+                d.x += step;
+                d.dir = Math.sign(dx);
+                d.y += (destY - d.y) * Math.min(1, sdt * 6.0);
+              }
+            } else if (ts.phase === 'toElev') {
+              const elevX = layout.x0 + (ts.elevatorCol + 0.5) * layout.cellW;
+              const elevY = ts.fromRow === 0 ? layout.groundY - 6 : layout.groundY + ts.fromRow * layout.cellH - 6;
+              d.worldRow = ts.fromRow;
+              d.targetX = elevX;
+              const dx = elevX - d.x;
+              // Stop right outside the elevator cab center if cab isn't here yet
+              const cabHere = Math.abs(state.elevatorY - ts.fromRow) < 0.14;
+              const stopDist = cabHere ? Math.max(6, walkSpeedPx * sdt) : Math.max(layout.cellW * 0.28, 22);
+              if (Math.abs(dx) <= stopDist) {
+                d.x = cabHere ? elevX : (elevX - Math.sign(dx || 1) * stopDist);
+                d.y = elevY;
+                ts.phase = 'waitElev';
+                if (!fpsHoldingElev && !elev3d.modalOpen) state.elevatorTargetRow = ts.fromRow;
+              } else {
+                d.x += Math.sign(dx) * walkSpeedPx * sdt;
+                d.dir = Math.sign(dx);
+                d.y += (elevY - d.y) * Math.min(1, sdt * 6.0);
+              }
+            } else if (ts.phase === 'waitElev') {
+              d.worldRow = ts.fromRow;
+              const elevX = layout.x0 + (ts.elevatorCol + 0.5) * layout.cellW;
+              if (!fpsHoldingElev && !elev3d.modalOpen && state.elevatorTargetRow !== ts.fromRow) {
+                state.elevatorTargetRow = ts.fromRow;
+              }
+              if (Math.abs(state.elevatorY - ts.fromRow) < 0.14) {
+                d.targetX = elevX;
+                const dx = elevX - d.x;
+                if (Math.abs(dx) <= Math.max(8, walkSpeedPx * sdt)) {
+                  d.x = elevX;
+                  ts.phase = 'inElev';
+                  if (!fpsHoldingElev && !elev3d.modalOpen) state.elevatorTargetRow = ts.toRow;
+                } else {
+                  d.x += Math.sign(dx) * walkSpeedPx * sdt;
+                  d.dir = Math.sign(dx);
+                }
+              }
+            } else if (ts.phase === 'inElev') {
+              const elevX = layout.x0 + (ts.elevatorCol + 0.5) * layout.cellW;
+              d.x = elevX;
+              d.targetX = elevX;
+              d.worldRow = state.elevatorY;
+              d.y = state.elevatorY === 0 ? layout.groundY - 6 : layout.groundY + state.elevatorY * layout.cellH - 6;
+              if (!fpsHoldingElev && !elev3d.modalOpen && state.elevatorTargetRow !== ts.toRow) {
+                state.elevatorTargetRow = ts.toRow;
+              }
+              if (Math.abs(state.elevatorY - ts.toRow) < 0.12) {
+                d.worldRow = ts.toRow;
+                ts.phase = 'toTarget';
+                // Release manual elevator target if no other traveler or FPS player is using it
+                const otherElevUser = state.dwellers.some(o => o !== d && o.travelState && (o.travelState.phase === 'waitElev' || o.travelState.phase === 'inElev'));
+                if (!otherElevUser && !fpsHoldingElev && !elev3d.modalOpen && state.elevatorTargetRow === ts.toRow) {
+                  state.elevatorTargetRow = null;
+                }
+              }
+            }
+          }
+        } else {
+          const r = getRoomById(d.roomId);
+          if (r) {
+            const rx = layout.x0 + r.col * layout.cellW + 18;
+            const rw = Math.max(10, r.width * layout.cellW - 36);
+            const ty = r.row === 0 ? layout.groundY - 6 : layout.groundY + r.row * layout.cellH - 6;
+            const canFreeRoam = isNonTaskRoomType(r.type) && !r.incident && !d.sleeping && d.scheduleActivity !== 'eat';
+            const drivenBy3DWander = !d.roaming && !d.sleeping && isYuukaGLBReady?.() && (d.uniqueLook === 'yuuka' || d.name === '优香');
+
+            if ((!canFreeRoam || d.sleeping) && d.roaming) {
+              d.roaming = false;
+              d.roamTargetX = null;
+              d.worldRow = null;
+            }
+
+            if (!d.downed && !drivenBy3DWander) {
+              d.moodTick -= sdt;
+              if (d.moodTick <= 0) {
+                d.moodTick = rand(4.5, 9.5);
+                if (canFreeRoam && Math.random() < 0.45) {
+                  const span = findSameRowWalkableSpan(state.rooms, r.row, r.col);
+                  const roamCandidates = span.rooms.filter(cr => cr.type !== 'elevator');
+                  if (roamCandidates.length > 1) {
+                    const pickRm = pick(roamCandidates);
+                    if (pickRm.id !== r.id) {
+                      const prx = layout.x0 + pickRm.col * layout.cellW + 22;
+                      const prw = Math.max(10, pickRm.width * layout.cellW - 44);
+                      d.roaming = true;
+                      d.roamTargetX = prx + Math.random() * prw;
+                      d.worldRow = r.row;
+                      d.targetX = d.roamTargetX;
+                    } else {
+                      d.roaming = true;
+                      d.roamTargetX = rx + Math.random() * rw;
+                      d.worldRow = r.row;
+                      d.targetX = d.roamTargetX;
+                    }
+                  } else {
+                    d.roaming = false;
+                    d.roamTargetX = null;
+                    d.worldRow = null;
+                    d.targetX = rx + Math.random() * rw;
+                  }
+                } else {
+                  d.roaming = false;
+                  d.roamTargetX = null;
+                  d.worldRow = null;
+                  d.targetX = rx + Math.random() * rw;
+                }
+                if (Math.random() < 0.14 && !d.sayTimer) {
+                  d.say = pick(r.incident ? SPEECH_LINES.incident : (SPEECH_LINES[r.type] || ['真不错']));
+                  d.sayTimer = 2.8;
+                }
+              }
+            } else if (!d.downed && drivenBy3DWander) {
+              d.moodTick -= sdt;
+              if (d.moodTick <= 0) {
+                d.moodTick = rand(5.5, 10.5);
+                if (canFreeRoam && Math.random() < 0.35) {
+                  const span = findSameRowWalkableSpan(state.rooms, r.row, r.col);
+                  const otherRooms = span.rooms.filter(cr => cr.type !== 'elevator' && cr.id !== r.id);
+                  if (otherRooms.length > 0) {
+                    const pickRm = pick(otherRooms);
+                    const prx = layout.x0 + pickRm.col * layout.cellW + 22;
+                    const prw = Math.max(10, pickRm.width * layout.cellW - 44);
+                    d.roaming = true;
+                    d.roamTargetX = prx + Math.random() * prw;
+                    d.worldRow = r.row;
+                    d.targetX = d.roamTargetX;
+                  }
+                }
+                if (Math.random() < 0.18 && !d.sayTimer) {
+                  d.say = pick(r.incident ? SPEECH_LINES.incident : (SPEECH_LINES[r.type] || ['计算完毕！']));
+                  d.sayTimer = 2.8;
+                }
+              }
+            }
+            if (!d.x) { d.x = d.targetX || rx + rw * 0.5; d.targetX = d.x; d.y = ty; }
+            if (!d.downed && d.roaming && typeof d.roamTargetX === 'number') {
+              const dx = d.roamTargetX - d.x;
+              d.targetX = d.roamTargetX;
+              if (Math.abs(dx) <= Math.max(6, walkSpeedPx * 0.65 * sdt)) {
+                d.x = d.roamTargetX;
+                // Keep roaming flag cleared only when back inside home room so Yuuka returns to local wander
+                if (d.x >= rx - 10 && d.x <= rx + rw + 10) {
+                  d.roaming = false;
+                  d.roamTargetX = null;
+                  d.worldRow = null;
+                }
+              } else {
+                d.x += Math.sign(dx) * walkSpeedPx * 0.65 * sdt;
+                d.dir = Math.sign(dx);
+              }
+            } else if (!d.downed && !drivenBy3DWander) {
+              const dx = d.targetX - d.x;
+              d.dir = Math.abs(dx) > 1.0 ? Math.sign(dx) : d.dir;
+              d.x += dx * Math.min(1, sdt * 0.85);
+            }
+            d.y += (ty - d.y) * Math.min(1, sdt * 2.0);
+          }
         }
       } else if (d.status === 'wasteland' && d.waste) {
         if (d.waste.returning) {
@@ -1969,6 +2366,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     onSyncModalControls: () => syncElev3DModalControls(),
     onRefreshModalButtons: () => refreshElev3DModalButtons(),
     isFpsOpen: () => Boolean(fpsState && fpsState.open),
+    getFpsActor: () => {
+      if (!fpsState || !fpsState.open) return null;
+      const rm = getRoomById(fpsState.roomId);
+      const row = fpsState.ridingElev ? Math.round(state.elevatorY) : (rm ? rm.row : 0);
+      return { open: true, x: fpsState.x, z: fpsState.z, row };
+    },
     toast,
     sfx,
     initialQualityTier,
@@ -1988,6 +2391,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     elev3d,
     elev3dReady,
     initElev3D,
+    applySkyLighting,
     applyQualityTier,
     setCharacterStyle,
     getCharacterStyle,
@@ -1997,6 +2401,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     roomCellBounds3D,
     getRoomDepth3D,
     hasAdjacentRoom,
+    getDoorOpenProgress,
     getDwellerVisualHeight,
     getDwellerHeightScale,
     syncVault3DRooms,
@@ -2030,29 +2435,42 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     }
     ctx = fgCtx;
     layout.canvasW = w; layout.canvasH = h;
-    const padX = Math.max(16, w * 0.025);
+    const padX = Math.max(42, w * 0.036);
     const maxW = w - padX * 2;
-    const groundY = clamp(h * 0.28, 130, 195);
-    const availH = h - groundY - 22;
-    const cellW = clamp(maxW / COLS, 88, 168);
-    const cellH = clamp(Math.min(availH / ROWS, cellW * 0.68), 72, 118);
+    const groundY = clamp(h * 0.27, 128, 190);
+    const availH = h - groundY - 24;
+    const cellW = clamp(maxW / COLS, 84, 160);
+    const cellH = clamp(Math.min(availH / VISIBLE_ROWS, cellW * 0.72), 68, 118);
     layout.cellW = cellW; layout.cellH = cellH; layout.groundY = groundY;
     layout.x0 = (w - cellW * COLS) * 0.5; layout.y0 = groundY;
   }
 
   const screenToCell = (px, py) => ({ col: Math.floor((px - layout.x0) / layout.cellW), row: Math.floor((py - layout.groundY) / layout.cellH) + 1 });
 
+  function getCurrentSkyState() {
+    const dayTime = state ? (state.dayTime || 0) : 0;
+    if (skyWeather && typeof skyWeather.computeSkyWeatherState === 'function') {
+      return skyWeather.computeSkyWeatherState(dayTime, DAY_DURATION_SEC);
+    }
+    return null;
+  }
+
   function drawDistantSkyBackdrop(w, h) {
     // True sky at INFINITY: drawn in screen space (only tiny 8% parallax on clouds!)
     // so the sun, moon & clouds NEVER move faster than the 3D mountains in front of them!
-    const dp = state.dayTime / 95;
-    const isDay = dp < 0.72;
-    // Track where groundY appears on screen vertically so the horizon always aligns cleanly with the 3D road
+    const skyState = getCurrentSkyState();
+    const dp = skyState ? skyState.dayProgress : ((state.dayTime || 0) / DAY_DURATION_SEC);
+    const isDay = skyState ? skyState.isDay : (dp < 0.72);
+    // Track where groundY appears on screen vertically with a +40px bleed below horizon to avoid seams on zoom/shake
     const screenGroundY = (layout.groundY - h * 0.5 - cam.y) * cam.zoom + h * 0.5;
-    const skyBot = Math.max(screenGroundY + 12, h * 0.35);
+    const skyBot = Math.max(screenGroundY + 40, h * 0.35);
 
     const sky = ctx.createLinearGradient(0, 0, 0, skyBot);
-    if (isDay) {
+    if (skyState) {
+      sky.addColorStop(0.00, skyState.skyTop);
+      sky.addColorStop(0.56, skyState.skyMid);
+      sky.addColorStop(1.00, skyState.skyHorizon);
+    } else if (isDay) {
       sky.addColorStop(0.00, '#071522');
       sky.addColorStop(0.32, '#0f2f3f');
       sky.addColorStop(0.62, '#2d5754');
@@ -2069,7 +2487,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     ctx.fillRect(0, 0, w, Math.max(h, skyBot));
 
     // Twinkling stars (0% pan — infinitely far away!)
-    const starAlphaBase = isDay ? 0.22 : 0.92;
+    const starAlphaBase = skyState ? Math.max(0.18, skyState.starAlpha) : (isDay ? 0.22 : 0.92);
     for (let i = 0; i < 64; i++) {
       const rx = ((i * 197.3) % 1000) / 1000;
       const ry = ((i * 353.7) % 1000) / 1000;
@@ -2082,8 +2500,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
 
     // Sun / moon anchored high in sky (tiny 4% horizontal pan so it feels truly distant!)
     const sunParX = clamp(-cam.x * 0.04, -36, 36);
-    const sx = w * (0.18 + dp * 0.64) + sunParX;
-    const sy = clamp(skyBot * 0.34, 38, Math.max(58, skyBot - 78));
+    const sx = w * (skyState ? skyState.sunXNorm : (0.18 + dp * 0.64)) + sunParX;
+    const sy = clamp(skyBot * (skyState ? skyState.sunYNorm : 0.34), 38, Math.max(58, skyBot - 78));
     if (isDay) {
       ctx.save();
       ctx.translate(sx, sy);
@@ -2126,31 +2544,69 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       ctx.ellipse(cx + cw * 0.34, cy - 3, cw * 0.6, ch * 0.82, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // 2.5D Far Atmospheric Horizon Silhouette (5% parallax) + Midground Dunes (12% parallax) + Haze Band
+    const farRidgeY = Math.max(46, screenGroundY - 8);
+    ctx.fillStyle = isDay ? 'rgba(42, 46, 44, 0.34)' : 'rgba(14, 22, 26, 0.48)';
+    ctx.beginPath();
+    ctx.moveTo(0, skyBot);
+    const farShift = (-cam.x * 0.05) % 240;
+    for (let x = -240; x <= w + 240; x += 120) {
+      const idx = Math.round((x - farShift) / 120);
+      const peakH = 18 + Math.abs(Math.sin(idx * 1.73)) * 28;
+      ctx.lineTo(x + farShift, farRidgeY - peakH);
+    }
+    ctx.lineTo(w, skyBot);
+    ctx.closePath();
+    ctx.fill();
+
+    // Midground soft rolling desert dunes (12% parallax)
+    const midDuneY = Math.max(44, screenGroundY - 2);
+    ctx.fillStyle = skyState ? skyState.duneColor : (isDay ? 'rgba(84, 66, 44, 0.48)' : 'rgba(22, 31, 34, 0.68)');
+    ctx.beginPath();
+    ctx.moveTo(0, skyBot);
+    const midShift = (-cam.x * 0.12) % 320;
+    for (let x = -320; x <= w + 320; x += 80) {
+      const idx = Math.round((x - midShift) / 80);
+      const duneH = 7 + Math.sin(idx * 0.9 + 1.1) * 6 + Math.cos(idx * 0.45) * 4;
+      ctx.lineTo(x + midShift, midDuneY - Math.max(2, duneH));
+    }
+    ctx.lineTo(w, skyBot);
+    ctx.closePath();
+    ctx.fill();
+
+    const hazeGrad = ctx.createLinearGradient(0, Math.max(0, screenGroundY - 80), 0, skyBot);
+    hazeGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    hazeGrad.addColorStop(1, skyState ? skyState.horizonHazeColor : (isDay ? 'rgba(250,205,120,0.22)' : 'rgba(110,160,168,0.12)'));
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, Math.max(0, screenGroundY - 80), w, skyBot - Math.max(0, screenGroundY - 80));
+
+    const dustAlpha = skyState ? skyState.dustAlpha : (isDay ? 0.22 : 0.1);
+    const dustParX = -cam.x * 0.24;
+    for (let i = 0; i < 14; i++) {
+      const span = w + 120;
+      const dx = (((i * 97 + globalT * (18 + (i % 4) * 7) + dustParX) % span) + span) % span - 60;
+      const dy = Math.max(18, screenGroundY - 4 - ((i * 23) % 54) + Math.sin(globalT * 1.8 + i) * 3);
+      const r = 1.1 + (i % 3) * 0.6;
+      ctx.fillStyle = isDay ? `rgba(253, 224, 158, ${dustAlpha})` : `rgba(186, 230, 253, ${dustAlpha * 0.8})`;
+      ctx.beginPath();
+      ctx.arc(dx, dy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawSkyAndGround(w, h) {
-    const dp = state.dayTime / 95;
+    const dp = state.dayTime / DAY_DURATION_SEC;
     const isDay = dp < 0.72;
     const skyTop = -h * 1.9;
     const skyBot = layout.groundY;
-    // When WebGL 3D is active, the distant sky is already drawn in screen space with true parallax!
-    if (typeof elev3dReady === 'function' && elev3dReady()) {
-      // Buildable underground soil column (COLS wide)
-      const earth = ctx.createLinearGradient(0, layout.groundY, 0, h);
-      earth.addColorStop(0, '#3a2b1e');
-      earth.addColorStop(0.28, '#261d15');
-      earth.addColorStop(0.68, '#17120e');
-      earth.addColorStop(1, '#0d0a08');
-      ctx.fillStyle = earth; ctx.fillRect(-w * 3, layout.groundY, w * 7, h * 4);
-
-      // Unbuildable solid bedrock cliff walls flanking BOTH left & right sides of the Vault grid!
+    const getRockPattern = () => {
       if (!drawSkyAndGround._rockPat) {
         const rc = document.createElement('canvas');
         rc.width = 160; rc.height = 160;
         const rx = rc.getContext('2d');
         rx.fillStyle = '#1b1d1f';
         rx.fillRect(0, 0, 160, 160);
-        // Stratified granite rock facets
         const shards = [
           [0, 0, 62, 42, '#2d3135'], [62, 0, 56, 36, '#232629'], [118, 0, 42, 48, '#32363a'],
           [0, 42, 48, 52, '#25292d'], [48, 36, 70, 46, '#363b40'], [118, 48, 42, 40, '#202326'],
@@ -2165,47 +2621,22 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
           rx.fillStyle = 'rgba(0,0,0,0.28)';
           rx.fillRect(sx + 2, sy + sh - 4, sw - 4, 3);
         }
-        // Subtle jagged fracture lines
         rx.strokeStyle = 'rgba(10,12,14,0.55)';
         rx.lineWidth = 1.6;
         rx.beginPath();
         rx.moveTo(14, 0); rx.lineTo(38, 42); rx.lineTo(28, 94); rx.lineTo(54, 160);
         rx.moveTo(118, 0); rx.lineTo(96, 56); rx.lineTo(130, 118); rx.lineTo(112, 160);
         rx.stroke();
-        // Mineral grain specks
         rx.fillStyle = 'rgba(160,172,184,0.12)';
         for (let i = 0; i < 36; i++) rx.fillRect((i * 47) % 156, (i * 83) % 156, 2, 2);
         drawSkyAndGround._rockPat = ctx.createPattern(rc, 'repeat');
       }
+      return drawSkyAndGround._rockPat;
+    };
 
-      const leftEdge = layout.x0;
-      const rightEdge = layout.x0 + COLS * layout.cellW;
-      const rockTop = layout.groundY + 6;
-      const rockH = h * 4;
-      const leftW = Math.max(0, leftEdge - (-w * 3));
-      const rightW = Math.max(0, (w * 4) - rightEdge);
-
-      ctx.fillStyle = drawSkyAndGround._rockPat;
-      ctx.fillRect(-w * 3, rockTop, leftW, rockH);
-      ctx.fillRect(rightEdge, rockTop, rightW, rockH);
-
-      // Chiseled granite boundary edge + subtle drop shadow framing the buildable dirt pit
-      const shL = ctx.createLinearGradient(leftEdge - 14, 0, leftEdge + 10, 0);
-      shL.addColorStop(0, 'rgba(0,0,0,0.48)'); shL.addColorStop(0.55, 'rgba(92,102,112,0.55)'); shL.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = shL; ctx.fillRect(leftEdge - 14, rockTop, 24, rockH);
-      const shR = ctx.createLinearGradient(rightEdge + 14, 0, rightEdge - 10, 0);
-      shR.addColorStop(0, 'rgba(0,0,0,0.48)'); shR.addColorStop(0.55, 'rgba(92,102,112,0.55)'); shR.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = shR; ctx.fillRect(rightEdge - 10, rockTop, 24, rockH);
-
-      ctx.fillStyle = '#525b64';
-      ctx.fillRect(leftEdge - 3, rockTop, 3, rockH);
-      ctx.fillRect(rightEdge, rockTop, 3, rockH);
-
-      // Subtle dashed amber-gray roadbed cap along ground seam
-      ctx.fillStyle = '#222b26';
-      ctx.fillRect(-w * 3, layout.groundY, w * 7, 6);
-      ctx.fillStyle = '#4a5c51';
-      ctx.fillRect(-w * 3, layout.groundY, w * 7, 2);
+    // When WebGL 3D is active, the distant sky is already drawn in screen space with true parallax!
+    if (typeof elev3dReady === 'function' && elev3dReady()) {
+      drawUndergroundStrataGrid(w, h, getRockPattern(), false);
       return;
     }
 
@@ -2344,47 +2775,146 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
 
     }
 
-    // Subterranean bedrock strata
-    const earth = ctx.createLinearGradient(0, layout.groundY, 0, h);
-    earth.addColorStop(0, '#3a2b1e');
-    earth.addColorStop(0.28, '#261d15');
-    earth.addColorStop(0.68, '#17120e');
-    earth.addColorStop(1, '#0d0a08');
-    ctx.fillStyle = earth; ctx.fillRect(-w * 2, layout.groundY, w * 5, h * 4);
+    drawUndergroundStrataGrid(w, h, getRockPattern(), true);
+  }
 
-    // Horizontal steel foundation band under surface (drawn over road edge)
-    ctx.fillStyle = '#222b26';
-    ctx.fillRect(-w * 2, layout.groundY, w * 5, 6);
-    ctx.fillStyle = '#4a5c51';
-    ctx.fillRect(-w * 2, layout.groundY, w * 5, 2);
+  function drawUndergroundStrataGrid(w, h, rockPat, includeBuildSlots) {
+    const leftEdge = layout.x0;
+    const rightEdge = layout.x0 + COLS * layout.cellW;
+    const rockTop = layout.groundY + 6;
+    const pitBottom = layout.groundY + ROWS * layout.cellH;
+    const worldLeft = -w * 3;
+    const worldRight = w * 4;
+    const deepBottom = pitBottom + Math.max(h * 1.6, layout.cellH * 10);
 
-    // Unexcavated rock grid with textured facets
+    // Base soil fill covering full 12-floor buildable pit
+    const earth = ctx.createLinearGradient(0, layout.groundY, 0, pitBottom);
+    earth.addColorStop(0.00, '#3a2b1e');
+    earth.addColorStop(0.24, '#2c2017');
+    earth.addColorStop(0.50, '#221c18');
+    earth.addColorStop(0.75, '#18181b');
+    earth.addColorStop(1.00, '#121316');
+    ctx.fillStyle = earth;
+    ctx.fillRect(worldLeft, layout.groundY, worldRight - worldLeft, deepBottom - layout.groundY);
+
+    // Depth-graded unexcavated soil grid (B1..B12, col 0..9)
     for (let row = 1; row <= ROWS; row++) {
+      const strata = getStrataForRow(row);
+      const y = layout.groundY + (row - 1) * layout.cellH;
+      // Subtle horizontal geological band seam
+      if (row === 4 || row === 8) {
+        ctx.fillStyle = row === 4 ? 'rgba(130,115,98,0.22)' : 'rgba(98,116,134,0.24)';
+        ctx.fillRect(leftEdge, y - 1, COLS * layout.cellW, 3);
+      }
       for (let col = 0; col < COLS; col++) {
-        const x = layout.x0 + col * layout.cellW;
-        const y = layout.groundY + (row - 1) * layout.cellH;
         if (getRoomAt(row, col)) continue;
-        ctx.fillStyle = 'rgba(0,0,0,0.32)';
+        const x = leftEdge + col * layout.cellW;
+        const cg = ctx.createLinearGradient(0, y, 0, y + layout.cellH);
+        cg.addColorStop(0, strata.bgTop);
+        cg.addColorStop(1, strata.bgBot);
+        ctx.fillStyle = cg;
+        ctx.fillRect(x + 1, y + 1, layout.cellW - 2, layout.cellH - 2);
+        // Subtle recessed pocket + rock facets (deterministic by row/col)
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
         ctx.fillRect(x + 2, y + 2, layout.cellW - 4, layout.cellH - 4);
-        ctx.fillStyle = 'rgba(155,120,85,0.09)';
-        ctx.fillRect(x + 12, y + 14, layout.cellW * 0.28, 7);
-        ctx.fillRect(x + layout.cellW * 0.56, y + layout.cellH - 22, layout.cellW * 0.26, 9);
-        ctx.strokeStyle = 'rgba(160,130,95,0.14)'; ctx.lineWidth = 1;
+        ctx.fillStyle = strata.facet;
+        const seed = (row * 31 + col * 17) % 10;
+        ctx.fillRect(x + 8 + seed * 1.4, y + 12 + (seed % 4) * 3, layout.cellW * 0.28, 6);
+        ctx.fillRect(x + layout.cellW * (0.48 + (seed % 3) * 0.04), y + layout.cellH - 20, layout.cellW * 0.26, 8);
+        // Mineral grain specks (denser in deeper shale & basalt)
+        ctx.fillStyle = strata.speck;
+        ctx.fillRect(x + 16 + seed * 3, y + layout.cellH * 0.52, 2, 2);
+        if (row >= 4) ctx.fillRect(x + layout.cellW * 0.72 - seed * 2, y + 22, 2, 2);
+        if (row >= 8) ctx.fillRect(x + layout.cellW * 0.32 + seed * 2, y + layout.cellH * 0.72, 3, 2);
+        ctx.strokeStyle = strata.border;
+        ctx.lineWidth = 1;
         ctx.strokeRect(x + 2, y + 2, layout.cellW - 4, layout.cellH - 4);
-
-        if (buildType && canBuildAt(row, col, buildType)) {
-          const isH = hoverCell && hoverCell.row === row && hoverCell.col === col;
-          const pulse = 0.22 + Math.sin(globalT * 5.5) * 0.12;
-          ctx.fillStyle = isH ? 'rgba(250,204,21,0.38)' : `rgba(74,222,128,${pulse})`;
-          ctx.fillRect(x + 3, y + 3, layout.cellW - 6, layout.cellH - 6);
-          ctx.strokeStyle = isH ? '#facc15' : '#4ade80'; ctx.lineWidth = 2.5;
-          ctx.strokeRect(x + 3, y + 3, layout.cellW - 6, layout.cellH - 6);
-          ctx.fillStyle = isH ? '#fef08a' : '#86efac';
-          ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText(`+${getBuildCost(buildType)}💰`, x + layout.cellW * 0.5, y + layout.cellH * 0.54);
-        }
       }
     }
+
+    // Solid granite bedrock framing LEFT, RIGHT, and BOTTOM below B12
+    const rockH = Math.max(0, deepBottom - rockTop);
+    const leftW = Math.max(0, leftEdge - worldLeft);
+    const rightW = Math.max(0, worldRight - rightEdge);
+    if (rockPat) {
+      ctx.fillStyle = rockPat;
+      ctx.fillRect(worldLeft, rockTop, leftW, rockH);
+      ctx.fillRect(rightEdge, rockTop, rightW, rockH);
+      ctx.fillRect(leftEdge, pitBottom, COLS * layout.cellW, Math.max(0, deepBottom - pitBottom));
+    }
+
+    // Chiseled granite bevels & inner shadows around the 10x12 buildable pit
+    const shL = ctx.createLinearGradient(leftEdge - 14, 0, leftEdge + 10, 0);
+    shL.addColorStop(0, 'rgba(0,0,0,0.48)'); shL.addColorStop(0.55, 'rgba(92,102,112,0.55)'); shL.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = shL; ctx.fillRect(leftEdge - 14, rockTop, 24, Math.max(0, pitBottom - rockTop));
+    const shR = ctx.createLinearGradient(rightEdge + 14, 0, rightEdge - 10, 0);
+    shR.addColorStop(0, 'rgba(0,0,0,0.48)'); shR.addColorStop(0.55, 'rgba(92,102,112,0.55)'); shR.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = shR; ctx.fillRect(rightEdge - 10, rockTop, 24, Math.max(0, pitBottom - rockTop));
+    const shB = ctx.createLinearGradient(0, pitBottom - 10, 0, pitBottom + 16);
+    shB.addColorStop(0, 'rgba(0,0,0,0)'); shB.addColorStop(0.45, 'rgba(92,102,112,0.55)'); shB.addColorStop(1, 'rgba(0,0,0,0.56)');
+    ctx.fillStyle = shB; ctx.fillRect(leftEdge - 3, pitBottom - 10, COLS * layout.cellW + 6, 26);
+
+    ctx.fillStyle = '#525b64';
+    ctx.fillRect(leftEdge - 3, rockTop, 3, Math.max(0, pitBottom - rockTop) + 3);
+    ctx.fillRect(rightEdge, rockTop, 3, Math.max(0, pitBottom - rockTop) + 3);
+    ctx.fillRect(leftEdge - 3, pitBottom, COLS * layout.cellW + 6, 3);
+
+    // Subtle floor depth ruler markers (B1..B12) along granite walls
+    ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textBaseline = 'middle';
+    for (let row = 1; row <= ROWS; row++) {
+      const cy = layout.groundY + (row - 0.5) * layout.cellH;
+      const strata = getStrataForRow(row);
+      const tag = `B${row}`;
+      ctx.fillStyle = 'rgba(11,16,14,0.68)';
+      ctx.fillRect(leftEdge - 34, cy - 9, 26, 18);
+      ctx.fillRect(rightEdge + 8, cy - 9, 26, 18);
+      ctx.fillStyle = row >= 8 ? '#93c5fd' : (row >= 4 ? '#cbd5e1' : '#d6b48c');
+      ctx.textAlign = 'center';
+      ctx.fillText(tag, leftEdge - 21, cy + 0.5);
+      ctx.fillText(tag, rightEdge + 21, cy + 0.5);
+      if (row === 1 || row === 4 || row === 8) {
+        ctx.fillStyle = 'rgba(203,213,225,0.52)';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(strata.label, rightEdge + 40, cy + 0.5);
+        ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      }
+    }
+    ctx.textBaseline = 'alphabetic';
+
+    // Horizontal steel foundation band under surface
+    ctx.fillStyle = '#222b26';
+    ctx.fillRect(worldLeft, layout.groundY, worldRight - worldLeft, 6);
+    ctx.fillStyle = '#4a5c51';
+    ctx.fillRect(worldLeft, layout.groundY, worldRight - worldLeft, 2);
+
+    if (includeBuildSlots) drawBuildModeHighlights();
+  }
+
+  function drawBuildModeHighlights() {
+    if (!buildType) return;
+    const costText = `+${getBuildCost(buildType)}💰`;
+    const pulse = 0.22 + Math.sin(globalT * 5.5) * 0.12;
+    ctx.save();
+    for (let row = 1; row <= ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (!canBuildAt(row, col, buildType)) continue;
+        const x = layout.x0 + col * layout.cellW;
+        const y = layout.groundY + (row - 1) * layout.cellH;
+        const isH = hoverCell && hoverCell.row === row && hoverCell.col === col;
+        ctx.fillStyle = isH ? 'rgba(250,204,21,0.38)' : `rgba(74,222,128,${pulse})`;
+        ctx.fillRect(x + 3, y + 3, layout.cellW - 6, layout.cellH - 6);
+        ctx.strokeStyle = isH ? '#facc15' : '#4ade80';
+        ctx.lineWidth = isH ? 3 : 2.2;
+        ctx.strokeRect(x + 3, y + 3, layout.cellW - 6, layout.cellH - 6);
+        ctx.fillStyle = isH ? '#fef08a' : '#86efac';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(costText, x + layout.cellW * 0.5, y + layout.cellH * 0.54);
+      }
+    }
+    ctx.restore();
   }
 
   function drawRoom(room) {
@@ -2820,6 +3350,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     yaw: 0,
     pitch: -0.05,
     bobT: 0,
+    ridingElev: false,
+    elevTargetRow: null,
+    elevBarKey: '',
     bounds: { xMin: -2, xMax: 2, zMin: -2, zMax: 1.0, yFloor: 0.16, yCeil: 2.86 },
     keys: { f: false, b: false, l: false, r: false },
     inited: false,
@@ -2848,6 +3381,26 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     };
   }
 
+  function updateFPSTitleAndRoom(rm, overrideTitle = null) {
+    if (!rm) return;
+    if (fpsState.roomId !== rm.id) {
+      fpsState.roomId = rm.id;
+      fpsState.bounds = getFPSRoomBounds(rm);
+      document.querySelectorAll('#fpsRoomStrip .fps-room-btn').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.roomId) === rm.id);
+      });
+    }
+    const titleEl = document.getElementById('fpsRoomTitle');
+    if (titleEl) {
+      if (overrideTitle) {
+        titleEl.textContent = overrideTitle;
+      } else {
+        const def = ROOM_TYPES[rm.type] || { name: rm.type };
+        titleEl.textContent = `${def.name} · ${fpsState.bounds.W.toFixed(1)}×${fpsState.bounds.hClear.toFixed(1)}×${fpsState.bounds.deepD.toFixed(1)}m`;
+      }
+    }
+  }
+
   function refreshFPSRoomStrip() {
     const strip = document.getElementById('fpsRoomStrip');
     if (!strip) return;
@@ -2857,27 +3410,115 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       const def = ROOM_TYPES[rm.type] || { name: rm.type, icon: '🏠' };
       const btn = document.createElement('button');
       btn.className = 'fps-room-btn' + (rm.id === fpsState.roomId ? ' active' : '');
+      btn.dataset.roomId = String(rm.id);
       btn.textContent = `${def.icon || '🏠'} ${def.name}`;
       btn.onclick = () => { sfx.click(); teleportFPSToRoom(rm.id); };
       strip.appendChild(btn);
     });
   }
 
+  function updateFPSElevBar(curRoom) {
+    const bar = document.getElementById('fpsElevBar');
+    if (!bar) return;
+    const rig = elev3d.elevRig;
+    if (!rig || !curRoom || !fpsState.open) {
+      bar.classList.remove('show');
+      fpsState.elevBarKey = '';
+      return;
+    }
+    const shaftX = typeof rig.shaftX === 'number'
+      ? rig.shaftX
+      : ((rig.shaftCol ?? 3) + 0.5 - COLS * 0.5) * elev3d.UNIT_W;
+    const nearShaft = fpsState.ridingElev || (curRoom.type === 'elevator') ||
+      (state.rooms.some(r => r.type === 'elevator' && r.row === curRoom.row) && Math.abs(fpsState.x - shaftX) <= 3.6);
+    if (!nearShaft) {
+      bar.classList.remove('show');
+      fpsState.elevBarKey = '';
+      return;
+    }
+    const cabAtRow = Math.abs(state.elevatorY - curRoom.row) < 0.14;
+    const inCab = fpsState.ridingElev || (curRoom.type === 'elevator' && Math.abs(fpsState.x - shaftX) <= 0.88 && fpsState.z <= 0.52);
+    const activeRow = fpsState.ridingElev ? fpsState.elevTargetRow : curRoom.row;
+    const key = `${curRoom.row}|${cabAtRow ? 1 : 0}|${inCab ? 1 : 0}|${fpsState.ridingElev ? 1 : 0}|${activeRow}|${rig.minRow}-${rig.maxRow}`;
+    bar.classList.add('show');
+    if (fpsState.elevBarKey === key) return;
+    fpsState.elevBarKey = key;
+
+    bar.innerHTML = '';
+    const lbl = document.createElement('span');
+    lbl.className = 'fps-elev-label';
+    lbl.textContent = fpsState.ridingElev
+      ? `🛗 前往 ${activeRow === 0 ? 'G' : `B${activeRow}`}...`
+      : (inCab ? '🛗 选择楼层' : (cabAtRow ? '🛗 轿厢已到达' : '🛗 电梯井'));
+    bar.appendChild(lbl);
+
+    if (!cabAtRow && !fpsState.ridingElev) {
+      const callBtn = document.createElement('button');
+      callBtn.className = 'fps-elev-btn call';
+      callBtn.textContent = '呼叫电梯';
+      callBtn.onclick = () => {
+        sfx.click();
+        state.elevatorTargetRow = curRoom.row;
+        toast(`🛗 正在呼叫电梯至 ${curRoom.row === 0 ? 'G' : `B${curRoom.row}`}`, 'ok');
+      };
+      bar.appendChild(callBtn);
+    }
+
+    for (let r = rig.minRow; r <= rig.maxRow; r++) {
+      const hasShaftFloor = state.rooms.some(rm => rm.type === 'elevator' && rm.row === r);
+      if (!hasShaftFloor) continue;
+      const btn = document.createElement('button');
+      btn.className = 'fps-elev-btn' + (r === activeRow ? ' active' : '');
+      btn.textContent = r === 0 ? 'G' : `B${r}`;
+      btn.disabled = fpsState.ridingElev;
+      btn.onclick = () => {
+        sfx.click();
+        if (inCab) {
+          if (r === curRoom.row && Math.abs(state.elevatorY - r) < 0.14) return;
+          state.elevatorTargetRow = r;
+          fpsState.ridingElev = true;
+          fpsState.elevTargetRow = r;
+          fpsState.x = clamp(fpsState.x, shaftX - 0.56, shaftX + 0.56);
+          fpsState.z = clamp(fpsState.z, -1.04, 0.36);
+          toast(`🛗 电梯正在前往 ${r === 0 ? 'G' : `B${r}`}`, 'ok');
+        } else if (r === curRoom.row) {
+          state.elevatorTargetRow = r;
+          toast(`🛗 正在呼叫电梯至 ${r === 0 ? 'G' : `B${r}`}`, 'ok');
+        } else {
+          state.elevatorTargetRow = curRoom.row;
+          toast('请先走进电梯轿厢，再选择目标楼层', 'warn');
+        }
+      };
+      bar.appendChild(btn);
+    }
+  }
+
   function teleportFPSToRoom(roomId) {
     const rm = getRoomById(roomId) || state.rooms[0];
     if (!rm) return;
+    if (fpsState.ridingElev) {
+      fpsState.ridingElev = false;
+      fpsState.elevTargetRow = null;
+      state.elevatorTargetRow = null;
+    }
     fpsState.roomId = rm.id;
     fpsState.bounds = getFPSRoomBounds(rm);
-    fpsState.x = fpsState.bounds.cx;
-    // Start slightly near the front walkway looking inward toward the back wall & furniture
-    fpsState.z = fpsState.bounds.zMax - 0.25;
-    fpsState.yaw = 0;
+    fpsState.x = rm.type === 'elevator'
+      ? (fpsState.bounds.cx - 1.68)
+      : fpsState.bounds.cx;
+    // Start aligned nicely inside room walkway (elevator spawns in left airlock corridor)
+    fpsState.z = rm.type === 'elevator'
+      ? DOOR_CENTER_Z_GAME
+      : clamp(fpsState.bounds.zMax - 0.35, fpsState.bounds.zMin, fpsState.bounds.zMax);
+    fpsState.yaw = rm.type === 'elevator' ? -Math.PI * 0.5 : 0;
     fpsState.pitch = -0.06;
     fpsState.bobT = 0;
-    const def = ROOM_TYPES[rm.type] || { name: rm.type };
-    const titleEl = document.getElementById('fpsRoomTitle');
-    if (titleEl) {
-      titleEl.textContent = `${def.name} · ${fpsState.bounds.W.toFixed(1)}×${fpsState.bounds.hClear.toFixed(1)}×${fpsState.bounds.deepD.toFixed(1)}m`;
+    fpsState.elevBarKey = '';
+    updateFPSTitleAndRoom(rm);
+    const coordsEl = document.getElementById('fpsCoords');
+    if (coordsEl) {
+      const eyeH = fpsState.crouch ? 1.05 : 1.62;
+      coordsEl.textContent = `${(fpsState.x - fpsState.bounds.cx).toFixed(1)}, ${fpsState.z.toFixed(1)}, ${eyeH.toFixed(2)}m`;
     }
     refreshFPSRoomStrip();
   }
@@ -2947,6 +3588,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     document.getElementById('fpsExitBtn').onclick = () => { sfx.click(); closeFPSMode(); };
     document.getElementById('fpsCrouchBtn').onclick = () => { sfx.click(); toggleFPSCrouch(); };
     document.getElementById('fpsLampBtn').onclick = () => { sfx.click(); toggleFPSLamp(); };
+    const jump3d = document.getElementById('fpsJumpElev3d');
+    if (jump3d) {
+      jump3d.onclick = () => {
+        sfx.click();
+        const rid = fpsState.roomId || selectedRoomId || null;
+        closeFPSMode();
+        openElev3DModal(rid);
+      };
+    }
   }
 
   function toggleFPSCrouch() {
@@ -2960,7 +3610,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
 
   function toggleFPSLamp() {
     fpsState.lampOn = !fpsState.lampOn;
-    if (fpsState.lamp) fpsState.lamp.intensity = fpsState.lampOn ? 0.65 : 0;
+    if (fpsState.lamp) fpsState.lamp.intensity = fpsState.lampOn ? 0.22 : 0;
     const btn = document.getElementById('fpsLampBtn');
     if (btn) btn.classList.toggle('active', fpsState.lampOn);
   }
@@ -2970,6 +3620,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       toast('3D 渲染器尚未就绪', 'danger');
       return;
     }
+    if (observerMode) setObserverMode(false);
     if (elev3d.modalOpen) closeElev3DModal();
     initFPSControls();
 
@@ -2977,10 +3628,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       fpsState.cam = new THREE.PerspectiveCamera(48, 1.7, 0.08, 80);
     }
     if (!fpsState.lamp) {
-      fpsState.lamp = new THREE.PointLight(0xfffbeb, 0.65, 9.5, 1.4);
+      fpsState.lamp = new THREE.PointLight(0xfffbeb, 0.22, 7.5, 2.0);
       elev3d.scene.add(fpsState.lamp);
     }
-    fpsState.lamp.intensity = fpsState.lampOn ? 0.65 : 0;
+    fpsState.lamp.intensity = fpsState.lampOn ? 0.22 : 0;
     const lampBtn = document.getElementById('fpsLampBtn');
     if (lampBtn) lampBtn.classList.toggle('active', fpsState.lampOn);
 
@@ -2994,9 +3645,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     if (elev3d.roomsGroup) elev3d.roomsGroup.scale.set(1, 1, 1);
 
     fpsState.open = true;
+    setHudViewMode('fps');
     fpsState.keys = { f: false, b: false, l: false, r: false };
     document.getElementById('fpsOverlay').classList.add('open');
-    const targetRoomId = roomId || (selectedRoomId && getRoomById(selectedRoomId) ? selectedRoomId : (state.rooms[1] ? state.rooms[1].id : (state.rooms[0] && state.rooms[0].id)));
+    const firstRoom = state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door') || state.rooms[1] || state.rooms[0];
+    const targetRoomId = roomId || (selectedRoomId && getRoomById(selectedRoomId) ? selectedRoomId : (firstRoom ? firstRoom.id : null));
     teleportFPSToRoom(targetRoomId);
     toast('👁 已进入第一人称视角（拖动环顾，方向键/WASD 行走）', 'ok');
   }
@@ -3004,8 +3657,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   function closeFPSMode() {
     if (!fpsState.open) return;
     fpsState.open = false;
+    fpsState.ridingElev = false;
+    fpsState.elevTargetRow = null;
+    fpsState.elevBarKey = '';
+    if (state.elevatorTargetRow != null && !elev3d.modalOpen) {
+      state.elevatorTargetRow = null;
+    }
     fpsState.keys = { f: false, b: false, l: false, r: false };
     document.getElementById('fpsOverlay').classList.remove('open');
+    document.getElementById('fpsElevBar')?.classList.remove('show');
+    setHudViewMode(observerMode ? 'observer' : 'management');
     if (fpsState.lamp) fpsState.lamp.intensity = 0;
     if (elev3d.renderer && elev3d.renderer.domElement.parentNode) {
       elev3d.renderer.domElement.parentNode.removeChild(elev3d.renderer.domElement);
@@ -3040,7 +3701,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     stepElev3DRig(performance.now());
 
     // First-person horizontal movement along camera yaw
-    const spd = (fpsState.crouch ? 1.35 : 2.1) * dt;
+    const spd = (fpsState.crouch ? 1.35 : 2.15) * dt;
     const sinY = Math.sin(fpsState.yaw);
     const cosY = Math.cos(fpsState.yaw);
     let moveX = 0, moveZ = 0;
@@ -3049,15 +3710,113 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     if (fpsState.keys.l) { moveX -= cosY; moveZ += sinY; }
     if (fpsState.keys.r) { moveX += cosY; moveZ -= sinY; }
     const len = Math.hypot(moveX, moveZ);
-    const b = fpsState.bounds;
-    if (len > 0.01) {
-      fpsState.x = clamp(fpsState.x + (moveX / len) * spd, b.xMin, b.xMax);
-      fpsState.z = clamp(fpsState.z + (moveZ / len) * spd, b.zMin, b.zMax);
-      fpsState.bobT += dt * (fpsState.crouch ? 6.5 : 9.5);
+
+    let curRoom = getRoomById(fpsState.roomId) || state.rooms[0];
+    const rig = elev3d.elevRig;
+    const shaftX = rig
+      ? (typeof rig.shaftX === 'number' ? rig.shaftX : ((rig.shaftCol ?? 3) + 0.5 - COLS * 0.5) * elev3d.UNIT_W)
+      : null;
+
+    if (fpsState.ridingElev && rig) {
+      const targetRow = fpsState.elevTargetRow;
+      state.elevatorTargetRow = targetRow;
+      // Gently allow looking around and micro-stepping inside the moving cab
+      if (len > 0.01) {
+        fpsState.x = clamp(fpsState.x + (moveX / len) * spd * 0.5, shaftX - 0.56, shaftX + 0.56);
+        fpsState.z = clamp(fpsState.z + (moveZ / len) * spd * 0.5, -1.04, 0.36);
+      } else {
+        fpsState.x = clamp(fpsState.x, shaftX - 0.56, shaftX + 0.56);
+        fpsState.z = clamp(fpsState.z, -1.04, 0.36);
+      }
+      const rideBounds = roomCellBounds3D(state.elevatorY);
+      fpsState.bounds.yFloor = rideBounds.yBot + 0.12;
+      fpsState.bounds.yCeil = rideBounds.yBot + 2.68;
+      const destLabel = targetRow === 0 ? 'G' : `B${targetRow}`;
+      updateFPSTitleAndRoom(curRoom, `🛗 电梯运行中 · 前往 ${destLabel}`);
+      if (Math.abs(state.elevatorY - targetRow) < 0.06) {
+        fpsState.ridingElev = false;
+        fpsState.elevTargetRow = null;
+        const destElev = state.rooms.find(r => r.type === 'elevator' && r.row === targetRow);
+        if (destElev) {
+          curRoom = destElev;
+          updateFPSTitleAndRoom(destElev);
+        }
+        toast(`🛗 已到达 ${destLabel} 楼层，门开启后可走出电梯`, 'ok');
+      }
+    } else if (curRoom) {
+      const span = findSameRowWalkableSpan(state.rooms, curRoom.row, curRoom.col);
+      const floorXMin = (span.minCol - COLS * 0.5) * elev3d.UNIT_W + VAULT_WALL_THICK + PLAYER_RADIUS;
+      const floorXMax = (span.maxCol - COLS * 0.5) * elev3d.UNIT_W - VAULT_WALL_THICK - PLAYER_RADIUS;
+
+      let oldX = fpsState.x;
+      let candX = oldX;
+      let candZ = fpsState.z;
+      if (len > 0.01) {
+        candX = clamp(oldX + (moveX / len) * spd, floorXMin, floorXMax);
+        candZ += (moveZ / len) * spd;
+        fpsState.bobT += dt * (fpsState.crouch ? 6.5 : 9.5);
+      }
+
+      // Check outer automatic airlock doors between adjacent rooms on the same floor
+      const padWall = WALL_HALF_THICK + PLAYER_RADIUS;
+      const alignedDoorZ = isAlignedWithDoorOpening(candZ, DOOR_CENTER_Z_GAME, DOOR_OPEN_HALF_Z);
+      for (let colB = span.minCol + 1; colB < span.maxCol; colB++) {
+        const leftRm = findRoomAtCell(state.rooms, curRoom.row, colB - 1);
+        const rightRm = findRoomAtCell(state.rooms, curRoom.row, colB);
+        if (!leftRm || !rightRm || leftRm.id === rightRm.id) continue;
+        const xB = (colB - COLS * 0.5) * elev3d.UNIT_W;
+        const doorReady = alignedDoorZ && getDoorOpenProgress(curRoom.row, colB) >= DOOR_PASS_THRESHOLD;
+        if (!doorReady) {
+          if (oldX <= xB - padWall + 0.04 && candX > xB - padWall) candX = xB - padWall;
+          else if (oldX >= xB + padWall - 0.04 && candX < xB + padWall) candX = xB + padWall;
+          else if (oldX < xB && candX > xB - padWall && Math.abs(oldX - xB) >= WALL_HALF_THICK * 0.6) candX = xB - padWall;
+          else if (oldX > xB && candX < xB + padWall && Math.abs(oldX - xB) >= WALL_HALF_THICK * 0.6) candX = xB + padWall;
+        }
+      }
+
+      // Check inner elevator shaft landing doors (shaft walls sit at shaftX ± 1.125, outer edge ± 1.25)
+      const rowElev = span.rooms.find(r => r.type === 'elevator');
+      if (rowElev && shaftX != null) {
+        const innerOuterEdge = 1.25 + PLAYER_RADIUS; // 1.43m from shaft center
+        const innerDoorOpen = Math.abs(state.elevatorY - curRoom.row) < 0.14 &&
+          elev3d.doorProg >= DOOR_PASS_THRESHOLD &&
+          alignedDoorZ;
+        if (!innerDoorOpen) {
+          if (oldX <= shaftX - innerOuterEdge + 0.06 && candX > shaftX - innerOuterEdge) candX = shaftX - innerOuterEdge;
+          else if (oldX >= shaftX + innerOuterEdge - 0.06 && candX < shaftX + innerOuterEdge) candX = shaftX + innerOuterEdge;
+          else if (Math.abs(oldX - shaftX) < 0.92) {
+            candX = clamp(candX, shaftX - 0.62, shaftX + 0.62);
+          }
+        }
+      }
+
+      fpsState.x = candX;
+
+      // Seamlessly switch active room when player crosses into an adjacent room on the same floor
+      const nextCol = Math.floor(fpsState.x / elev3d.UNIT_W + COLS * 0.5);
+      const nextRoom = findRoomAtCell(state.rooms, curRoom.row, nextCol);
+      if (nextRoom && nextRoom.id !== curRoom.id) {
+        // Release elevator parking if player walks away from the elevator
+        if (curRoom.type === 'elevator' && nextRoom.type !== 'elevator' && state.elevatorTargetRow === curRoom.row) {
+          state.elevatorTargetRow = null;
+        }
+        curRoom = nextRoom;
+        updateFPSTitleAndRoom(curRoom);
+      }
+
+      // Clamp Z cleanly to current room or cab depth
+      if (curRoom.type === 'elevator' && shaftX != null && Math.abs(fpsState.x - shaftX) <= 0.92) {
+        fpsState.z = clamp(candZ, -1.06, 0.40);
+      } else {
+        fpsState.z = clamp(candZ, fpsState.bounds.zMin, fpsState.bounds.zMax);
+      }
     }
 
+    updateFPSElevBar(curRoom);
+
+    const b = fpsState.bounds;
     const eyeH = fpsState.crouch ? 1.05 : 1.62;
-    const bobOffset = len > 0.01 ? Math.sin(fpsState.bobT) * (fpsState.crouch ? 0.022 : 0.036) : 0;
+    const bobOffset = len > 0.01 && !fpsState.ridingElev ? Math.sin(fpsState.bobT) * (fpsState.crouch ? 0.022 : 0.036) : 0;
     const eyeY = clamp(b.yFloor + eyeH + bobOffset, b.yFloor + 0.5, b.yCeil - 0.18);
 
     fpsState.cam.rotation.order = 'YXZ';
@@ -3082,10 +3841,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     syncVault3DDwellers();
     stepElev3DRig(performance.now());
 
-    const maxBuiltRow = Math.max(ROWS - 1, ...state.rooms.map(r => r.row));
+    const maxBuiltRow = getBuiltFocusRow();
     const spanRows = 0.88 + maxBuiltRow;
 
-    const sidePadCols = 10.0; // extend 3D road, desert & mesas cleanly past BOTH left & right edges!
+    const sidePadCols = 11.0; // extend 3D road, desert & mesas cleanly past BOTH left & right edges!
     const skyPadRows = 2.35; // generous headroom so pushed-back 3D mesas NEVER clip at the top!
     const sidePadW = layout.cellW * sidePadCols;
     const skyPadH = layout.cellH * skyPadRows;
@@ -3138,7 +3897,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     const panWorldX = (cam.x / Math.max(1, vw)) * totalW3D;
     const panWorldY = -(cam.y / Math.max(1, vh)) * totalH3D;
     const camX = clamp(worldCenterX + panWorldX, -halfW * 0.94, halfW * 0.94);
-    const camY = clamp(worldCenterY + panWorldY, yBot3D + 0.5, centerY + halfH * 0.92);
+    const deepBot3D = -ROWS * elev3d.UNIT_H;
+    const camY = clamp(worldCenterY + panWorldY, deepBot3D, centerY + halfH * 0.92);
 
     elev3d.inlineCam.position.set(camX, camY, camZ);
     elev3d.inlineCam.rotation.set(0, 0, 0);
@@ -3182,9 +3942,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     panoBtn.onclick = () => {
       sfx.click();
       elev3d.modalFocusRoomId = null;
-      const maxR = Math.max(ROWS - 1, ...state.rooms.map(r => r.row));
+      const maxR = getBuiltFocusRow();
       elev3d.targetX = 0; elev3d.targetY = (0.88 - maxR) * elev3d.UNIT_H * 0.5;
-      elev3d.theta = 0.28; elev3d.phi = 0.14; elev3d.radius = Math.max(23.5, (0.88 + maxR) * 5.8);
+      elev3d.theta = 0.28; elev3d.phi = 0.14; elev3d.radius = Math.max(24.5, (0.88 + maxR) * 5.2);
       refreshElev3DModalButtons();
     };
     hud.appendChild(panoBtn);
@@ -3229,10 +3989,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       toast('当前环境不支持 WebGL 3D', 'warn');
       return;
     }
+    if (observerMode) setObserverMode(false);
+    if (fpsState.open) closeFPSMode();
     syncVault3DRooms();
     const modal = document.getElementById('elev3dModal');
     const vp = document.getElementById('elev3dViewport');
     elev3d.modalOpen = true;
+    setHudViewMode('inspector_3d');
     elev3d.modalFocusRoomId = focusRoomId;
 
     if (focusRoomId) {
@@ -3243,9 +4006,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
         elev3d.radius = Math.max(7.2, rm.width * 4.2);
       }
     } else {
-      const maxR = Math.max(ROWS - 1, ...state.rooms.map(r => r.row));
+      const maxR = getBuiltFocusRow();
       elev3d.targetX = 0; elev3d.targetY = (0.88 - maxR) * elev3d.UNIT_H * 0.5;
-      elev3d.radius = Math.max(23.5, (0.88 + maxR) * 5.8);
+      elev3d.radius = Math.max(24.5, (0.88 + maxR) * 5.2);
     }
     elev3d.theta = 0.28; elev3d.phi = 0.14;
 
@@ -3269,6 +4032,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     elev3d.modalOpen = false;
     state.elevatorTargetRow = null;
     modal.classList.remove('show');
+    setHudViewMode(observerMode ? 'observer' : 'management');
     if (elev3d.renderer && elev3d.renderer.domElement.parentNode) {
       elev3d.renderer.domElement.parentNode.removeChild(elev3d.renderer.domElement);
     }
@@ -3307,8 +4071,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   function syncElev3DModalControls() {
     const vp = document.getElementById('elev3dViewport');
     const closeBtn = document.getElementById('elev3dCloseBtn');
+    const jumpFpsBtn = document.getElementById('elev3dJumpFps');
     const modal = document.getElementById('elev3dModal');
     if (closeBtn) closeBtn.onclick = closeElev3DModal;
+    if (jumpFpsBtn) {
+      jumpFpsBtn.onclick = () => {
+        sfx.click();
+        const rid = elev3d.modalFocusRoomId || selectedRoomId || null;
+        closeElev3DModal();
+        openFPSMode(rid);
+      };
+    }
     if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeElev3DModal(); });
     if (!vp) return;
 
@@ -3501,6 +4274,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
         const rw = bw * clamp(d.rad / 100, 0, 0.7);
         ctx.fillRect(x + bw*0.5 - rw, headTop - 10, rw, 4);
       }
+    }
+    if (d.sleeping && !(d.sayTimer > 0 && d.say)) {
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('💤', x + 6, headTop - 12 - Math.sin(globalT * 2 + (d.id || 0)) * 2);
     }
     if (d.sayTimer > 0 && d.say) {
       ctx.font = 'bold 10.5px sans-serif';
@@ -3764,6 +4542,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
         ctx = prevCtx;
       }
 
+      applySkyLighting?.(getCurrentSkyState());
       renderVault3DInline();
 
       // Clear top transparent 2D overlay canvas for HUD outlines, badges, dwellers & VFX
@@ -3774,6 +4553,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-w * 0.5 - cam.x, -h * 0.5 - cam.y);
       for (const r of state.rooms) drawRoomOverlay3D(r);
+      drawBuildModeHighlights();
     } else {
       if (bgCtx) bgCtx.clearRect(0, 0, w, h);
       ctx.save();
@@ -3886,8 +4666,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   // ==================== UI ====================
   function renderQuests() {
     const list = document.getElementById('qmList');
+    const summary = document.getElementById('qmSummary');
+    const mini = document.getElementById('questMini');
+    const arrow = document.getElementById('qmArrow');
+    const quests = (state && state.quests) ? state.quests : [];
+    const doneCount = quests.filter(q => q.done).length;
+    if (summary) summary.textContent = doneCount > 0 ? `领奖(${doneCount})` : `目标(${quests.length})`;
+    if (arrow) arrow.textContent = questCollapsed ? '▸' : '▾';
+    if (mini) mini.classList.toggle('has-claimable', doneCount > 0);
     if (questCollapsed) { list.innerHTML = ''; return; }
-    list.innerHTML = state.quests.map((q, idx) => {
+    list.innerHTML = quests.map((q, idx) => {
       const pct = clamp(q.prog / q.target * 100, 0, 100);
       return `<div class="qm-item ${q.done ? 'done' : ''}" data-qidx="${idx}">
         <div style="display:flex;justify-content:space-between;gap:4px">
@@ -3902,6 +4690,158 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     });
   }
 
+  function getResourceBreakdown(kind) {
+    const m = getMaxResources();
+    const activePop = state.dwellers.filter(d => d.status === 'vault').length;
+    const hasPower = isPowerOnline();
+    const drainPaused = Boolean(state.pauseDrain);
+    const drain = drainPaused
+      ? 0
+      : (kind === 'power'
+          ? state.rooms.reduce((s, r) => s + (ROOM_TYPES[r.type].powerUse || 0) * r.width, 0) * 0.34
+          : activePop * 0.22);
+    let prod = 0;
+    for (const r of state.rooms) {
+      const cfg = ROOM_TYPES[r.type];
+      if (!cfg || cfg.produces !== kind || !cfg.baseTime || r.incident) continue;
+      if (!hasPower && r.type !== 'power') continue;
+      const rate = getRoomRate(r);
+      if (rate > 0) prod += (getRoomYield(r) * rate) / cfg.baseTime;
+    }
+    const stored = kind === 'power' ? state.power : kind === 'food' ? state.food : state.water;
+    const maxVal = m[kind];
+    return { stored, maxVal, prod, drain, net: prod - drain, hasPower, drainPaused };
+  }
+
+  const prevResSnap = { power: null, food: null, water: null, caps: null };
+  function triggerDeltaFlash(elId, prevVal, nextVal, minStep = 1) {
+    if (prevVal === null || prevVal === undefined) return nextVal;
+    const diff = nextVal - prevVal;
+    if (Math.abs(diff) < minStep) return prevVal;
+    const el = document.getElementById(elId);
+    if (el) {
+      el.classList.remove('delta-up', 'delta-down');
+      void el.offsetWidth;
+      el.classList.add(diff > 0 ? 'delta-up' : 'delta-down');
+    }
+    return nextVal;
+  }
+
+  function renderResPopover(kind) {
+    const pop = document.getElementById('resPopover');
+    if (!pop || !kind || !state) return;
+
+    if (kind === 'supplies') {
+      const vaultDs = state.dwellers.filter(d => d.status === 'vault');
+      const hurtList = vaultDs.filter(d => d.downed || d.hp < d.maxHp - 5);
+      const radList = vaultDs.filter(d => (d.rad || 0) >= 2);
+      pop.innerHTML = `
+        <div class="rp-head"><span>🏥 医疗补给与急救</span><span style="color:var(--muted)">全所 ${vaultDs.length} 人</span></div>
+        <div class="rp-row"><span>💉 治疗针库存</span><b style="color:#f87171">${state.stim || 0}</b></div>
+        <div class="rp-row"><span>☢ 消辐宁库存</span><b style="color:#a3e635">${state.radaway || 0}</b></div>
+        <div class="rp-row"><span>需治疗 / 昏迷人员</span><b>${hurtList.length} 人</b></div>
+        <div class="rp-row"><span>受辐射影响人员</span><b>${radList.length} 人</b></div>
+        <div class="insp-btns" style="margin-top:4px">
+          <button class="insp-btn" id="btnPopHealAll" ${(!hurtList.length || (state.stim || 0) <= 0) ? 'disabled' : ''}>💉 一键治疗</button>
+          <button class="insp-btn warn" id="btnPopRadAll" ${(!radList.length || (state.radaway || 0) <= 0) ? 'disabled' : ''}>☢ 一键清辐</button>
+        </div>
+      `;
+      const bHeal = document.getElementById('btnPopHealAll');
+      if (bHeal) bHeal.onclick = () => {
+        let count = 0;
+        const sorted = [...hurtList].sort((a, b) => (a.downed ? -1 : 0) - (b.downed ? -1 : 0) || a.hp - b.hp);
+        for (const d of sorted) {
+          if ((state.stim || 0) <= 0) break;
+          state.stim--; d.downed = false; d.downedTimer = 0; d.hp = d.maxHp; d.happy = Math.min(100, d.happy + 10);
+          count++;
+        }
+        if (count > 0) { sfx.collect(); toast(`💉 已为 ${count} 名居民恢复满血`, 'ok'); updateUI(); saveGame(); }
+      };
+      const bRad = document.getElementById('btnPopRadAll');
+      if (bRad) bRad.onclick = () => {
+        let count = 0;
+        const sorted = [...radList].sort((a, b) => (b.rad || 0) - (a.rad || 0));
+        for (const d of sorted) {
+          if ((state.radaway || 0) <= 0) break;
+          state.radaway--; d.rad = 0; d.happy = Math.min(100, d.happy + 8);
+          count++;
+        }
+        if (count > 0) { sfx.collect(); toast(`☢ 已为 ${count} 名居民清除辐射`, 'ok'); updateUI(); saveGame(); }
+      };
+      return;
+    }
+
+    if (kind === 'overview') {
+      const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+      const vaultDs = state.dwellers.filter(d => d.status === 'vault');
+      const avgHappy = vaultDs.length ? Math.round(vaultDs.reduce((s, d) => s + d.happy, 0) / vaultDs.length) : 85;
+      const wasteN = state.dwellers.filter(d => d.status === 'wasteland').length;
+      const incN = state.rooms.filter(r => r.incident).length;
+      pop.innerHTML = `
+        <div class="rp-head"><span>${clk.icon} ${clk.phaseLabel} · 第 ${state.day || 1} 天 ${clk.text}</span><span style="color:var(--pip)">${avgHappy}% 幸福</span></div>
+        <div class="rp-row"><span>资源流逝（调试）</span><b style="color:${state.pauseDrain ? '#7dd3fc' : '#4ade80'}">${state.pauseDrain ? '🧊 已暂停' : '▶ 正常消耗'}</b></div>
+        <div class="rp-row"><span>供电网格状态</span><b style="color:${isPowerOnline() ? '#4ade80' : '#f87171'}">${isPowerOnline() ? '正常运转' : '电力不足'}</b></div>
+        <div class="rp-row"><span>已建房间 / 废土人数</span><b>${state.rooms.length} 间 · ${wasteN} 人</b></div>
+        <div class="rp-row"><span>当前灾害警报</span><b style="color:${incN > 0 ? '#f87171' : 'var(--text)'}">${incN > 0 ? incN + ' 处突发' : '安全平稳'}</b></div>
+        <div class="insp-btns" style="margin-top:4px">
+          <button class="insp-btn warn" id="btnPopOpenSchedule">📅 打开时间表</button>
+          <button class="insp-btn" id="btnPopOpenDebug">🧪 调试面板</button>
+        </div>
+      `;
+      const bSch = document.getElementById('btnPopOpenSchedule');
+      if (bSch) bSch.onclick = () => { pop.classList.remove('show'); activeResPopover = null; openScheduleModal(); };
+      const bDbg = document.getElementById('btnPopOpenDebug');
+      if (bDbg) bDbg.onclick = () => { pop.classList.remove('show'); activeResPopover = null; openDebugModal(); };
+      return;
+    }
+
+    const meta = {
+      power: { title: '⚡ 电力收支详情', hint: !isPowerOnline() ? '⚠ 电力低于阈值，部分设施已停摆' : '保持电力富余可确保所有房间满速运行' },
+      food:  { title: '🍖 食物收支详情', hint: state.food < 15 ? '⚠ 食物紧缺，居民生命将受损' : '餐厅产出与地下人数直接决定消耗' },
+      water: { title: '💧 水源收支详情', hint: state.water < 15 ? '⚠ 水源紧缺，居民将累积辐射' : '净水站可稳定供应全所饮水与净化' }
+    }[kind];
+    if (!meta) return;
+    const b = getResourceBreakdown(kind);
+    const fmt = v => `${v >= 0 ? '+' : ''}${(Math.round(v * 10) / 10).toFixed(1)}/s`;
+    const netColor = b.net > 0.05 ? '#4ade80' : (b.net < -0.05 ? '#f87171' : 'var(--muted)');
+    pop.innerHTML = `
+      <div class="rp-head"><span>${meta.title}</span><span style="color:${netColor}">${fmt(b.net)}</span></div>
+      <div class="rp-row"><span>当前库存 / 上限</span><b>${Math.floor(b.stored)} / ${b.maxVal}</b></div>
+      <div class="rp-row"><span>总产出速率</span><b style="color:#4ade80">+${b.prod.toFixed(1)}/s</b></div>
+      <div class="rp-row"><span>总消耗速率</span><b style="color:#fca5a5">-${b.drain.toFixed(1)}/s</b></div>
+      <div style="font-size:11px;color:var(--muted);border-top:1px solid rgba(148,163,184,0.18);padding-top:5px">${meta.hint}</div>
+    `;
+  }
+
+  function focusRoomInView(room) {
+    if (!room) return;
+    const c = roomCenterWorld(room);
+    cam.x = c.x - layout.canvasW * 0.5;
+    cam.y = c.y - layout.canvasH * 0.5;
+    clampCam();
+    selectedRoomId = room.id;
+    renderInspector();
+  }
+
+  function setHudViewMode(mode) {
+    document.body.dataset.hudMode = mode || 'management';
+  }
+
+  function setObserverMode(enable) {
+    observerMode = !!enable;
+    document.body.classList.toggle('observer-mode', observerMode);
+    setHudViewMode(observerMode ? 'observer' : (fpsState?.open ? 'fps' : (elev3d?.modalOpen ? 'inspector_3d' : 'management')));
+    if (observerMode) {
+      activeResPopover = null;
+      document.getElementById('resPopover')?.classList.remove('show');
+      document.getElementById('sysMenu')?.classList.remove('show');
+      document.getElementById('viewMenu')?.classList.remove('show');
+      document.getElementById('buildDrawer')?.classList.remove('show');
+      closeInspector();
+    }
+    requestAnimationFrame(() => resize());
+  }
+
   function updateUI() {
     if (typeof state.radaway !== 'number') state.radaway = 3;
     const raEl = document.getElementById('txtRadAway'); if (raEl) raEl.textContent = state.radaway;
@@ -3910,10 +4850,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     const curPop = state.dwellers.filter(d => d.status !== 'door').length;
     const vaultDs = state.dwellers.filter(d => d.status === 'vault');
     const avgHappy = vaultDs.length ? Math.round(vaultDs.reduce((s, d) => s + d.happy, 0) / vaultDs.length) : 85;
+    const avgRad = vaultDs.length ? Math.round(vaultDs.reduce((s, d) => s + (d.rad || 0), 0) / vaultDs.length) : 0;
 
-    document.getElementById('txtPower').textContent = `${Math.floor(state.power)}/${m.power}`;
-    document.getElementById('txtFood').textContent  = `${Math.floor(state.food)}/${m.food}`;
-    document.getElementById('txtWater').textContent = `${Math.floor(state.water)}/${m.water}`;
+    const pInt = Math.floor(state.power), fInt = Math.floor(state.food), wInt = Math.floor(state.water);
+    document.getElementById('txtPower').textContent = `${pInt}/${m.power}`;
+    document.getElementById('txtFood').textContent  = `${fInt}/${m.food}`;
+    document.getElementById('txtWater').textContent = `${wInt}/${m.water}`;
+    prevResSnap.power = prevResSnap.power === null ? pInt : triggerDeltaFlash('pillPower', prevResSnap.power, pInt, 2);
+    prevResSnap.food  = prevResSnap.food  === null ? fInt : triggerDeltaFlash('pillFood',  prevResSnap.food,  fInt, 2);
+    prevResSnap.water = prevResSnap.water === null ? wInt : triggerDeltaFlash('pillWater', prevResSnap.water, wInt, 2);
     document.getElementById('barPower').style.width = `${clamp(state.power / m.power * 100, 0, 100)}%`;
     document.getElementById('barFood').style.width  = `${clamp(state.food / m.food * 100, 0, 100)}%`;
     document.getElementById('barWater').style.width = `${clamp(state.water / m.water * 100, 0, 100)}%`;
@@ -3935,13 +4880,48 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     }
 
     document.getElementById('txtCaps').textContent = state.caps;
+    prevResSnap.caps = prevResSnap.caps === null ? state.caps : triggerDeltaFlash('chipCaps', prevResSnap.caps, state.caps, 1);
     document.getElementById('txtPop').textContent = `${curPop}/${m.pop}`;
     document.getElementById('txtHappy').textContent = `${avgHappy}%`;
     document.getElementById('txtStim').textContent = state.stim;
+    const dayEl = document.getElementById('txtDayPhase');
+    const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+    if (dayEl) {
+      dayEl.textContent = `${clk.icon} D${state.day || 1} ${clk.text}`;
+    }
+    syncPauseDrainUI();
+    const schedBadge = document.getElementById('schedClockBadge');
+    if (schedBadge) {
+      schedBadge.textContent = `${clk.icon} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
+    }
+    if (document.getElementById('scheduleModal')?.classList.contains('show')) {
+      syncSchedulePlayhead(clk.hour);
+    }
+    const chipRad = document.getElementById('chipRadAvg');
+    const txtRad = document.getElementById('txtRadAvg');
+    if (chipRad && txtRad) {
+      chipRad.style.display = avgRad >= 1 ? 'flex' : 'none';
+      txtRad.textContent = `${avgRad}%`;
+    }
+
+    const incCount = state.rooms.filter(r => r.incident).length;
+    const incBtn = document.getElementById('btnIncidentAlert');
+    const incTxt = document.getElementById('txtIncidentCount');
+    if (incBtn && incTxt) {
+      incBtn.style.display = incCount > 0 ? 'inline-flex' : 'none';
+      incTxt.textContent = `${incCount}`;
+    }
+
     document.getElementById('boxBadge').textContent = state.lunchboxes > 0 ? `(${state.lunchboxes})` : '';
 
     const wasteCount = state.dwellers.filter(d => d.status === 'wasteland').length;
     document.getElementById('wasteBadge').textContent = wasteCount ? `(${wasteCount})` : '';
+
+    const readyRooms = state.rooms.filter(r => r.ready && !r.incident).length;
+    const btnCollect = document.getElementById('btnCollectAll');
+    const collectBadge = document.getElementById('collectBadge');
+    if (btnCollect) btnCollect.style.display = readyRooms > 0 ? 'inline-flex' : 'none';
+    if (collectBadge) collectBadge.textContent = readyRooms > 0 ? `(${readyRooms})` : '';
 
     const doorCount = state.dwellers.filter(d => d.status === 'door').length;
     const da = document.getElementById('doorAlert');
@@ -3960,6 +4940,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     } else {
       hint.classList.remove('show'); cancelBtn.style.display = 'none';
     }
+    if (activeResPopover) renderResPopover(activeResPopover);
     renderQuests();
   }
 
@@ -3975,6 +4956,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
       card.innerHTML = `<div class="bc-title"><span>${cfg.icon} ${cfg.name}</span></div><div class="bc-cost">💰 ${cost}</div><div class="bc-desc">${cfg.desc}</div>`;
       card.addEventListener('click', () => {
         sfx.click();
+        if (pendingBuildCell) {
+          const cell = pendingBuildCell;
+          pendingBuildCell = null;
+          buildType = null;
+          document.getElementById('buildDrawer').classList.remove('show');
+          tryBuildRoom(cell.row, cell.col, id);
+          return;
+        }
         buildType = (buildType === id) ? null : id;
         selectedRoomId = null; selectedDwellerId = null; closeInspector();
         if (buildType) {
@@ -4045,12 +5034,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     for (const d of state.dwellers) {
       const r = getRoomById(d.roomId);
       const w = getWeapon(d.weapon), o = getOutfit(d.outfit);
+      const actMeta = SCHEDULE_ACTIVITIES[d.scheduleActivity || 'work'] || SCHEDULE_ACTIVITIES.work;
       const loc = d.status === 'door' ? '🚪 门口' : d.status === 'wasteland' ? '🏜 废土' : (r ? `${ROOM_TYPES[r.type].icon}${ROOM_TYPES[r.type].name}` : '闲置');
+      const schedTag = d.status === 'vault' ? ` · ${actMeta.icon}${d.sleeping ? '睡眠中' : actMeta.label}` : '';
       const row = document.createElement('div'); row.className = 'list-row';
       row.innerHTML = `
         <div>
           <b style="color:${d.legend ? '#facc15' : (d.gender==='M' ? '#93c5fd' : '#f9a8d4')}">${d.legend ? '★' : (d.gender==='M' ? '♂' : '♀')} ${d.name}</b>
-          <span style="color:var(--muted);margin-left:5px">Lv.${d.level} · HP ${Math.round(d.hp)} · ${loc}</span>
+          <span style="color:var(--muted);margin-left:5px">Lv.${d.level} · HP ${Math.round(d.hp)} · ${loc}${schedTag}</span>
           <div style="font-size:11px;color:var(--muted);margin-top:2px">
             S:${effStat(d,'S')} P:${effStat(d,'P')} E:${effStat(d,'E')} C:${effStat(d,'C')} I:${effStat(d,'I')} A:${effStat(d,'A')} · ${w.icon}${w.name} / ${o.icon}${o.name}
           </div>
@@ -4268,6 +5259,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     activePointers.set(e.pointerId, pos);
 
     if (activePointers.size === 2) {
+      if (dwellerHoldTimer) { clearTimeout(dwellerHoldTimer); dwellerHoldTimer = null; }
+      pendingDwellerId = null;
       const pi = getPinchInfo();
       pinchLastDist = pi ? pi.dist : 0;
       draggingDwellerId = null;
@@ -4280,13 +5273,25 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     dragStartPos = pos;
     panLastPos = pos;
     isPanning = false;
+    if (dwellerHoldTimer) { clearTimeout(dwellerHoldTimer); dwellerHoldTimer = null; }
+    pendingDwellerId = null;
 
     if (!buildType && !selectedDwellerId) {
       for (const d of state.dwellers) {
         if (d.status !== 'vault') continue;
         const hitH = getDwellerVisualHeight() * getDwellerHeightScale(d);
         if (Math.hypot(wpos.x - d.x, wpos.y - (d.y - hitH * 0.5)) < Math.max(20, hitH * 0.58)) {
-          draggingDwellerId = d.id;
+          pendingDwellerId = d.id;
+          const heldId = d.id;
+          dwellerHoldTimer = setTimeout(() => {
+            dwellerHoldTimer = null;
+            if (pendingDwellerId === heldId && activePointers.size === 1 && !isPanning) {
+              draggingDwellerId = heldId;
+              pendingDwellerId = null;
+              sfx.click();
+              if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+            }
+          }, 260);
           return;
         }
       }
@@ -4312,10 +5317,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     pointerX = wpos.x; pointerY = wpos.y;
     hoverCell = screenToCell(wpos.x, wpos.y);
 
-    // 1-finger / mouse pan when not dragging a dweller
+    // 1-finger / mouse pan when not dragging a dweller (cancels pending long-press so pan never gets hijacked)
     if (activePointers.size === 1 && !draggingDwellerId && started) {
       const moved = Math.hypot(pos.x - dragStartPos.x, pos.y - dragStartPos.y);
-      if (moved > 8) {
+      if (moved > 10) {
+        if (dwellerHoldTimer) { clearTimeout(dwellerHoldTimer); dwellerHoldTimer = null; }
+        pendingDwellerId = null;
         isPanning = true;
         document.getElementById('stage').classList.add('panning');
       }
@@ -4334,9 +5341,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     const pos = getCanvasPos(e);
     activePointers.delete(e.pointerId);
     if (activePointers.size < 2) pinchLastDist = 0;
+    if (dwellerHoldTimer) { clearTimeout(dwellerHoldTimer); dwellerHoldTimer = null; }
     if (!started) return;
 
     if (isPanning) {
+      pendingDwellerId = null;
       if (activePointers.size === 0) {
         isPanning = false;
         document.getElementById('stage').classList.remove('panning');
@@ -4351,12 +5360,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     const clickedRoom = isDoorZone ? state.rooms.find(r => r.type === 'door') : getRoomAt(cell.row, cell.col);
 
     if (draggingDwellerId && moved > 12) {
-      const did = draggingDwellerId; draggingDwellerId = null;
+      const did = draggingDwellerId; draggingDwellerId = null; pendingDwellerId = null;
       if (clickedRoom && clickedRoom.type !== 'elevator') assignDwellerToRoom(did, clickedRoom.id);
       return;
     }
-    const tappedDwellerId = draggingDwellerId;
+    const tappedDwellerId = draggingDwellerId || pendingDwellerId;
     draggingDwellerId = null;
+    pendingDwellerId = null;
 
     if (moved > 12) return;
     if (tappedDwellerId && !buildType && !selectedDwellerId) {
@@ -4377,7 +5387,24 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     if (clickedRoom) {
       if (clickedRoom.ready && !clickedRoom.incident) collectRoom(clickedRoom);
       else { sfx.click(); selectedRoomId = clickedRoom.id; renderInspector(); }
-    } else closeInspector();
+      return;
+    }
+
+    if (wpos.y < layout.groundY && wpos.x < layout.x0) {
+      sfx.click();
+      openWasteModal();
+      return;
+    }
+    if (cell.row >= 1 && cell.row <= ROWS && cell.col >= 0 && cell.col < COLS && canBuildAt(cell.row, cell.col, 'power')) {
+      sfx.click();
+      pendingBuildCell = { row: cell.row, col: cell.col };
+      closeInspector();
+      renderBuildGrid();
+      document.getElementById('buildDrawer').classList.add('show');
+      toast('选择要建造在此处的房间', 'info');
+      return;
+    }
+    closeInspector();
   }
 
   canvas.addEventListener('pointerup', handlePointerEnd);
@@ -4399,8 +5426,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
 
   window.addEventListener('keydown', e => {
     if (!started) return;
-    if (e.key === 'Escape') { buildType = null; selectedDwellerId = null; document.getElementById('buildDrawer').classList.remove('show'); closeInspector(); updateUI(); }
-    else if (e.key === ' ') { e.preventDefault(); collectAll(); }
+    if (e.key === 'Escape') {
+      buildType = null; selectedDwellerId = null;
+      document.getElementById('buildDrawer').classList.remove('show');
+      document.getElementById('sysMenu')?.classList.remove('show');
+      document.getElementById('viewMenu')?.classList.remove('show');
+      activeResPopover = null;
+      document.getElementById('resPopover')?.classList.remove('show');
+      closeInspector(); updateUI();
+    } else if (e.key === ' ') { e.preventDefault(); collectAll(); }
   });
 
   function formatOfflineDur(sec) {
@@ -4487,11 +5521,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   });
   document.getElementById('btnBuild').addEventListener('click', () => {
     sfx.unlock(); sfx.click();
+    pendingBuildCell = null;
     const d = document.getElementById('buildDrawer'), show = !d.classList.contains('show');
     d.classList.toggle('show', show); closeInspector();
     if (show) renderBuildGrid(); else { buildType = null; updateUI(); }
   });
-  document.getElementById('btnCloseBuild').addEventListener('click', () => { buildType = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
+  document.getElementById('btnCloseBuild').addEventListener('click', () => { buildType = null; pendingBuildCell = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
   document.getElementById('btnCloseInsp').addEventListener('click', closeInspector);
   document.getElementById('btnDwellers').addEventListener('click', () => { sfx.click(); openDwellerModal(); });
   document.getElementById('btnCloseDwellers').addEventListener('click', () => document.getElementById('dwellerModal').classList.remove('show'));
@@ -4889,16 +5924,447 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
   document.getElementById('btnOpenBox').addEventListener('click', () => { sfx.click(); openLunchboxModal(); });
   document.getElementById('btnCloseLB').addEventListener('click', () => document.getElementById('lunchboxModal').classList.remove('show'));
   document.getElementById('btnCollectAll').addEventListener('click', () => { sfx.unlock(); collectAll(); });
-  document.getElementById('btnCancelMode').addEventListener('click', () => { buildType = null; selectedDwellerId = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
+  document.getElementById('btnCancelMode').addEventListener('click', () => { buildType = null; pendingBuildCell = null; selectedDwellerId = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
   document.getElementById('doorAlert').addEventListener('click', () => { const v = state.dwellers.find(d => d.status === 'door'); if (v) acceptVisitor(v); });
   document.getElementById('btnRotate').addEventListener('click', () => { sfx.click(); userManuallySetOrientation = true; setLandscapeMode(!isRotated); });
+  // ==================== PAUSE DRAIN & ONI SCHEDULE MODAL ====================
+  let schedBrush = 'eat';
+  let schedSelectedDwellerId = null;
+  let schedPainting = false;
+  let lastPaintedKey = '';
+
+  function syncPauseDrainUI() {
+    const paused = Boolean(state && state.pauseDrain);
+    const bDbg = document.getElementById('btnDbgPauseDrain');
+    if (bDbg) {
+      bDbg.textContent = paused ? '🧊 资源流逝: 已暂停' : '▶ 资源流逝: 正常';
+      bDbg.classList.toggle('paused', paused);
+    }
+    const dayChip = document.getElementById('chipDay');
+    if (dayChip) {
+      dayChip.title = paused
+        ? '当前资源流逝已暂停（可在 ⚙ -> 调试工具 中切换）'
+        : '点击查看时间与昼夜概况（或打开时间表）';
+    }
+  }
+
+  function renderDebugModal() {
+    if (!state) return;
+    const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+    const badge = document.getElementById('dbgClockBadge');
+    if (badge) badge.textContent = `${clk.icon} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
+    syncPauseDrainUI();
+    const statsEl = document.getElementById('dbgStats');
+    if (statsEl) {
+      const vaultDs = state.dwellers.filter(d => d.status === 'vault');
+      const fedN = vaultDs.filter(d => (d.fedTimer || 0) > 0).length;
+      const restedN = vaultDs.filter(d => (d.restedTimer || 0) > 0).length;
+      statsEl.innerHTML = `
+        <div class="dbg-stat-card"><span>地下网格规模</span><b>${COLS} × ${ROWS}</b></div>
+        <div class="dbg-stat-card"><span>已建房间 / 居民</span><b>${state.rooms.length} 间 · ${vaultDs.length} 人</b></div>
+        <div class="dbg-stat-card"><span>饱腹加成居民</span><b style="color:#fdba74">${fedN} / ${vaultDs.length}</b></div>
+        <div class="dbg-stat-card"><span>精力加成居民</span><b style="color:#c7d2fe">${restedN} / ${vaultDs.length}</b></div>
+      `;
+    }
+  }
+
+  function openDebugModal() {
+    document.getElementById('sysMenu')?.classList.remove('show');
+    renderDebugModal();
+    document.getElementById('debugModal')?.classList.add('show');
+  }
+
+  function togglePauseDrain() {
+    if (!state) return;
+    state.pauseDrain = !state.pauseDrain;
+    syncPauseDrainUI();
+    if (document.getElementById('debugModal')?.classList.contains('show')) renderDebugModal();
+    updateUI();
+    saveGame();
+    toast(state.pauseDrain ? '🧊 已暂停资源流逝（方便调试）' : '▶ 已恢复正常资源消耗', state.pauseDrain ? 'info' : 'warn');
+  }
+
+  function dispatchScheduleForGroup(scheduleId) {
+    if (!state) return;
+    const schedules = ensureSchedules(state.schedules);
+    const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+    for (const d of state.dwellers) {
+      if (d.status !== 'vault' || d.downed) continue;
+      if (scheduleId && (d.scheduleId || schedules[0].id) !== scheduleId) continue;
+      if (d.homeRoomId == null && d.roomId != null) d.homeRoomId = d.roomId;
+      const dwSched = getDwellerSchedule(schedules, d.scheduleId);
+      const act = getActivityAtHour(schedules, d.scheduleId, clk.hour);
+      d.scheduleActivity = act;
+      const wantRoomId = resolveTargetRoomForActivity(act, state.rooms, d.homeRoomId ?? d.roomId, d.roomId, dwSched);
+      if (wantRoomId != null && d.roomId !== wantRoomId) {
+        startDwellerTravel(d, wantRoomId, 'schedule');
+      } else if (wantRoomId == null || d.roomId === wantRoomId) {
+        d.sleeping = (act === 'sleep');
+        if (act === 'eat') d.fedTimer = ROUTINE_BUFF_DURATION_SEC;
+        if (act === 'sleep') d.restedTimer = ROUTINE_BUFF_DURATION_SEC;
+      }
+    }
+  }
+
+  function jumpGameToHour(hour) {
+    if (!state) return;
+    state.dayTime = clockHourToDayTime(hour, DAY_DURATION_SEC);
+    const clk = dayTimeToClock(state.dayTime, DAY_DURATION_SEC);
+    dispatchScheduleForGroup(null);
+    toast(`⏰ 时间已跳转至 第 ${state.day || 1} 天 ${clk.text}（${clk.phaseLabel}）`);
+    updateUI();
+    if (document.getElementById('scheduleModal')?.classList.contains('show')) {
+      renderScheduleModal();
+    }
+    if (document.getElementById('debugModal')?.classList.contains('show')) {
+      renderDebugModal();
+    }
+    saveGame();
+  }
+
+  function syncSchedulePlayhead(curHour) {
+    document.querySelectorAll('#schedBody .sched-ruler-cell').forEach(el => {
+      el.classList.toggle('now', Number(el.dataset.hour) === curHour);
+    });
+    document.querySelectorAll('#schedBody .sched-cell').forEach(el => {
+      el.classList.toggle('now-col', Number(el.dataset.hour) === curHour);
+    });
+  }
+
+  function paintScheduleCell(schedId, hour, el) {
+    const schedules = ensureSchedules(state.schedules);
+    state.schedules = schedules;
+    const target = schedules.find(s => s.id === schedId);
+    if (!target) return;
+    target.blocks[hour] = schedBrush;
+    const meta = SCHEDULE_ACTIVITIES[schedBrush] || SCHEDULE_ACTIVITIES.work;
+    if (el) {
+      el.style.background = meta.bg;
+      el.textContent = meta.short;
+      el.title = `${String(hour).padStart(2, '0')}:00 · ${meta.label}`;
+    }
+    saveGame();
+  }
+
+  function renderScheduleModal() {
+    if (!state) return;
+    state.schedules = ensureSchedules(state.schedules);
+    const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+    const badge = document.getElementById('schedClockBadge');
+    if (badge) badge.textContent = `${clk.icon} D${state.day || 1} ${clk.text} · ${clk.phaseLabel}`;
+    syncPauseDrainUI();
+
+    const brushWrap = document.getElementById('schedBrushes');
+    if (brushWrap) {
+      brushWrap.innerHTML = '';
+      for (const act of ACTIVITY_ORDER) {
+        const meta = SCHEDULE_ACTIVITIES[act];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sched-brush-btn' + (schedBrush === act ? ' active' : '');
+        btn.style.background = schedBrush === act ? meta.bg : 'rgba(15, 23, 28, 0.9)';
+        btn.style.color = schedBrush === act ? '#090e10' : meta.color;
+        btn.textContent = `${meta.icon} ${meta.label}`;
+        btn.title = meta.desc;
+        btn.onclick = () => {
+          sfx.click();
+          schedBrush = act;
+          renderScheduleModal();
+        };
+        brushWrap.appendChild(btn);
+      }
+    }
+
+    const body = document.getElementById('schedBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'sched-grid-wrap';
+
+    // 24-hour clickable time ruler
+    const ruler = document.createElement('div');
+    ruler.className = 'sched-ruler';
+    const rTitle = document.createElement('div');
+    rTitle.style.fontSize = '10px';
+    rTitle.style.color = 'var(--muted)';
+    rTitle.textContent = '作息组 / 小时';
+    ruler.appendChild(rTitle);
+    for (let h = 0; h < 24; h++) {
+      const hc = document.createElement('div');
+      hc.className = 'sched-ruler-cell' + (h === clk.hour ? ' now' : '');
+      hc.dataset.hour = String(h);
+      hc.textContent = String(h);
+      hc.title = `点击跳转到 ${String(h).padStart(2, '0')}:00`;
+      hc.onclick = () => { sfx.click(); jumpGameToHour(h); };
+      ruler.appendChild(hc);
+    }
+    wrap.appendChild(ruler);
+
+    const vaultDwellers = state.dwellers.filter(d => d.status === 'vault');
+    for (const sched of state.schedules) {
+      const row = document.createElement('div');
+      row.className = 'sched-row';
+
+      const top = document.createElement('div');
+      top.className = 'sched-row-top';
+      const nameBox = document.createElement('div');
+      nameBox.className = 'sched-row-name';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = sched.name;
+      nameBox.appendChild(nameSpan);
+      if (!sched.builtin && state.schedules.length > 1) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'sched-del-btn';
+        del.textContent = '×';
+        del.title = '删除此作息组';
+        del.onclick = () => {
+          sfx.click();
+          const fallbackId = state.schedules.find(s => s.id !== sched.id)?.id || 'default';
+          for (const d of state.dwellers) {
+            if (d.scheduleId === sched.id) d.scheduleId = fallbackId;
+          }
+          state.schedules = state.schedules.filter(s => s.id !== sched.id);
+          saveGame();
+          renderScheduleModal();
+        };
+        nameBox.appendChild(del);
+      }
+      top.appendChild(nameBox);
+
+      for (let h = 0; h < 24; h++) {
+        const act = sched.blocks[h] || 'work';
+        const meta = SCHEDULE_ACTIVITIES[act] || SCHEDULE_ACTIVITIES.work;
+        const cell = document.createElement('div');
+        cell.className = 'sched-cell' + (h === clk.hour ? ' now-col' : '');
+        cell.dataset.hour = String(h);
+        cell.style.background = meta.bg;
+        cell.textContent = meta.short;
+        cell.title = `${String(h).padStart(2, '0')}:00 · ${meta.label}`;
+        cell.addEventListener('pointerdown', e => {
+          e.preventDefault();
+          schedPainting = true;
+          lastPaintedKey = `${sched.id}:${h}`;
+          paintScheduleCell(sched.id, h, cell);
+        });
+        cell.addEventListener('pointerenter', () => {
+          if (!schedPainting) return;
+          const k = `${sched.id}:${h}`;
+          if (k === lastPaintedKey) return;
+          lastPaintedKey = k;
+          paintScheduleCell(sched.id, h, cell);
+        });
+        top.appendChild(cell);
+      }
+      row.appendChild(top);
+
+      // Assigned dwellers strip
+      const dwWrap = document.createElement('div');
+      dwWrap.className = 'sched-dwellers';
+      const assigned = vaultDwellers.filter(d => (d.scheduleId || state.schedules[0].id) === sched.id);
+      for (const d of assigned) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'sched-dw-chip' + (schedSelectedDwellerId === d.id ? ' selected' : '');
+        const actIcon = (SCHEDULE_ACTIVITIES[d.scheduleActivity || 'work'] || SCHEDULE_ACTIVITIES.work).icon;
+        chip.textContent = `${actIcon} ${d.name}`;
+        chip.title = schedSelectedDwellerId === d.id ? '点击其他作息组的「移入」按钮即可换组' : '点击选中此居民以切换作息组';
+        chip.onclick = () => {
+          sfx.click();
+          schedSelectedDwellerId = schedSelectedDwellerId === d.id ? null : d.id;
+          renderScheduleModal();
+        };
+        dwWrap.appendChild(chip);
+      }
+      if (schedSelectedDwellerId != null) {
+        const selDw = vaultDwellers.find(d => d.id === schedSelectedDwellerId);
+        if (selDw && (selDw.scheduleId || state.schedules[0].id) !== sched.id) {
+          const moveBtn = document.createElement('button');
+          moveBtn.type = 'button';
+          moveBtn.className = 'sched-dw-assign';
+          moveBtn.textContent = `↙ 移入 ${selDw.name}`;
+          moveBtn.onclick = () => {
+            sfx.click();
+            selDw.scheduleId = sched.id;
+            schedSelectedDwellerId = null;
+            saveGame();
+            toast(`📅 ${selDw.name} 已切换至「${sched.name}」`);
+            renderScheduleModal();
+          };
+          dwWrap.appendChild(moveBtn);
+        }
+      } else if (assigned.length === 0) {
+        const emptyLbl = document.createElement('span');
+        emptyLbl.style.fontSize = '10.5px';
+        emptyLbl.style.color = 'var(--muted)';
+        emptyLbl.textContent = '暂无分配居民（点击其他居民名片后可移入）';
+        dwWrap.appendChild(emptyLbl);
+      }
+      row.appendChild(dwWrap);
+
+      // Per-group designated Diner & Quarters selectors
+      const diners = state.rooms.filter(r => r.type === 'diner').sort((a, b) => a.row - b.row || a.col - b.col);
+      const quarters = state.rooms.filter(r => r.type === 'quarters').sort((a, b) => a.row - b.row || a.col - b.col);
+      const prefsBar = document.createElement('div');
+      prefsBar.className = 'sched-prefs';
+
+      const makePrefSelect = (label, roomsList, curVal, onPick) => {
+        const wrapItem = document.createElement('label');
+        wrapItem.className = 'sched-pref-item';
+        const span = document.createElement('span');
+        span.textContent = label;
+        wrapItem.appendChild(span);
+        const sel = document.createElement('select');
+        sel.className = 'sched-pref-select';
+        const optAuto = document.createElement('option');
+        optAuto.value = '';
+        optAuto.textContent = roomsList.length ? '自动选择' : '暂无该类房间';
+        sel.appendChild(optAuto);
+        roomsList.forEach((rm, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(rm.id);
+          opt.textContent = `B${rm.row} · ${ROOM_TYPES[rm.type]?.name || rm.type} ${idx + 1}`;
+          if (curVal === rm.id) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.disabled = roomsList.length === 0;
+        sel.addEventListener('change', () => {
+          sfx.click();
+          onPick(sel.value ? Number(sel.value) : null);
+        });
+        wrapItem.appendChild(sel);
+        return wrapItem;
+      };
+
+      prefsBar.appendChild(makePrefSelect('🍖 专属餐厅', diners, sched.preferredDinerId ?? null, id => {
+        sched.preferredDinerId = id;
+        dispatchScheduleForGroup(sched.id);
+        saveGame();
+        toast(id ? `已为「${sched.name}」指定专属餐厅` : `「${sched.name}」已恢复自动选择餐厅`);
+      }));
+      prefsBar.appendChild(makePrefSelect('🛏 专属宿舍', quarters, sched.preferredQuartersId ?? null, id => {
+        sched.preferredQuartersId = id;
+        dispatchScheduleForGroup(sched.id);
+        saveGame();
+        toast(id ? `已为「${sched.name}」指定专属宿舍` : `「${sched.name}」已恢复自动选择宿舍`);
+      }));
+
+      row.appendChild(prefsBar);
+      wrap.appendChild(row);
+    }
+
+    body.appendChild(wrap);
+  }
+
+  function openScheduleModal() {
+    schedSelectedDwellerId = null;
+    document.getElementById('dwellerModal')?.classList.remove('show');
+    renderScheduleModal();
+    document.getElementById('scheduleModal')?.classList.add('show');
+  }
+
+  window.addEventListener('pointerup', () => { schedPainting = false; lastPaintedKey = ''; });
+  window.addEventListener('pointercancel', () => { schedPainting = false; lastPaintedKey = ''; });
+
+  document.getElementById('btnOpenDebug')?.addEventListener('click', () => { sfx.click(); openDebugModal(); });
+  document.getElementById('btnCloseDebug')?.addEventListener('click', () => {
+    document.getElementById('debugModal')?.classList.remove('show');
+  });
+  document.getElementById('btnDbgPauseDrain')?.addEventListener('click', () => { sfx.click(); togglePauseDrain(); });
+  document.getElementById('btnSchedule')?.addEventListener('click', () => { sfx.click(); openScheduleModal(); });
+  document.getElementById('btnDwellerToSchedule')?.addEventListener('click', () => { sfx.click(); openScheduleModal(); });
+  document.getElementById('btnCloseSchedule')?.addEventListener('click', () => {
+    document.getElementById('scheduleModal')?.classList.remove('show');
+  });
+  document.getElementById('btnSchedAddRow')?.addEventListener('click', () => {
+    sfx.click();
+    state.schedules = ensureSchedules(state.schedules);
+    const created = createCustomSchedule(state.schedules);
+    state.schedules.push(created);
+    saveGame();
+    renderScheduleModal();
+  });
+  document.querySelectorAll('#dbgJumpBar .sched-jump-btn[data-hour]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sfx.click();
+      jumpGameToHour(Number(btn.dataset.hour));
+    });
+  });
+  document.getElementById('btnDbgPlusHour')?.addEventListener('click', () => {
+    sfx.click();
+    const cur = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC).hour;
+    jumpGameToHour((cur + 1) % 24);
+  });
+
   document.getElementById('btnTitleRotate').addEventListener('click', () => { sfx.click(); userManuallySetOrientation = true; setLandscapeMode(!isRotated); });
   document.getElementById('btnSpeed').addEventListener('click', e => {
     speed = speed === 1 ? 2 : speed === 2 ? 0 : 1;
     e.target.textContent = speed === 0 ? '⏸' : speed + 'x';
     e.target.classList.toggle('active', speed === 2); sfx.click();
   });
-  document.getElementById('btnMute').addEventListener('click', e => { sfx.muted = !sfx.muted; e.target.textContent = sfx.muted ? '🔇' : '🔊'; const cur = saveRepo.loadSettings(); saveRepo.saveSettings({ ...cur, muted: sfx.muted }); });
+  document.getElementById('btnMute').addEventListener('click', e => {
+    sfx.muted = !sfx.muted;
+    e.target.textContent = sfx.muted ? '🔇 静音' : '🔊 音效';
+    const cur = saveRepo.loadSettings();
+    saveRepo.saveSettings({ ...cur, muted: sfx.muted });
+  });
+  document.getElementById('btnIncidentAlert')?.addEventListener('click', () => {
+    const incRoom = state.rooms.find(r => r.incident);
+    if (incRoom) { sfx.click(); focusRoomInView(incRoom); }
+  });
+  document.getElementById('btnObserver')?.addEventListener('click', () => { sfx.click(); setObserverMode(!observerMode); });
+  document.getElementById('btnExitObserver')?.addEventListener('click', () => { sfx.click(); setObserverMode(false); });
+
+  const _btnSysMenu = document.getElementById('btnSysMenu');
+  const _sysMenu = document.getElementById('sysMenu');
+  const _resPopover = document.getElementById('resPopover');
+  if (_btnSysMenu && _sysMenu) {
+    _btnSysMenu.addEventListener('click', e => {
+      e.stopPropagation();
+      sfx.click();
+      activeResPopover = null;
+      if (_resPopover) _resPopover.classList.remove('show');
+      _sysMenu.classList.toggle('show');
+    });
+    _sysMenu.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => _sysMenu.classList.remove('show'));
+    });
+  }
+  [
+    { id: 'pillPower', kind: 'power' },
+    { id: 'pillFood', kind: 'food' },
+    { id: 'pillWater', kind: 'water' },
+    { id: 'chipSupplies', kind: 'supplies' },
+    { id: 'chipDay', kind: 'overview' },
+  ].forEach(({ id, kind }) => {
+    const el = document.getElementById(id);
+    if (!el || !_resPopover) return;
+    const togglePop = e => {
+      e.stopPropagation();
+      sfx.click();
+      if (_sysMenu) _sysMenu.classList.remove('show');
+      if (activeResPopover === kind && _resPopover.classList.contains('show')) {
+        activeResPopover = null;
+        _resPopover.classList.remove('show');
+      } else {
+        activeResPopover = kind;
+        renderResPopover(kind);
+        _resPopover.classList.add('show');
+      }
+    };
+    el.addEventListener('click', togglePop);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePop(e); } });
+  });
+  document.addEventListener('click', e => {
+    if (_sysMenu && _sysMenu.classList.contains('show') && !_sysMenu.contains(e.target) && e.target !== _btnSysMenu) {
+      _sysMenu.classList.remove('show');
+    }
+    if (_resPopover && _resPopover.classList.contains('show') && !_resPopover.contains(e.target) && !e.target.closest?.('.res-pill, #chipSupplies, #chipDay')) {
+      activeResPopover = null;
+      _resPopover.classList.remove('show');
+    }
+  });
   document.getElementById('btnReset').addEventListener('click', () => document.getElementById('confirmModal').classList.add('show'));
   document.getElementById('btnCloseConfirm').addEventListener('click', () => document.getElementById('confirmModal').classList.remove('show'));
   document.getElementById('btnCancelReset').addEventListener('click', () => document.getElementById('confirmModal').classList.remove('show'));
@@ -5411,7 +6877,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, i
     const initSettings = saveRepo.loadSettings();
     sfx.muted = Boolean(initSettings.muted);
     const muteBtn = document.getElementById('btnMute');
-    if (muteBtn) muteBtn.textContent = sfx.muted ? '🔇' : '🔊';
+    if (muteBtn) muteBtn.textContent = sfx.muted ? '🔇 静音' : '🔊 音效';
+    document.body.dataset.hudMode = 'management';
   }
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
     setTimeout(bootNow, 0);

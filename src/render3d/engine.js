@@ -7,11 +7,18 @@ import { createCoreRooms } from "./rooms/core-rooms";
 import { createLivingRooms } from "./rooms/living-rooms";
 import { createFacilityRooms } from "./rooms/facility-rooms";
 import { createWorld3D } from "./rooms/world";
+import { ROOM_SPEC, getSharedAdapterMats } from "./rooms/room-adapter";
+import {
+  DOOR_CENTER_Z_GAME,
+  doorKeyFor,
+  canDwellerOpenDoors,
+  isNearDoorway,
+} from "./door-logic";
 
 export function createVault3DEngine(THREE, deps) {
   const {
     COLS,
-    ROWS = 4,
+    ROWS = 12,
     ROOM_TYPES,
     getState,
     getRoomById,
@@ -20,6 +27,7 @@ export function createVault3DEngine(THREE, deps) {
     getSelectedDwellerId,
     getGlobalT,
     getDoorOpenAnim,
+    getFpsActor,
     onSyncModalControls,
     onRefreshModalButtons,
     isFpsOpen,
@@ -35,7 +43,7 @@ export function createVault3DEngine(THREE, deps) {
     get(_, prop) { return getLayout()?.[prop]; }
   });
   let currentQualityTier = deps.initialQualityTier || "auto";
-  let currentCharacterStyle = deps.initialCharacterStyle === "chibi" ? "chibi" : "anime";
+  let currentCharacterStyle = deps.initialCharacterStyle === "anime" ? "anime" : "chibi";
   const portraitService = new PortraitCaptureService(THREE);
   const shouldShowOutlines = () => (elev3d.qualityProfile?.effectiveTier || "high") !== "low";
 
@@ -47,20 +55,20 @@ export function createVault3DEngine(THREE, deps) {
   const VAULT_CLEAR_W = 4.0;     // 4.00m clear interior width per cell
   const VAULT_CLEAR_D = 4.0;     // 4.00m clear interior depth
   const VAULT_OUTER_W = 4.5;     // 4.50m outer width standalone (4.00 + 0.25*2)
-  const VAULT_OUTER_D = 4.5;     // 4.50m outer depth (4.00 + 0.25*2)
+  const VAULT_OUTER_D = 4.25;     // 4.25m outer depth (4.00 clear + 0.25 back wall)
   const DWELLER_STD_HEIGHT_M = 1.60;
   const DWELLER_HEIGHT_RATIO = 0.42; // calibrated to perspective interior wall height so 2D sprites never dwarf 3D furniture
   const ROOM_DEPTHS = {
-    door: 4.5,
-    power: 4.5,
-    water: 4.5,
-    diner: 4.5,
-    quarters: 4.5,
-    medbay: 4.5,
-    science: 4.5,
-    gym: 4.5,
-    radio: 4.5,
-    storage: 4.5
+    door: 4.25,
+    power: 4.25,
+    water: 4.25,
+    diner: 4.25,
+    quarters: 4.25,
+    medbay: 4.25,
+    science: 4.25,
+    gym: 4.25,
+    radio: 4.25,
+    storage: 4.25
   };
   function getRoomDepth3D(room, d) {
     if (room && typeof room.depth === 'number' && room.depth > 1.5) return room.depth;
@@ -102,6 +110,8 @@ export function createVault3DEngine(THREE, deps) {
     roomsGroup: null,
     mats: null,
     animRefs: [],
+    doorRegistry: new Map(),
+    _activeDoorHandles: null,
     elevRig: null,
     roomSig: '',
     roomEntries: new Map(),
@@ -161,9 +171,11 @@ export function createVault3DEngine(THREE, deps) {
       const inlineCam = new THREE.PerspectiveCamera(28, 1.8, 0.1, 140);
       const modalCam = new THREE.PerspectiveCamera(40, 1.5, 0.1, 140);
 
-      // Global three-point industrial vault lighting
-      scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.38));
-      const keyLight = new THREE.DirectionalLight(0xfff7ed, 0.48);
+      // Global three-point industrial vault lighting (calibrated for sRGB + NoToneMapping)
+      const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.14);
+      scene.add(hemiLight);
+      elev3d.hemiLight = hemiLight;
+      const keyLight = new THREE.DirectionalLight(0xfff7ed, 0.24);
       keyLight.position.set(10, 14, 18);
       keyLight.castShadow = qProfile.shadows;
       elev3d.keyLight = keyLight;
@@ -178,9 +190,10 @@ export function createVault3DEngine(THREE, deps) {
       keyLight.shadow.bias = -0.0005;
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0x4ade80, 0.15);
+      const rimLight = new THREE.DirectionalLight(0x4ade80, 0.08);
       rimLight.position.set(-14, 5, -6);
       scene.add(rimLight);
+      elev3d.rimLight = rimLight;
 
       const mk = (c, m=0.35, r=0.55, extra={}) => new THREE.MeshStandardMaterial(Object.assign({ color:c, metalness:m, roughness:r }, extra));
       elev3d.mats = {
@@ -210,19 +223,19 @@ export function createVault3DEngine(THREE, deps) {
         storageBack: mk(0x292016, 0.15, 0.82),
         doorBack: mk(0x26313a, 0.3, 0.68),
         rubber: mk(0x14171a, 0.05, 0.95),
-        glass: mk(0xfef3c7, 0.1, 0.1, { transparent:true, opacity:0.28, emissive:0x78350f, emissiveIntensity:0.25 }),
-        waterGlass: mk(0x38bdf8, 0.12, 0.1, { transparent:true, opacity:0.32, emissive:0x0284c7, emissiveIntensity:0.3 }),
-        waterCore: mk(0x0ea5e9, 0.2, 0.18, { transparent:true, opacity:0.75, emissive:0x0369a1, emissiveIntensity:0.45 }),
-        glowYellow: mk(0xfef08a, 0.1, 0.2, { emissive:0xfacc15, emissiveIntensity:1.5 }),
-        glowGreen: mk(0x86efac, 0.1, 0.2, { emissive:0x22c55e, emissiveIntensity:1.4 }),
-        glowRed: mk(0xfca5a5, 0.1, 0.2, { emissive:0xef4444, emissiveIntensity:1.6 }),
-        glowCyan: mk(0x67e8f9, 0.1, 0.2, { emissive:0x06b6d4, emissiveIntensity:1.3 }),
-        glowWarm: mk(0xfde68a, 0.1, 0.25, { emissive:0xf59e0b, emissiveIntensity:1.25 }),
+        glass: mk(0xfef3c7, 0.1, 0.1, { transparent:true, opacity:0.28, emissive:0x78350f, emissiveIntensity:0.1 }),
+        waterGlass: mk(0x38bdf8, 0.12, 0.1, { transparent:true, opacity:0.32, emissive:0x0284c7, emissiveIntensity:0.12 }),
+        waterCore: mk(0x0ea5e9, 0.2, 0.18, { transparent:true, opacity:0.75, emissive:0x0369a1, emissiveIntensity:0.18 }),
+        glowYellow: mk(0xfef08a, 0.1, 0.2, { emissive:0xfacc15, emissiveIntensity:0.7 }),
+        glowGreen: mk(0x86efac, 0.1, 0.2, { emissive:0x22c55e, emissiveIntensity:0.65 }),
+        glowRed: mk(0xfca5a5, 0.1, 0.2, { emissive:0xef4444, emissiveIntensity:0.78 }),
+        glowCyan: mk(0x67e8f9, 0.1, 0.2, { emissive:0x06b6d4, emissiveIntensity:0.6 }),
+        glowWarm: mk(0xfde68a, 0.1, 0.25, { emissive:0xf59e0b, emissiveIntensity:0.55 }),
         clothBlue: mk(0x1d4ed8, 0.08, 0.72),
         clothGreen: mk(0x15803d, 0.08, 0.78),
         clothPurple: mk(0x6b21a8, 0.08, 0.75),
         skin: mk(0xf0cfb0, 0.05, 0.75),
-        flame: mk(0xf97316, 0.0, 0.3, { transparent:true, opacity:0.88, emissive:0xea580c, emissiveIntensity:1.9 })
+        flame: mk(0xf97316, 0.0, 0.3, { transparent:true, opacity:0.88, emissive:0xea580c, emissiveIntensity:0.9 })
       };
 
       const roomsGroup = new THREE.Group();
@@ -275,7 +288,10 @@ export function createVault3DEngine(THREE, deps) {
       const pack = elev3d[k];
       if (!pack || typeof pack !== 'object') continue;
       Object.values(pack).forEach(v => {
-        if (v && typeof v === 'object' && !Array.isArray(v)) {
+        if (!v || typeof v !== 'object') return;
+        if (Array.isArray(v)) {
+          v.forEach(collect);
+        } else {
           collect(v);
           if (!v.isMaterial && !v.isTexture) Object.values(v).forEach(collect);
         }
@@ -311,7 +327,7 @@ export function createVault3DEngine(THREE, deps) {
   }
 
   function setCharacterStyle(style) {
-    const next = style === 'chibi' ? 'chibi' : 'anime';
+    const next = style === 'anime' ? 'anime' : 'chibi';
     if (next === currentCharacterStyle) return currentCharacterStyle;
     currentCharacterStyle = next;
     portraitService.clearCache();
@@ -436,6 +452,7 @@ export function createVault3DEngine(THREE, deps) {
     isFpsOpen,
     roomCellBounds3D,
     getDwellerHeightScale,
+    hasAdjacentRoom,
     disposeObject3D,
     onGLBCharacterReady: (charId) => {
       portraitService.clearCache();
@@ -490,16 +507,88 @@ export function createVault3DEngine(THREE, deps) {
       if (entry.anims && entry.anims.length) refs.push(...entry.anims);
     }
     elev3d.animRefs = refs;
+
+    // Rebuild canonical automatic-door registry keyed by door:${row}:${colBoundary}
+    const prevProg = new Map();
+    for (const [k, d] of elev3d.doorRegistry.entries()) {
+      prevProg.set(k, d.prog || 0);
+    }
+    const nextReg = new Map();
+    const { UNIT_W } = elev3d;
+    const registerDoor = (key, row, colBoundary, canOpen, handle) => {
+      let rec = nextReg.get(key);
+      if (!rec) {
+        rec = {
+          key,
+          row,
+          colBoundary,
+          x: (colBoundary - COLS * 0.5) * UNIT_W,
+          z: DOOR_CENTER_Z_GAME,
+          canOpen: Boolean(canOpen),
+          prog: prevProg.get(key) || 0,
+          handles: [],
+        };
+        nextReg.set(key, rec);
+      } else if (canOpen) {
+        rec.canOpen = true;
+      }
+      rec.handles.push(handle);
+    };
+
+    if (elev3d.shaftEntry && elev3d.shaftEntry.doors) {
+      for (const h of elev3d.shaftEntry.doors) {
+        if (!h.doorKey) continue;
+        const parts = String(h.doorKey).split(':');
+        const row = Number(parts[1]) || 0;
+        const colB = Number(parts[2]) || 0;
+        registerDoor(h.doorKey, row, colB, h.canOpen, h);
+      }
+    }
+    for (const entry of elev3d.roomEntries.values()) {
+      if (!entry.doors || !entry.doors.length || !entry.roomMeta) continue;
+      const rm = entry.roomMeta;
+      for (const h of entry.doors) {
+        const colB = h.side === 'left' ? rm.col : (rm.col + (rm.width || 1));
+        const key = h.doorKey || doorKeyFor(rm.row, colB);
+        const canOpen = h.canOpen !== null && typeof h.canOpen === 'boolean'
+          ? h.canOpen
+          : hasAdjacentRoom(rm, h.side);
+        registerDoor(key, rm.row, colB, canOpen, h);
+      }
+    }
+    elev3d.doorRegistry = nextReg;
+  }
+
+  function getDoorOpenProgress(row, colBoundary) {
+    const rec = elev3d.doorRegistry.get(doorKeyFor(row, colBoundary));
+    if (!rec || !rec.canOpen) return 0;
+    return rec.prog || 0;
   }
 
   function captureAnims(buildFn) {
     const prev = elev3d.animRefs;
+    const prevDoors = elev3d._activeDoorHandles;
     const local = [];
+    const localDoors = [];
     elev3d.animRefs = local;
+    elev3d._activeDoorHandles = localDoors;
     let obj = null;
     try { obj = buildFn(); }
-    finally { elev3d.animRefs = prev; }
-    return { obj, anims: local };
+    finally {
+      elev3d.animRefs = prev;
+      elev3d._activeDoorHandles = prevDoors;
+    }
+    return { obj, anims: local, doors: localDoors };
+  }
+
+  function scaleRoomPointLights(root, factor = 0.42) {
+    if (!root) return;
+    root.traverse(node => {
+      if (node && node.isPointLight && !node.userData?.srgbLightScaled) {
+        node.intensity *= factor;
+        node.userData = Object.assign({}, node.userData, { srgbLightScaled: true });
+      }
+    });
   }
 
   function syncVault3DRooms() {
@@ -516,12 +605,13 @@ export function createVault3DEngine(THREE, deps) {
     // 1. Surface world (built once and kept permanently!)
     if (!elev3d.surfaceEntry) {
       elev3d.surfaceEntry = captureAnims(() => buildSurfaceWorld3D());
+      scaleRoomPointLights(elev3d.surfaceEntry.obj, 0.42);
       rg.add(elev3d.surfaceEntry.obj);
     }
 
-    // 2. Elevator shaft group (rebuilt & disposed only if shaft layout changes)
+    // 2. Elevator shaft group (rebuilt & disposed only if shaft layout or adjacent connections change)
     const shaftRooms = state.rooms.filter(r => r.type === 'elevator');
-    const shaftSig = shaftRooms.map(r => `${r.id}:${r.col}:${r.row}:${r.width}`).join('|');
+    const shaftSig = shaftRooms.map(r => `${r.id}:${r.col}:${r.row}:${r.width}:${adjFlag(r)}`).join('|');
     if (shaftSig !== elev3d.shaftSig) {
       if (elev3d.shaftEntry) {
         rg.remove(elev3d.shaftEntry.obj);
@@ -532,6 +622,7 @@ export function createVault3DEngine(THREE, deps) {
       elev3d.shaftSig = shaftSig;
       if (shaftRooms.length) {
         elev3d.shaftEntry = captureAnims(() => buildElevatorShaftGroup3D(shaftRooms));
+        scaleRoomPointLights(elev3d.shaftEntry.obj, 0.45);
         rg.add(elev3d.shaftEntry.obj);
       }
     }
@@ -549,7 +640,9 @@ export function createVault3DEngine(THREE, deps) {
         disposeObject3D(existing.obj);
       }
       const built = captureAnims(() => buildRoomMeshByType3D(room, UNIT_W, UNIT_D));
+      scaleRoomPointLights(built.obj, 0.42);
       built.key = rKey;
+      built.roomMeta = { id: room.id, row: room.row, col: room.col, width: room.width || 1, type: room.type };
       rg.add(built.obj);
       elev3d.roomEntries.set(room.id, built);
     }
@@ -562,7 +655,8 @@ export function createVault3DEngine(THREE, deps) {
     }
 
     // 4. Z-buffer-only occluder planes (shared material, rebuilt only if grid occupancy changes)
-    const occRows = Math.max(ROWS, Math.max(...state.rooms.map(r => r.row)) + 2);
+    const maxBuiltR = state.rooms.length ? Math.max(1, ...state.rooms.map(r => r.row)) : 1;
+    const occRows = Math.min(ROWS + 1, Math.max(4, maxBuiltR + 2));
     const occupied = new Set();
     for (const r of state.rooms) {
       for (let c = r.col; c < r.col + r.width; c++) occupied.add(`${r.row},${c}`);
@@ -603,9 +697,32 @@ export function createVault3DEngine(THREE, deps) {
     const t = nowMs * 0.001;
 
     // Live room machinery animations
+    const doorOpenVal = Math.max(
+      elev3d.modalOpen ? (elev3d.modalDoorOpen ? 1 : 0) : 0,
+      typeof getDoorOpenAnim === 'function' ? (getDoorOpenAnim() || 0) : 0
+    );
     for (const a of elev3d.animRefs) {
       if (a.type === 'spinZ') a.mesh.rotation.z += dt * (a.spd || 2);
-      else if (a.type === 'gear') a.mesh.rotation.z = Math.sin(t * 0.6) * 0.25;
+      else if (a.type === 'spinY') a.mesh.rotation.y += dt * (a.spd || 2);
+      else if (a.type === 'holo') {
+        a.mesh.rotation.y += dt * (a.spd || 0.6);
+        a.mesh.position.y = a.baseY + Math.sin(t * 2.1) * 0.03;
+      } else if (a.type === 'vaultDoor') {
+        a.prog = typeof a.prog === 'number' ? a.prog : 0;
+        a.prog += (doorOpenVal - a.prog) * Math.min(1, dt * 5.0);
+        const p = clamp(a.prog, 0, 1);
+        const rotPhase = Math.min(1, p / 0.38);
+        const slidePhase = Math.max(0, (p - 0.25) / 0.75);
+        const easeSlide = slidePhase * slidePhase * (3 - 2 * slidePhase);
+        if (a.rotPivot) a.rotPivot.rotation.z = rotPhase * (a.rotMax || Math.PI * 0.45);
+        if (a.slidePivot) a.slidePivot.position.x = easeSlide * (a.slideMax || 1.4);
+        if (Array.isArray(a.arms)) {
+          a.arms.forEach(arm => {
+            if (arm.pivot) arm.pivot.rotation.z = -arm.sideSign * easeSlide * 0.28;
+            if (arm.piston) arm.piston.scale.y = 1 + easeSlide * 0.35;
+          });
+        }
+      } else if (a.type === 'gear') a.mesh.rotation.z = Math.sin(t * 0.6) * 0.25;
       else if (a.type === 'bob') a.mesh.position.y = a.baseY + Math.sin(t * 2.2 + a.phase) * a.amp;
       else if (a.type === 'swing') a.mesh.rotation.z = Math.sin(t * 2.1 + a.phase) * 0.12;
       else if (a.type === 'fire') {
@@ -624,45 +741,142 @@ export function createVault3DEngine(THREE, deps) {
       }
     }
 
+    // Automatic sliding airlock doors: default CLOSED, open only for FPS player,
+    // traveling/reassigned dwellers, and non-task (free-roaming) dwellers.
+    if (elev3d.doorRegistry && elev3d.doorRegistry.size > 0) {
+      const am = getSharedAdapterMats(THREE, elev3d);
+      const fpsActor = typeof getFpsActor === 'function' ? getFpsActor() : null;
+      const openDoors = new Set();
+
+      if (fpsActor && fpsActor.open) {
+        for (const [key, rec] of elev3d.doorRegistry.entries()) {
+          if (!rec.canOpen || rec.row !== fpsActor.row) continue;
+          if (isNearDoorway(fpsActor.x, fpsActor.z, rec.x, rec.z)) {
+            openDoors.add(key);
+          }
+        }
+      }
+
+      if (state && Array.isArray(state.dwellers)) {
+        for (const d of state.dwellers) {
+          if (!d || d.status !== 'vault' || d.downed) continue;
+          const rm = getRoomById(d.roomId);
+          const rmType = rm ? rm.type : null;
+          if (!canDwellerOpenDoors(d, rmType)) continue;
+          const dwRow = typeof d.worldRow === 'number' ? Math.round(d.worldRow) : (rm ? rm.row : (d.row || 0));
+          const dwX = typeof d.wx === 'number'
+            ? d.wx
+            : (layout && layout.cellW > 0 && d.x ? ((d.x - layout.x0) / layout.cellW - COLS * 0.5) * elev3d.UNIT_W : NaN);
+          const dwZ = typeof d.wz === 'number' ? d.wz : DOOR_CENTER_Z_GAME;
+          if (!Number.isFinite(dwX)) continue;
+          for (const [key, rec] of elev3d.doorRegistry.entries()) {
+            if (!rec.canOpen || rec.row !== dwRow) continue;
+            if (isNearDoorway(dwX, dwZ, rec.x, rec.z)) {
+              openDoors.add(key);
+            }
+          }
+        }
+      }
+
+      const lerpK = Math.min(1, dt * 7.5);
+      for (const [key, rec] of elev3d.doorRegistry.entries()) {
+        const want = rec.canOpen && openDoors.has(key) ? 1 : 0;
+        rec.prog += (want - rec.prog) * lerpK;
+        if (Math.abs(want - rec.prog) < 0.002) rec.prog = want;
+        const ledMat = !rec.canOpen ? am.ledLocked : (rec.prog > 0.12 ? am.ledOpen : am.ledClosed);
+        for (const h of rec.handles) {
+          const travel = rec.prog * (h.leafW * 0.85);
+          h.leafRear.position.z = h.centerZ - h.leafW * 0.5 - travel;
+          h.leafFront.position.z = h.centerZ + h.leafW * 0.5 + travel;
+          if (h.ledMesh && h.ledMesh.material !== ledMat) {
+            h.ledMesh.material = ledMat;
+          }
+        }
+      }
+    }
+
     const rig = elev3d.elevRig;
     if (!rig) return;
     const curRow = clamp(state.elevatorY, rig.minRow, rig.maxRow);
     const velRow = (curRow - elev3d.lastY) / dt;
     elev3d.lastY = curRow;
 
-    const { yMid } = roomCellBounds3D(curRow);
-    rig.cab.position.y = yMid;
+    const curBounds = roomCellBounds3D(curRow);
+    const cabFloorY = curBounds.yBot + 0.12;
+    rig.cab.position.y = cabFloorY;
 
-    const topB = roomCellBounds3D(rig.minRow);
-    const botB = roomCellBounds3D(rig.maxRow);
-    const span = (topB.yMid - botB.yMid) * 0.5;
-    const norm = Math.max(0.01, topB.yMid - botB.yMid);
-    const frac = clamp((yMid - botB.yMid) / norm, 0, 1);
-    rig.cw.position.y = topB.yMid - 0.5 - frac * Math.max(0.8, span * 1.4);
+    const topFloorY = roomCellBounds3D(rig.minRow).yBot + 0.12;
+    const botFloorY = roomCellBounds3D(rig.maxRow).yBot + 0.12;
+    const cwMinY = botFloorY + 0.78;
+    const cwMaxY = Math.max(cwMinY + 0.30, Math.min(rig.deflectorWorldY - (rig.cwH || 1) * 0.5 - 0.38, topFloorY + 0.65));
+    const norm = Math.max(0.01, topFloorY - botFloorY);
+    const frac = clamp((cabFloorY - botFloorY) / norm, 0, 1);
+    const cwY = rig.minRow === rig.maxRow ? (cwMinY + 0.45) : (cwMaxY - frac * (cwMaxY - cwMinY));
+    if (rig.cw) rig.cw.position.y = cwY;
 
-    if (Math.abs(velRow) > 0.02) {
-      rig.motorWheel.rotation.x -= velRow * dt * 4.5;
-      rig.cabPulley.rotation.x += velRow * dt * 6.5;
+    const rotAngle = (cabFloorY - topFloorY) / 0.42;
+    if (rig.sheavePivot) rig.sheavePivot.rotation.x = rotAngle;
+    if (rig.deflectorPivot) rig.deflectorPivot.rotation.x = -rotAngle * (0.42 / 0.24);
+
+    if (Array.isArray(rig.cables)) {
+      const carRoofAnchorY = cabFloorY + (rig.carRoofAnchorRelY || 2.34);
+      const cwAnchorY = cwY + (rig.cwH || 1.0) * 0.5 + 0.12;
+      rig.cables.forEach(c => {
+        const topY = c.isCW ? rig.deflectorWorldY : rig.sheaveWorldY;
+        const botY = c.isCW ? cwAnchorY : carRoofAnchorY;
+        const len = Math.max(0.05, topY - botY);
+        c.mesh.scale.set(1, len, 1);
+        c.mesh.position.set(c.x, botY + len * 0.5, c.z);
+      });
     }
 
-    const cabTopY = yMid + rig.CAB_H * 0.5 + 0.16;
-    const len = Math.max(0.2, rig.roofY - cabTopY);
-    rig.cableL.scale.y = len; rig.cableR.scale.y = len;
-    rig.cableL.position.set(-0.12, cabTopY + len * 0.5, 0);
-    rig.cableR.position.set(0.12, cabTopY + len * 0.5, 0);
-
-    const nearFloor = Math.abs(curRow - Math.round(curRow)) < 0.08;
+    const nearestRow = Math.round(curRow);
+    const nearFloor = Math.abs(curRow - nearestRow) < 0.08;
     const stopped = Math.abs(velRow) < 0.22;
     const wantOpen = elev3d.modalOpen ? (nearFloor && stopped && elev3d.modalDoorOpen) : (nearFloor && stopped);
     elev3d.doorProg += ((wantOpen ? 1 : 0) - elev3d.doorProg) * Math.min(1, dt * 4.5);
-    const slide = elev3d.doorProg * 0.45;
-    const half = rig.CAB_W * 0.24;
-    rig.doorL.position.x = -half - slide;
-    rig.doorR.position.x = half + slide;
 
-    rig.floorLEDs.forEach(l => {
-      l.mat.emissiveIntensity = Math.abs(curRow - l.row) < 0.35 ? 2.2 : 0.2;
-    });
+    if (Array.isArray(rig.carDoors)) {
+      rig.carDoors.forEach(d => {
+        const slide = elev3d.doorProg * (d.leafW - 0.05);
+        d.leafRear.position.z = (d.centerZ - d.leafW * 0.5) - slide;
+        d.leafFront.position.z = (d.centerZ + d.leafW * 0.5) + slide;
+      });
+    }
+
+    if (Array.isArray(rig.shaftDoors)) {
+      rig.shaftDoors.forEach(sd => {
+        const active = nearFloor && sd.row === nearestRow;
+        const ratio = active ? elev3d.doorProg : 0;
+        const slide = ratio * (sd.leafW - 0.05);
+        sd.leafRear.position.z = (ROOM_SPEC.doorCenterZ - sd.leafW * 0.5) - slide;
+        sd.leafFront.position.z = (ROOM_SPEC.doorCenterZ + sd.leafW * 0.5) + slide;
+        if (sd.lampMat) {
+          const isGreen = active && elev3d.doorProg > 0.12;
+          const hex = isGreen ? 0x34d399 : 0xf59e0b;
+          sd.lampMat.color.setHex(hex);
+          sd.lampMat.emissive.setHex(hex);
+          sd.lampMat.emissiveIntensity = isGreen ? 0.85 : 0.35;
+        }
+      });
+    }
+
+    if (typeof rig.drawCarDisplay === 'function' && elev3d.elevTex) {
+      const lblTxt = nearestRow === 0 ? 'G' : `B${nearestRow}`;
+      const dir = Math.abs(velRow) < 0.05 ? 0 : (velRow < 0 ? 1 : -1);
+      const phase = stopped ? 'idle' : 'moving';
+      const dispKey = `${lblTxt}|${dir}|${phase}`;
+      if (elev3d.elevTex.lastDisplayKey !== dispKey) {
+        elev3d.elevTex.lastDisplayKey = dispKey;
+        rig.drawCarDisplay(lblTxt, dir, phase);
+      }
+    }
+
+    if (Array.isArray(rig.floorLEDs)) {
+      rig.floorLEDs.forEach(l => {
+        l.mat.emissiveIntensity = Math.abs(curRow - l.row) < 0.35 ? 1.15 : 0.25;
+      });
+    }
 
     const lbl = document.getElementById('elev3dFloorLabel');
     if (lbl && elev3d.modalOpen) {
@@ -677,10 +891,39 @@ export function createVault3DEngine(THREE, deps) {
 
 
 
+  function applySkyLighting(skyState) {
+    if (!skyState || !elev3d.available) return;
+    if (elev3d.hemiLight) {
+      elev3d.hemiLight.color.setHex(skyState.ambientSkyHex);
+      elev3d.hemiLight.groundColor.setHex(skyState.ambientGroundHex);
+      elev3d.hemiLight.intensity = skyState.ambientIntensity;
+    }
+    if (elev3d.keyLight) {
+      elev3d.keyLight.color.setHex(skyState.keyLightHex);
+      elev3d.keyLight.intensity = skyState.keyLightIntensity;
+    }
+    if (elev3d.rimLight) {
+      elev3d.rimLight.intensity = skyState.rimLightIntensity;
+    }
+    if (elev3d.surfaceLights) {
+      const ng = typeof skyState.nightGlowFactor === 'number' ? skyState.nightGlowFactor : (skyState.isDay ? 0.1 : 0.9);
+      if (elev3d.surfaceLights.streetLampMat) {
+        elev3d.surfaceLights.streetLampMat.emissiveIntensity = 0.08 + ng * 0.72;
+      }
+      if (elev3d.surfaceLights.lampPoolMat) {
+        elev3d.surfaceLights.lampPoolMat.opacity = 0.02 + ng * 0.24;
+      }
+      if (elev3d.surfaceLights.billboardMat) {
+        elev3d.surfaceLights.billboardMat.emissiveIntensity = 0.04 + ng * 0.22;
+      }
+    }
+  }
+
   return {
     elev3d,
     elev3dReady,
     initElev3D,
+    applySkyLighting,
     applyQualityTier,
     setCharacterStyle,
     getCharacterStyle,
@@ -690,6 +933,7 @@ export function createVault3DEngine(THREE, deps) {
     roomCellBounds3D,
     getRoomDepth3D,
     hasAdjacentRoom,
+    getDoorOpenProgress,
     getDwellerVisualHeight,
     getDwellerHeightScale,
     syncVault3DRooms,

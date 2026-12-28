@@ -354,13 +354,13 @@ export class SaveRepository {
         const tier = parsed.qualityTier;
         const validTier = tier === 'auto' || tier === 'low' || tier === 'medium' || tier === 'high' ? tier : 'auto';
         const style = parsed.characterStyle;
-        const validStyle = style === 'anime' || style === 'chibi' ? style : 'anime';
+        const validStyle = style === 'anime' || style === 'chibi' ? style : 'chibi';
         return { qualityTier: validTier, characterStyle: validStyle, muted: Boolean(parsed.muted) };
       }
     } catch {
       // ignore
     }
-    return { qualityTier: 'auto', characterStyle: 'anime', muted: false };
+    return { qualityTier: 'auto', characterStyle: 'chibi', muted: false };
   }
 
   saveSettings(settings: UserSettings): void {

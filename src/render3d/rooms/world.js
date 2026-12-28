@@ -3,8 +3,17 @@ import { SkeletonUtils } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { buildStylizedDweller3D } from '../character-style';
 import { createGLBCharacterManager, createRoomWanderState3D, stepRoomWander3D } from '../glb-character';
 
+import {
+  ROOM_SPEC,
+  makeCanvasTex,
+  calEmissive,
+  getSharedAdapterMats,
+  buildAirlockSideWall3D,
+} from './room-adapter';
+import { DOOR_CENTER_Z_GAME, doorKeyFor } from '../door-logic';
+
 export function createWorld3D(THREE, ctx) {
-  const { elev3d, COLS, ROOM_TYPES, getState, getRoomById, getOutfit, getLayout, getSelectedDwellerId, getGlobalT, getCharacterStyle, getShowOutlines, isFpsOpen, roomCellBounds3D, getDwellerHeightScale, disposeObject3D, onRefreshModalButtons, toast, sfx } = ctx;
+  const { elev3d, COLS, ROOM_TYPES, getState, getRoomById, getOutfit, getLayout, getSelectedDwellerId, getGlobalT, getCharacterStyle, getShowOutlines, isFpsOpen, roomCellBounds3D, getDwellerHeightScale, hasAdjacentRoom, disposeObject3D, onRefreshModalButtons, toast, sfx } = ctx;
   const glbChars = createGLBCharacterManager(THREE, {
     onReady: () => {
       if (typeof ctx.onGLBCharacterReady === 'function') ctx.onGLBCharacterReady('yuuka');
@@ -21,132 +30,721 @@ export function createWorld3D(THREE, ctx) {
     get(_, prop) { return getLayout()?.[prop]; }
   });
   const getSel = () => getSelectedDwellerId();
+
+  function getElevatorPack3D() {
+    if (elev3d.elevTex) return elev3d.elevTex;
+
+    const wallTex = makeCanvasTex(THREE, 256, 256, (c, w, h) => {
+      c.fillStyle = '#2d3748';
+      c.fillRect(0, 0, w, h);
+      c.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+      c.lineWidth = 4;
+      c.strokeRect(2, 2, w - 4, h - 4);
+      c.beginPath(); c.moveTo(0, 128); c.lineTo(w, 128); c.stroke();
+      c.fillStyle = 'rgba(203, 213, 225, 0.30)';
+      [[14, 14], [242, 14], [14, 114], [242, 114], [14, 142], [242, 142], [14, 242], [242, 242]].forEach(([rx, ry]) => {
+        c.beginPath(); c.arc(rx, ry, 3, 0, Math.PI * 2); c.fill();
+      });
+    }, { repeatX: 2, repeatY: 2 });
+
+    const diamondTex = makeCanvasTex(THREE, 128, 128, (c) => {
+      c.fillStyle = '#27303f';
+      c.fillRect(0, 0, 128, 128);
+      c.fillStyle = '#475569';
+      for (let y = 12; y < 128; y += 24) {
+        for (let x = 12; x < 128; x += 24) {
+          c.save();
+          c.translate(x + ((y / 24) % 2 ? 12 : 0), y);
+          c.rotate(Math.PI / 4);
+          c.fillRect(-5, -1.5, 10, 3);
+          c.restore();
+        }
+      }
+    }, { repeatX: 3, repeatY: 3 });
+
+    const corridorFloorTex = makeCanvasTex(THREE, 256, 256, (c, w, h) => {
+      c.fillStyle = '#38414e';
+      c.fillRect(0, 0, w, h);
+      c.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      c.lineWidth = 3;
+      for (let i = 0; i <= w; i += 64) {
+        c.beginPath(); c.moveTo(i, 0); c.lineTo(i, h); c.stroke();
+        c.beginPath(); c.moveTo(0, i); c.lineTo(w, i); c.stroke();
+      }
+    }, { repeatX: 1, repeatY: 3 });
+
+    const stencilMats = {};
+    const getStencilMat = (label) => {
+      if (stencilMats[label]) return stencilMats[label];
+      const tex = makeCanvasTex(THREE, 256, 160, (c) => {
+        c.fillStyle = 'rgba(15, 23, 42, 0.84)';
+        c.fillRect(8, 8, 240, 144);
+        c.strokeStyle = '#f59e0b';
+        c.lineWidth = 8;
+        c.strokeRect(12, 12, 232, 136);
+        c.fillStyle = '#f59e0b';
+        c.fillRect(12, 12, 232, 20);
+        c.fillStyle = '#0f172a';
+        c.font = '700 13px Inter, sans-serif';
+        c.textAlign = 'center';
+        c.fillText('LEVEL · 电梯井', 128, 27);
+        c.fillStyle = '#fde68a';
+        c.font = '800 84px Inter, sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(label, 128, 96);
+      });
+      stencilMats[label] = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+      return stencilMats[label];
+    };
+
+    const carScreenCanvas = document.createElement('canvas');
+    carScreenCanvas.width = 256;
+    carScreenCanvas.height = 96;
+    const carScreenCtx = carScreenCanvas.getContext('2d');
+    const carScreenTex = new THREE.CanvasTexture(carScreenCanvas);
+    if (typeof THREE.sRGBEncoding !== 'undefined') carScreenTex.encoding = THREE.sRGBEncoding;
+    const drawCarDisplay = (label, dir, phase) => {
+      if (!carScreenCtx) return;
+      carScreenCtx.fillStyle = '#090f1a';
+      carScreenCtx.fillRect(0, 0, 256, 96);
+      carScreenCtx.strokeStyle = '#334155';
+      carScreenCtx.lineWidth = 6;
+      carScreenCtx.strokeRect(4, 4, 248, 88);
+      const color = phase === 'moving' ? '#f59e0b' : (phase === 'idle' ? '#34d399' : '#38bdf8');
+      carScreenCtx.fillStyle = color;
+      carScreenCtx.font = '800 54px Inter, sans-serif';
+      carScreenCtx.textAlign = 'center';
+      carScreenCtx.textBaseline = 'middle';
+      const arrow = dir > 0 ? '▲ ' : (dir < 0 ? '▼ ' : '● ');
+      carScreenCtx.fillText(arrow + label, 128, 50);
+      carScreenTex.needsUpdate = true;
+    };
+    drawCarDisplay('G', 0, 'idle');
+
+    elev3d.elevTex = {
+      indWall: new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.72, metalness: 0.22 }),
+      indBack: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.80, metalness: 0.25 }),
+      slabSide: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.30 }),
+      corridorFloorMat: new THREE.MeshStandardMaterial({ map: corridorFloorTex, roughness: 0.74, metalness: 0.25 }),
+      corridorWallMat: new THREE.MeshStandardMaterial({ color: 0x3f4c5e, roughness: 0.78, metalness: 0.18 }),
+      corridorCeilMat: new THREE.MeshStandardMaterial({ color: 0x293341, roughness: 0.76, metalness: 0.24 }),
+      steelDark: new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.55, metalness: 0.65 }),
+      steelMid: new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.42, metalness: 0.72 }),
+      steelBright: new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.28, metalness: 0.82 }),
+      castIron: new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.68, metalness: 0.58 }),
+      hazardYellow: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.48, metalness: 0.15 }),
+      diamondFloor: new THREE.MeshStandardMaterial({ map: diamondTex, roughness: 0.52, metalness: 0.58 }),
+      carDoorLeaf: new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.38, metalness: 0.68 }),
+      carBody: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.50, metalness: 0.55 }),
+      carInterior: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.56, metalness: 0.35 }),
+      cableMat: new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.35, metalness: 0.88 }),
+      carLampMat: new THREE.MeshStandardMaterial({
+        color: 0xffedd5, emissive: 0xfbbf24, emissiveIntensity: calEmissive(0.85), roughness: 0.25,
+      }),
+      corridorLampMat: new THREE.MeshStandardMaterial({
+        color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: calEmissive(0.68), roughness: 0.30,
+      }),
+      ledCyan: new THREE.MeshStandardMaterial({
+        color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: calEmissive(0.75), roughness: 0.2,
+      }),
+      ledAmber: new THREE.MeshStandardMaterial({
+        color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: calEmissive(0.75), roughness: 0.2,
+      }),
+      ledGreen: new THREE.MeshStandardMaterial({
+        color: 0x34d399, emissive: 0x10b981, emissiveIntensity: calEmissive(0.72), roughness: 0.2,
+      }),
+      carScreenMat: new THREE.MeshStandardMaterial({
+        map: carScreenTex, emissive: 0xffffff, emissiveMap: carScreenTex, emissiveIntensity: calEmissive(0.82), roughness: 0.25,
+      }),
+      stencilMats,
+      getStencilMat,
+      drawCarDisplay,
+      lastDisplayKey: '',
+    };
+    return elev3d.elevTex;
+  }
+
   function buildElevatorShaftGroup3D(shaftRooms) {
-    const m = elev3d.mats;
-    const { UNIT_W, UNIT_H, UNIT_D } = elev3d;
+    const et = getElevatorPack3D();
+    const am = getSharedAdapterMats(THREE, elev3d);
+    const { UNIT_W, UNIT_D } = elev3d;
     const col = shaftRooms[0].col;
     const minRow = Math.min(...shaftRooms.map(r => r.row));
     const maxRow = Math.max(...shaftRooms.map(r => r.row));
     elev3d.minRow = minRow;
     elev3d.maxRow = maxRow;
 
+    const SHAFT = {
+      innerW: 2.00,
+      outerW: 2.50,
+      wallThick: ROOM_SPEC.wallThick,
+      clearH: ROOM_SPEC.clearH,
+      slabThick: ROOM_SPEC.slabThick,
+      depth: ROOM_SPEC.depth,
+      carW: 1.56,
+      carInnerH: 2.15,
+      carD: 1.80,
+      carFloorThick: 0.06,
+      carRoofThick: 0.06,
+      carCenterZModel: ROOM_SPEC.doorCenterZ, // 2.45m in [0..4.00]
+      cwW: 0.90,
+      cwH: 1.00,
+      cwD: 0.14,
+      cwZModel: 0.24,
+    };
+
     const sg = new THREE.Group();
     const shaftX = (col + 0.5 - COLS * 0.5) * UNIT_W;
     sg.position.set(shaftX, 0, 0);
 
+    const zFront = UNIT_D * 0.5;
+    const zGameOffset = zFront - SHAFT.depth; // -2.80m
+    const carCenterZGame = SHAFT.carCenterZModel + zGameOffset; // -0.35m
+    const cwZGame = SHAFT.cwZModel + zGameOffset; // -2.56m
+    const roomByRow = new Map(shaftRooms.map(r => [r.row, r]));
+
+    const buildHydraulicBuffer = (x, z) => {
+      const bg = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.32), et.steelDark);
+      base.position.set(0, 0.025, 0);
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.105, 0.36, 14), et.hazardYellow);
+      cyl.position.set(0, 0.23, 0);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.08, 14), et.steelDark);
+      band.position.set(0, 0.20, 0);
+      bg.add(base, cyl, band);
+      for (let i = 0; i < 3; i++) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.016, 8, 16), et.steelMid);
+        coil.rotation.x = Math.PI / 2;
+        coil.position.set(0, 0.44 + i * 0.042, 0);
+        bg.add(coil);
+      }
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.095, 0.06, 14), et.castIron);
+      cap.position.set(0, 0.59, 0);
+      bg.add(cap);
+      bg.position.set(x, 0, z);
+      return bg;
+    };
+
+    const buildTrussBeam = (p1, p2, radius = 0.026) => {
+      const v1 = new THREE.Vector3(...p1);
+      const v2 = new THREE.Vector3(...p2);
+      const len = v1.distanceTo(v2);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(radius * 2, len, radius * 2), et.steelDark);
+      mesh.position.copy(v1).add(v2).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
+      mesh.castShadow = true;
+      return mesh;
+    };
+
+    const buildShaftDoorWall = (side, xCenter, row) => {
+      // Base doorway structure without static leaves, plus dynamic animatable leaves & status LED
+      const wg = buildAirlockSideWall3D(THREE, elev3d, {
+        side,
+        xCenter,
+        wallMat: et.indWall,
+        wallThick: SHAFT.wallThick,
+        clearH: SHAFT.clearH,
+        depth: SHAFT.depth,
+        zOrigin: 0,
+        isOpen: false,
+        includeDoor: false,
+      });
+
+      const leafW = (ROOM_SPEC.doorWidth - 0.08) * 0.5;
+      const leafH = ROOM_SPEC.doorHeight - 0.08;
+      const leafThick = 0.046;
+      const makeLeaf = (isRear) => {
+        const lg = new THREE.Group();
+        const lm = new THREE.Mesh(new THREE.BoxGeometry(leafThick, leafH, leafW - 0.01), am.doorLeaf);
+        lm.position.y = leafH * 0.5;
+        const haz = new THREE.Mesh(new THREE.BoxGeometry(leafThick + 0.006, 0.14, leafW - 0.04), am.hazardMat);
+        haz.position.y = 0.14;
+        const vpFrame = new THREE.Mesh(new THREE.BoxGeometry(leafThick + 0.008, 0.36, 0.18), am.darkSteel);
+        vpFrame.position.set(0, 1.48, isRear ? 0.04 : -0.04);
+        const vpGlass = new THREE.Mesh(new THREE.BoxGeometry(leafThick + 0.012, 0.28, 0.12), am.doorGlass);
+        vpGlass.position.set(0, 1.48, isRear ? 0.04 : -0.04);
+        lg.add(lm, haz, vpFrame, vpGlass);
+        return lg;
+      };
+      const leafRear = makeLeaf(true);
+      const leafFront = makeLeaf(false);
+      leafRear.position.set(xCenter, 0.016, ROOM_SPEC.doorCenterZ - leafW * 0.5);
+      leafFront.position.set(xCenter, 0.016, ROOM_SPEC.doorCenterZ + leafW * 0.5);
+      wg.add(leafRear, leafFront);
+
+      const ledMat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+      });
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.18), ledMat);
+      const dir = side === 'left' ? 1 : -1;
+      led.position.set(xCenter + dir * (SHAFT.wallThick * 0.5 + 0.028), ROOM_SPEC.doorHeight + 0.18, ROOM_SPEC.doorCenterZ);
+      wg.add(led);
+
+      return {
+        group: wg,
+        row,
+        leafRear,
+        leafFront,
+        leafW,
+        lampMat: ledMat,
+      };
+    };
+
     const floorLEDs = [];
+    const shaftDoors = [];
+    const halfInner = SHAFT.innerW * 0.5; // 1.00
+    const halfOuter = SHAFT.outerW * 0.5; // 1.25
+    const bayW = (UNIT_W - SHAFT.outerW) * 0.5; // 1.00m flanking airlock corridor per side
+
     for (let r = minRow; r <= maxRow; r++) {
-      const { h, yMid } = roomCellBounds3D(r);
+      const { h, yBot } = roomCellBounds3D(r);
+      const yFloor = yBot + 0.12;
+      const wallH = h - 0.20;
+      const scaleY = wallH / SHAFT.clearH;
+      const isBottom = r === maxRow;
+      const isTop = r === minRow;
+      const label = r === 0 ? 'G' : `B${r}`;
+      const floorRoom = roomByRow.get(r) || { id: -1, col, row: r, width: 1 };
+
       const fg = new THREE.Group();
-      fg.position.y = yMid;
+      fg.position.set(0, yFloor, zGameOffset);
+      fg.scale.set(1, scaleY, 1);
 
-      const back = new THREE.Mesh(new THREE.BoxGeometry(UNIT_W, h, 0.18), m.concrete);
-      back.position.set(0, 0, -UNIT_D * 0.5 + 0.09);
-      back.receiveShadow = true;
-      fg.add(back);
+      // 1) Central 2.50m industrial shaft shell: inner sliding airlock walls + back wall
+      const innerL = buildShaftDoorWall('left', -halfInner - SHAFT.wallThick * 0.5, r);
+      const innerR = buildShaftDoorWall('right', halfInner + SHAFT.wallThick * 0.5, r);
+      fg.add(innerL.group, innerR.group);
+      shaftDoors.push(innerL, innerR);
 
-      const sideGeo = new THREE.BoxGeometry(0.14, h, UNIT_D * 0.72);
-      const lW = new THREE.Mesh(sideGeo, m.darkSteel);
-      lW.position.set(-UNIT_W * 0.5 + 0.07, 0, -UNIT_D * 0.14);
-      const rW = new THREE.Mesh(sideGeo, m.darkSteel);
-      rW.position.set(UNIT_W * 0.5 - 0.07, 0, -UNIT_D * 0.14);
-      fg.add(lW, rW);
+      const backWall = new THREE.Mesh(
+        new THREE.BoxGeometry(SHAFT.outerW, SHAFT.clearH, SHAFT.wallThick),
+        et.indBack
+      );
+      backWall.position.set(0, SHAFT.clearH * 0.5, -SHAFT.wallThick * 0.5);
+      backWall.receiveShadow = true;
+      backWall.castShadow = true;
+      fg.add(backWall);
 
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(UNIT_W, 0.15, UNIT_D), m.steel);
-      slab.position.set(0, -h * 0.5 + 0.075, 0);
-      slab.receiveShadow = true;
-      fg.add(slab);
+      // 2) Rear steel X-braced truss & floor stencil
+      const tz = 0.07;
+      fg.add(buildTrussBeam([-halfInner + 0.08, 0.04, tz], [-halfInner + 0.08, SHAFT.clearH - 0.04, tz], 0.036));
+      fg.add(buildTrussBeam([ halfInner - 0.08, 0.04, tz], [ halfInner - 0.08, SHAFT.clearH - 0.04, tz], 0.036));
+      fg.add(buildTrussBeam([-halfInner + 0.08, 0.06, tz], [ halfInner - 0.08, 0.06, tz], 0.030));
+      fg.add(buildTrussBeam([-halfInner + 0.08, SHAFT.clearH - 0.06, tz], [ halfInner - 0.08, SHAFT.clearH - 0.06, tz], 0.030));
+      fg.add(buildTrussBeam([-halfInner + 0.08, SHAFT.clearH * 0.5, tz], [ halfInner - 0.08, SHAFT.clearH * 0.5, tz], 0.024));
+      fg.add(buildTrussBeam([-halfInner + 0.08, 0.06, tz], [ halfInner - 0.08, SHAFT.clearH * 0.5, tz], 0.020));
+      fg.add(buildTrussBeam([ halfInner - 0.08, 0.06, tz], [-halfInner + 0.08, SHAFT.clearH * 0.5, tz], 0.020));
+      fg.add(buildTrussBeam([-halfInner + 0.08, SHAFT.clearH * 0.5, tz], [ halfInner - 0.08, SHAFT.clearH - 0.06, tz], 0.020));
+      fg.add(buildTrussBeam([ halfInner - 0.08, SHAFT.clearH * 0.5, tz], [-halfInner + 0.08, SHAFT.clearH - 0.06, tz], 0.020));
 
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(UNIT_W - 0.12, 0.06, 0.06), m.yellow);
-      strip.position.set(0, -h * 0.5 + 0.05, UNIT_D * 0.5 - 0.02);
-      fg.add(strip);
+      const stencil = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.58), et.getStencilMat(label));
+      stencil.position.set(0, 1.98, 0.095);
+      fg.add(stencil);
 
-      // Diagonal X-bracing
-      const braceLen = Math.hypot(UNIT_W - 0.35, h - 0.35);
-      const braceGeo = new THREE.BoxGeometry(braceLen, 0.065, 0.065);
-      const ang = Math.atan2(h - 0.35, UNIT_W - 0.35);
-      const b1 = new THREE.Mesh(braceGeo, m.steel);
-      b1.position.set(0, 0, -UNIT_D * 0.5 + 0.22); b1.rotation.z = ang;
-      const b2 = new THREE.Mesh(braceGeo, m.steel);
-      b2.position.set(0, 0, -UNIT_D * 0.5 + 0.22); b2.rotation.z = -ang;
-      fg.add(b1, b2);
+      // 3) T-shaped vertical guide rails + counterweight rails + call button boxes
+      const railSpanH = SHAFT.totalH;
+      [-1, 1].forEach((s) => {
+        const xBase = s * (halfInner - 0.045);
+        const flange = new THREE.Mesh(new THREE.BoxGeometry(0.03, railSpanH, 0.14), et.steelDark);
+        flange.position.set(xBase, railSpanH * 0.5, SHAFT.carCenterZModel);
+        const web = new THREE.Mesh(new THREE.BoxGeometry(0.075, railSpanH, 0.032), et.steelBright);
+        web.position.set(xBase - s * 0.04, railSpanH * 0.5, SHAFT.carCenterZModel);
+        fg.add(flange, web);
 
-      // Vertical rails
-      const railGeo = new THREE.BoxGeometry(0.09, h, 0.12);
-      const rl = new THREE.Mesh(railGeo, m.rail);
-      rl.position.set(-UNIT_W * 0.5 + 0.22, 0, 0);
-      const rr = new THREE.Mesh(railGeo, m.rail);
-      rr.position.set(UNIT_W * 0.5 - 0.22, 0, 0);
-      fg.add(rl, rr);
+        [0.55, 2.25].forEach((by) => {
+          const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.22), et.steelMid);
+          bracket.position.set(xBase, by, SHAFT.carCenterZModel);
+          fg.add(bracket);
+        });
 
-      // Side call button & arrival LED
-      const ledColor = r === 0 ? 0xfacc15 : (r % 2 === 1 ? 0x4ade80 : 0xf59e0b);
-      const ledMat = new THREE.MeshStandardMaterial({ color: ledColor, emissive: ledColor, emissiveIntensity: 0.25 });
-      const led = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), ledMat);
-      led.position.set(UNIT_W * 0.5 - 0.16, 0.05, UNIT_D * 0.5 - 0.05);
-      fg.add(led);
-      floorLEDs.push({ mat: ledMat, row: r });
+        const cwRail = new THREE.Mesh(new THREE.BoxGeometry(0.03, railSpanH, 0.03), et.steelBright);
+        cwRail.position.set(s * (SHAFT.cwW * 0.5 + 0.04), railSpanH * 0.5, SHAFT.cwZModel);
+        fg.add(cwRail);
+
+        // Call button box at Z = 1.75m
+        const cBox = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.13), et.steelDark);
+        cBox.position.set(s * halfInner - s * 0.03, 1.32, 1.75);
+        const cLedMat = new THREE.MeshStandardMaterial({
+          color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.4, roughness: 0.25,
+        });
+        const cLed = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.055, 0.055), cLedMat);
+        cLed.position.set(s * halfInner - s * 0.062, 1.36, 1.75);
+        fg.add(cBox, cLed);
+        floorLEDs.push({ mat: cLedMat, row: r });
+      });
+
+      // 4) Open perimeter ceiling slabs (leaving central vertical shaft open for cab + cables)
+      const ceilH = 0.08;
+      const ceilY = SHAFT.clearH + ceilH * 0.5;
+      const sideBeamLen = SHAFT.depth - 0.18;
+      const sideBeamW = SHAFT.wallThick + 0.14;
+      const leftSlab = new THREE.Mesh(new THREE.BoxGeometry(sideBeamW, ceilH, sideBeamLen), et.slabSide);
+      leftSlab.position.set(-halfOuter + sideBeamW * 0.5, ceilY, sideBeamLen * 0.5);
+      const rightSlab = new THREE.Mesh(new THREE.BoxGeometry(sideBeamW, ceilH, sideBeamLen), et.slabSide);
+      rightSlab.position.set(halfOuter - sideBeamW * 0.5, ceilY, sideBeamLen * 0.5);
+      const backSlab = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW, ceilH, SHAFT.wallThick), et.slabSide);
+      backSlab.position.set(0, ceilY, -SHAFT.wallThick * 0.5);
+      const frontBeam = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW, ceilH, 0.18), et.slabSide);
+      frontBeam.position.set(0, ceilY, SHAFT.depth - 0.09);
+      const frontTrim = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW + 0.02, 0.035, 0.025), et.hazardYellow);
+      frontTrim.position.set(0, SHAFT.clearH + 0.02, SHAFT.depth - 0.01);
+      fg.add(leftSlab, rightSlab, backSlab, frontBeam, frontTrim);
+
+      // 5) Bottom pit floor & hydraulic buffers on deepest row
+      if (isBottom) {
+        const pitBase = new THREE.Mesh(
+          new THREE.BoxGeometry(SHAFT.outerW, 0.104, SHAFT.depth + SHAFT.wallThick),
+          et.slabSide
+        );
+        pitBase.position.set(0, -0.068, (SHAFT.depth - SHAFT.wallThick) * 0.5);
+        pitBase.receiveShadow = true;
+        const pitFloor = new THREE.Mesh(
+          new THREE.BoxGeometry(SHAFT.innerW, 0.016, SHAFT.depth),
+          et.diamondFloor
+        );
+        pitFloor.position.set(0, -0.008, SHAFT.depth * 0.5);
+        pitFloor.receiveShadow = true;
+        const pitCut = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW, 0.12, 0.04), am.cutSectionMat);
+        pitCut.position.set(0, -0.06, SHAFT.depth - 0.02);
+        const cwBuf = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.16, 0.20), et.hazardYellow);
+        cwBuf.position.set(0, 0.08, SHAFT.cwZModel);
+        fg.add(pitBase, pitFloor, pitCut, cwBuf);
+        fg.add(buildHydraulicBuffer(-0.42, SHAFT.carCenterZModel));
+        fg.add(buildHydraulicBuffer(0.42, SHAFT.carCenterZModel));
+      }
+
+      if (isTop) {
+        const topRing = new THREE.Mesh(new THREE.BoxGeometry(SHAFT.outerW + 0.04, 0.04, 0.04), et.hazardYellow);
+        topRing.position.set(0, SHAFT.clearH + 0.06, SHAFT.depth - 0.01);
+        fg.add(topRing);
+      }
+
+      // 6) Symmetrical 1.00m flanking airlock corridors ([-2.25..-1.25] & [+1.25..+2.25])
+      // Bridges the 2.50m shaft cleanly to neighboring rooms at +/-2.25m on Vault 42's 4.50m grid!
+      ['left', 'right'].forEach((side) => {
+        const sgn = side === 'left' ? -1 : 1;
+        const bayCx = sgn * (halfOuter + bayW * 0.5); // +/- 1.75m
+        const outerWallX = sgn * (UNIT_W * 0.5 - SHAFT.wallThick * 0.5); // +/- 2.125m
+        const corridorClearW = bayW - SHAFT.wallThick; // 0.75m clear passage
+        const corridorClearCx = sgn * (halfOuter + corridorClearW * 0.5); // +/- 1.625m
+
+        const subFloor = new THREE.Mesh(
+          new THREE.BoxGeometry(bayW, 0.104, SHAFT.depth + SHAFT.wallThick),
+          am.darkSteel
+        );
+        subFloor.position.set(bayCx, -0.068, (SHAFT.depth - SHAFT.wallThick) * 0.5);
+        subFloor.receiveShadow = true;
+
+        const topFloor = new THREE.Mesh(
+          new THREE.BoxGeometry(corridorClearW, 0.016, SHAFT.depth),
+          et.corridorFloorMat
+        );
+        topFloor.position.set(corridorClearCx, -0.008, SHAFT.depth * 0.5);
+        topFloor.receiveShadow = true;
+
+        const backCorridor = new THREE.Mesh(
+          new THREE.BoxGeometry(bayW, SHAFT.clearH, SHAFT.wallThick),
+          et.corridorWallMat
+        );
+        backCorridor.position.set(bayCx, SHAFT.clearH * 0.5, -SHAFT.wallThick * 0.5);
+        backCorridor.receiveShadow = true;
+
+        const ceilCorridor = new THREE.Mesh(
+          new THREE.BoxGeometry(bayW, 0.08, SHAFT.depth + SHAFT.wallThick),
+          et.corridorCeilMat
+        );
+        ceilCorridor.position.set(bayCx, SHAFT.clearH + 0.04, (SHAFT.depth - SHAFT.wallThick) * 0.5);
+
+        const cutFloor = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.12, 0.04), am.cutSectionMat);
+        cutFloor.position.set(bayCx, -0.06, SHAFT.depth - 0.02);
+        const cutCeil = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.08, 0.04), am.cutSectionMat);
+        cutCeil.position.set(bayCx, SHAFT.clearH + 0.04, SHAFT.depth - 0.02);
+
+        const lampHousing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 1.35), et.steelDark);
+        lampHousing.position.set(corridorClearCx, SHAFT.clearH - 0.02, 2.35);
+        const lampGlow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 1.25), et.corridorLampMat);
+        lampGlow.position.set(corridorClearCx, SHAFT.clearH - 0.045, 2.35);
+
+        const guideStrip = new THREE.Mesh(new THREE.BoxGeometry(corridorClearW - 0.06, 0.008, 0.12), am.hazardMat);
+        guideStrip.position.set(corridorClearCx, 0.004, ROOM_SPEC.doorCenterZ);
+
+        const adjOpen = typeof hasAdjacentRoom === 'function' ? hasAdjacentRoom(floorRoom, side) : false;
+        const colBoundary = side === 'left' ? col : (col + 1);
+        const outerAirlock = buildAirlockSideWall3D(THREE, elev3d, {
+          side,
+          xCenter: outerWallX,
+          wallMat: et.corridorWallMat,
+          wallThick: SHAFT.wallThick,
+          clearH: SHAFT.clearH,
+          depth: SHAFT.depth,
+          zOrigin: 0,
+          includeDoor: true,
+          doorKey: doorKeyFor(r, colBoundary),
+          canOpen: adjOpen,
+        });
+
+        fg.add(subFloor, topFloor, backCorridor, ceilCorridor, cutFloor, cutCeil, lampHousing, lampGlow, guideStrip, outerAirlock);
+      });
 
       sg.add(fg);
     }
 
+    // ==================== HOIST MACHINE (Top Deck) ====================
     const topBounds = roomCellBounds3D(minRow);
     const roofY = topBounds.yTop;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(UNIT_W, 0.2, UNIT_D), m.steel);
-    roof.position.set(0, roofY - 0.08, 0);
-    sg.add(roof);
+    const hoist = new THREE.Group();
+    hoist.position.set(0, roofY, zGameOffset);
 
-    const motorWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 18), m.yellow);
-    motorWheel.rotation.z = Math.PI / 2;
-    motorWheel.position.set(0, roofY + 0.24, 0);
-    sg.add(motorWheel);
+    const hPlatform = new THREE.Mesh(
+      new THREE.BoxGeometry(SHAFT.outerW + 0.16, 0.16, SHAFT.depth + SHAFT.wallThick + 0.12),
+      et.steelDark
+    );
+    hPlatform.position.set(0, 0.08, (SHAFT.depth - SHAFT.wallThick) * 0.5);
+    hPlatform.receiveShadow = true;
+    hPlatform.castShadow = true;
+    const hBase = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.16, 1.35), et.castIron);
+    hBase.position.set(0, 0.24, SHAFT.carCenterZModel);
+    hBase.castShadow = true;
+    hoist.add(hPlatform, hBase);
 
-    // Moving 3D Cab
-    const CAB_W = 3.1, CAB_H = 2.38, CAB_D = 1.68;
-    const cab = new THREE.Group();
-    const cFloor = new THREE.Mesh(new THREE.BoxGeometry(CAB_W, 0.12, CAB_D), m.darkSteel);
-    cFloor.position.set(0, -CAB_H * 0.5 + 0.06, 0);
-    const cCeil = new THREE.Mesh(new THREE.BoxGeometry(CAB_W, 0.14, CAB_D), m.steel);
-    cCeil.position.set(0, CAB_H * 0.5 - 0.07, 0);
-    const cLightBar = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 0.35), m.glowYellow);
-    cLightBar.position.set(0, CAB_H * 0.5 - 0.16, 0);
-    const cabPoint = new THREE.PointLight(0xffe8a3, 2.35, 7.8);
-    cabPoint.position.set(0, 0.4, 0.2);
-    const cBack = new THREE.Mesh(new THREE.BoxGeometry(CAB_W, CAB_H - 0.2, 0.08), m.cabWall);
-    cBack.position.set(0, 0, -CAB_D * 0.5 + 0.04);
-    const cSideGeo = new THREE.BoxGeometry(0.08, CAB_H - 0.2, CAB_D);
-    const cL = new THREE.Mesh(cSideGeo, m.cabWall); cL.position.set(-CAB_W * 0.5 + 0.04, 0, 0);
-    const cR = new THREE.Mesh(cSideGeo, m.cabWall); cR.position.set(CAB_W * 0.5 - 0.04, 0, 0);
-    const cabPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.1, 14), m.yellow);
-    cabPulley.rotation.z = Math.PI / 2;
-    cabPulley.position.set(0, CAB_H * 0.5 + 0.16, 0);
-    cab.add(cFloor, cCeil, cLightBar, cabPoint, cBack, cL, cR, cabPulley);
-
-    function makeDoor(side) {
-      const dg = new THREE.Group();
-      const dw = CAB_W * 0.48;
-      dg.add(new THREE.Mesh(new THREE.BoxGeometry(dw, CAB_H - 0.26, 0.07), m.steel));
-      const win = new THREE.Mesh(new THREE.BoxGeometry(dw * 0.46, 0.62, 0.09), m.glass);
-      win.position.set(side * -0.05, 0.3, 0);
-      dg.add(win);
-      dg.position.set(side * (dw * 0.5), 0, CAB_D * 0.5 - 0.035);
-      return dg;
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.68, 20), et.steelMid);
+    motor.rotation.z = Math.PI / 2;
+    motor.position.set(-0.36, 0.62, SHAFT.carCenterZModel);
+    hoist.add(motor);
+    for (let i = -3; i <= 3; i++) {
+      const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.025, 20), et.steelDark);
+      fin.rotation.z = Math.PI / 2;
+      fin.position.set(-0.36 + i * 0.08, 0.62, SHAFT.carCenterZModel);
+      hoist.add(fin);
     }
-    const doorL = makeDoor(-1);
-    const doorR = makeDoor(1);
-    cab.add(doorL, doorR);
+    const gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.56), et.castIron);
+    gearbox.position.set(0.22, 0.60, SHAFT.carCenterZModel);
+    hoist.add(gearbox);
 
-    // Empty elevator cab (no fake mannequin)
-    sg.add(cab);
+    const sheavePivot = new THREE.Group();
+    sheavePivot.position.set(0, 0.72, SHAFT.carCenterZModel);
+    const sheave = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.64, 28), et.steelBright);
+    sheave.rotation.z = Math.PI / 2;
+    sheavePivot.add(sheave);
+    [-0.33, 0.33].forEach((sx) => {
+      const spokeA = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.72, 0.09), et.hazardYellow);
+      spokeA.position.x = sx;
+      const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.72), et.steelDark);
+      spokeB.position.x = sx;
+      sheavePivot.add(spokeA, spokeB);
+    });
+    [-0.21, -0.07, 0.07, 0.21].forEach((gx) => {
+      const groove = new THREE.Mesh(new THREE.TorusGeometry(0.415, 0.02, 8, 24), et.steelDark);
+      groove.rotation.y = Math.PI / 2;
+      groove.position.x = gx;
+      sheavePivot.add(groove);
+    });
+    hoist.add(sheavePivot);
 
-    const cableGeo = new THREE.CylinderGeometry(0.025, 0.025, 1, 6);
-    const cableL = new THREE.Mesh(cableGeo, m.cable);
-    const cableR = new THREE.Mesh(cableGeo, m.cable);
-    const cw = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.98, 0.2), m.darkSteel);
-    cw.position.set(-0.68, 0, -UNIT_D * 0.5 + 0.36);
-    sg.add(cableL, cableR, cw);
+    const deflectorPivot = new THREE.Group();
+    deflectorPivot.position.set(0, 0.56, SHAFT.cwZModel + 0.12);
+    const defWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.52, 20), et.steelMid);
+    defWheel.rotation.z = Math.PI / 2;
+    deflectorPivot.add(defWheel);
+    hoist.add(deflectorPivot);
 
-    elev3d.elevRig = { cab, doorL, doorR, motorWheel, cabPulley, cableL, cableR, cw, floorLEDs, roofY, CAB_W, CAB_H, minRow, maxRow };
+    [-0.21, 0.21].forEach((bx) => {
+      const span = SHAFT.carCenterZModel - (SHAFT.cwZModel + 0.12);
+      const hCable = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, span, 8), et.cableMat);
+      hCable.rotation.x = Math.PI / 2;
+      hCable.position.set(bx, 0.88, (SHAFT.carCenterZModel + SHAFT.cwZModel + 0.12) * 0.5);
+      hoist.add(hCable);
+    });
+
+    const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.92, 0.36), et.steelDark);
+    cabinet.position.set(0.86, 0.62, 0.72);
+    const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), et.ledCyan);
+    l1.position.set(0.78, 0.88, 0.91);
+    const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), et.ledAmber);
+    l2.position.set(0.94, 0.88, 0.91);
+    hoist.add(cabinet, l1, l2);
+    sg.add(hoist);
+
+    // ==================== MOVING ELEVATOR CAR (Open Cutaway + Side Doors) ====================
+    // Floor top sits strictly at cab local Y = 0.00 so curRow placement aligns cleanly with room floors.
+    const car = new THREE.Group();
+    const cw = SHAFT.carW;
+    const cd = SHAFT.carD;
+    const innerH = SHAFT.carInnerH;
+    const ft = SHAFT.carFloorThick;
+    const rt = SHAFT.carRoofThick;
+    const cz = carCenterZGame;
+    const backZ = cz - cd * 0.5;
+    const frontZ = cz + cd * 0.5;
+
+    const cFloor = new THREE.Mesh(new THREE.BoxGeometry(cw, ft, cd), et.diamondFloor);
+    cFloor.position.set(0, -ft * 0.5, cz);
+    cFloor.castShadow = true;
+    cFloor.receiveShadow = true;
+    const cRim = new THREE.Mesh(new THREE.BoxGeometry(cw + 0.02, 0.04, 0.03), et.hazardYellow);
+    cRim.position.set(0, -0.02, frontZ + 0.015);
+    const toeGuard = new THREE.Mesh(new THREE.BoxGeometry(cw - 0.04, 0.16, 0.03), et.steelDark);
+    toeGuard.position.set(0, -ft - 0.08, frontZ - 0.02);
+    car.add(cFloor, cRim, toeGuard);
+
+    const rearWall = new THREE.Mesh(new THREE.BoxGeometry(cw, innerH, 0.06), et.carBody);
+    rearWall.position.set(0, innerH * 0.5, backZ + 0.03);
+    rearWall.castShadow = true;
+    rearWall.receiveShadow = true;
+    const handrail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, cw - 0.28, 12), et.steelBright);
+    handrail.rotation.z = Math.PI / 2;
+    handrail.position.set(0, 0.92, backZ + 0.11);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.21), et.carScreenMat);
+    screen.position.set(0, 1.82, backZ + 0.064);
+    const cop = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.56, 0.03), et.steelDark);
+    cop.position.set(cw * 0.5 - 0.22, 1.24, backZ + 0.072);
+    car.add(rearWall, handrail, screen, cop);
+
+    [0.14, 0.04, -0.06].forEach((dy, i) => {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 10), i === 0 ? et.ledGreen : et.ledAmber);
+      b.rotation.x = Math.PI / 2;
+      b.position.set(cw * 0.5 - 0.22, 1.26 + dy, backZ + 0.088);
+      car.add(b);
+    });
+
+    const cRoof = new THREE.Mesh(new THREE.BoxGeometry(cw, rt, cd), et.carBody);
+    cRoof.position.set(0, innerH + rt * 0.5, cz);
+    cRoof.castShadow = true;
+    const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(cw + 0.10, 0.12, 0.18), et.steelDark);
+    crossBeam.position.set(0, innerH + rt + 0.06, cz);
+    car.add(cRoof, crossBeam);
+
+    const lugOffsets = [-0.42, -0.14, 0.14, 0.42];
+    lugOffsets.forEach((lx) => {
+      const lug = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.11, 0.09), et.hazardYellow);
+      lug.position.set(lx, innerH + rt + 0.13, cz);
+      car.add(lug);
+    });
+
+    const lampFrame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.04, 0.42), et.steelDark);
+    lampFrame.position.set(0, innerH - 0.02, cz);
+    const lampPanel = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.02, 0.32), et.carLampMat);
+    lampPanel.position.set(0, innerH - 0.04, cz);
+    const cabPoint = new THREE.PointLight(0xffcf70, 2.0, 6.2, 1.8);
+    cabPoint.position.set(0, innerH - 0.22, cz + 0.10);
+    car.add(lampFrame, lampPanel, cabPoint);
+
+    const pillarGeo = new THREE.BoxGeometry(0.06, innerH, 0.06);
+    [
+      [-cw * 0.5 + 0.03, backZ + 0.03],
+      [ cw * 0.5 - 0.03, backZ + 0.03],
+      [-cw * 0.5 + 0.03, frontZ - 0.03],
+      [ cw * 0.5 - 0.03, frontZ - 0.03],
+    ].forEach(([px, pz]) => {
+      const p = new THREE.Mesh(pillarGeo, et.steelDark);
+      p.position.set(px, innerH * 0.5, pz);
+      car.add(p);
+    });
+
+    // Side sliding cab doors aligned to Z = carCenterZGame
+    const carDoors = [];
+    const carDoorRearLen = (carCenterZGame - ROOM_SPEC.doorWidth * 0.5) - backZ;
+    const carDoorFrontLen = frontZ - (carCenterZGame + ROOM_SPEC.doorWidth * 0.5);
+    const carLeafW = ROOM_SPEC.doorWidth * 0.5;
+    const carLeafT = 0.046;
+    [-1, 1].forEach((side) => {
+      const sx = side * (cw * 0.5 - 0.03);
+      const rPanel = new THREE.Mesh(new THREE.BoxGeometry(0.05, innerH, carDoorRearLen), et.carInterior);
+      rPanel.position.set(sx, innerH * 0.5, backZ + carDoorRearLen * 0.5);
+      const fPanel = new THREE.Mesh(new THREE.BoxGeometry(0.05, innerH, carDoorFrontLen), et.carInterior);
+      fPanel.position.set(sx, innerH * 0.5, frontZ - carDoorFrontLen * 0.5);
+      car.add(rPanel, fPanel);
+
+      const makeCarLeaf = (isRear) => {
+        const lg = new THREE.Group();
+        const lm = new THREE.Mesh(new THREE.BoxGeometry(carLeafT, innerH - 0.04, carLeafW - 0.01), et.carDoorLeaf);
+        const st = new THREE.Mesh(new THREE.BoxGeometry(carLeafT + 0.006, innerH - 0.24, 0.04), et.hazardYellow);
+        st.position.z = isRear ? (carLeafW * 0.5 - 0.05) : -(carLeafW * 0.5 - 0.05);
+        lg.add(lm, st);
+        return lg;
+      };
+      const lr = makeCarLeaf(true);
+      const lf = makeCarLeaf(false);
+      lr.position.set(sx, innerH * 0.5, carCenterZGame - carLeafW * 0.5);
+      lf.position.set(sx, innerH * 0.5, carCenterZGame + carLeafW * 0.5);
+      car.add(lr, lf);
+      carDoors.push({ leafRear: lr, leafFront: lf, leafW: carLeafW, centerZ: carCenterZGame });
+    });
+
+    [-1, 1].forEach((s) => {
+      const shoeTop = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.16), et.hazardYellow);
+      shoeTop.position.set(s * (cw * 0.5 + 0.08), innerH + 0.05, cz);
+      const shoeBot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.16), et.hazardYellow);
+      shoeBot.position.set(s * (cw * 0.5 + 0.08), 0.05, cz);
+      car.add(shoeTop, shoeBot);
+    });
+    sg.add(car);
+
+    // ==================== COUNTERWEIGHT & HOIST CABLES ====================
+    const cwGroup = new THREE.Group();
+    const cww = SHAFT.cwW;
+    const cwh = SHAFT.cwH;
+    const cwd = SHAFT.cwD;
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(cww + 0.08, 0.07, cwd + 0.04), et.hazardYellow);
+    topBar.position.y = cwh * 0.5 + 0.035;
+    const botBar = new THREE.Mesh(new THREE.BoxGeometry(cww + 0.08, 0.07, cwd + 0.04), et.hazardYellow);
+    botBar.position.y = -cwh * 0.5 - 0.035;
+    const lBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, cwh + 0.14, cwd + 0.03), et.hazardYellow);
+    lBar.position.x = -cww * 0.5 - 0.02;
+    const rBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, cwh + 0.14, cwd + 0.03), et.hazardYellow);
+    rBar.position.x = cww * 0.5 + 0.02;
+    cwGroup.add(topBar, botBar, lBar, rBar);
+    const blockH = (cwh - 0.08) / 8;
+    for (let i = 0; i < 8; i++) {
+      const blk = new THREE.Mesh(
+        new THREE.BoxGeometry(cww - 0.02, blockH - 0.015, cwd),
+        i % 2 === 0 ? et.castIron : et.steelDark
+      );
+      blk.position.y = -cwh * 0.5 + 0.04 + (i + 0.5) * blockH;
+      cwGroup.add(blk);
+    }
+    const shackle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.10, 0.08), et.steelBright);
+    shackle.position.y = cwh * 0.5 + 0.12;
+    cwGroup.add(shackle);
+    cwGroup.position.set(0, 0.9, cwZGame);
+    sg.add(cwGroup);
+
+    const cables = [];
+    lugOffsets.forEach((lx) => {
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.0, 8), et.cableMat);
+      sg.add(cable);
+      cables.push({ mesh: cable, x: lx, z: carCenterZGame, isCW: false });
+    });
+    [-0.18, 0.18].forEach((cx) => {
+      const cwCable = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1.0, 8), et.cableMat);
+      sg.add(cwCable);
+      cables.push({ mesh: cwCable, x: cx, z: cwZGame, isCW: true });
+    });
+
+    elev3d.elevRig = {
+      cab: car,
+      carDoors,
+      shaftDoors,
+      sheavePivot,
+      deflectorPivot,
+      cables,
+      cw: cwGroup,
+      cwH: cwh,
+      floorLEDs,
+      roofY,
+      sheaveWorldY: roofY + 0.72,
+      deflectorWorldY: roofY + 0.56,
+      carRoofAnchorRelY: innerH + rt + 0.13,
+      drawCarDisplay: et.drawCarDisplay,
+      shaftCol: col,
+      shaftX,
+      minRow,
+      maxRow,
+    };
     return sg;
   }
 
@@ -197,13 +795,56 @@ export function createWorld3D(THREE, ctx) {
     bctx.fillText('SECTOR 42 · WELCOME HOME', 128, 72);
     const boardTex = new THREE.CanvasTexture(bc);
 
+    const streetLampMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.12,
+      roughness: 0.25,
+      metalness: 0.1,
+    });
+    const lampPoolCanvas = document.createElement('canvas');
+    lampPoolCanvas.width = 64;
+    lampPoolCanvas.height = 64;
+    const lctx = lampPoolCanvas.getContext('2d');
+    if (lctx) {
+      const lg = lctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+      lg.addColorStop(0, 'rgba(253, 210, 120, 0.9)');
+      lg.addColorStop(0.5, 'rgba(245, 158, 11, 0.35)');
+      lg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      lctx.fillStyle = lg;
+      lctx.fillRect(0, 0, 64, 64);
+    }
+    const lampPoolTex = new THREE.CanvasTexture(lampPoolCanvas);
+    const lampPoolMat = new THREE.MeshBasicMaterial({
+      map: lampPoolTex,
+      transparent: true,
+      opacity: 0.05,
+      depthWrite: false,
+    });
+    const boardMat = new THREE.MeshStandardMaterial({
+      map: boardTex,
+      emissiveMap: boardTex,
+      emissive: 0xffe4a0,
+      emissiveIntensity: 0.05,
+      roughness: 0.45,
+      metalness: 0.2,
+    });
+
     elev3d.surfTex = {
       roadMat: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.78, metalness: 0.08 }),
       sandMat: new THREE.MeshStandardMaterial({ color: 0x6b563a, roughness: 0.95, metalness: 0.02 }),
       mesaNearMat: new THREE.MeshStandardMaterial({ color: 0x4f3f2b, roughness: 0.92, metalness: 0.02 }),
       mesaFarMat: new THREE.MeshStandardMaterial({ color: 0x3b3529, roughness: 0.95, metalness: 0.02 }),
-      boardMat: new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.45, metalness: 0.2 }),
-      postMat: new THREE.MeshStandardMaterial({ color: 0x2c2926, roughness: 0.65, metalness: 0.5 })
+      boardMat,
+      postMat: new THREE.MeshStandardMaterial({ color: 0x2c2926, roughness: 0.65, metalness: 0.5 }),
+      rockMat: new THREE.MeshStandardMaterial({ color: 0x564734, roughness: 0.94, metalness: 0.03 }),
+      streetLampMat,
+      lampPoolMat,
+    };
+    elev3d.surfaceLights = {
+      streetLampMat,
+      lampPoolMat,
+      billboardMat: boardMat,
     };
     return elev3d.surfTex;
   }
@@ -238,13 +879,62 @@ export function createWorld3D(THREE, ctx) {
     board.position.set(bbX, 2.75, bbZ + 0.12);
     g.add(p1, p2, board);
 
-    // 4. Roadside 3D utility poles along the far edge of the highway for strong speed/parallax depth!
-    [-68, -56, -44, -32, -20, -8, 4, 16, 28, 40, 52, 64].forEach(px => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.6, 6), st.postMat);
+    // 4. Roadside 3D utility poles + night-reactive sodium streetlights along far edge of highway
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 3.6, 6);
+    const armGeo = new THREE.BoxGeometry(1.1, 0.08, 0.08);
+    const lampArmGeo = new THREE.BoxGeometry(0.08, 0.08, 0.9);
+    const lampBulbGeo = new THREE.BoxGeometry(0.32, 0.08, 0.2);
+    const lampPoolGeo = new THREE.PlaneGeometry(3.4, 3.4);
+    [-68, -56, -44, -32, -20, -8, 4, 16, 28, 40, 52, 64].forEach((px, idx) => {
+      const pole = new THREE.Mesh(poleGeo, st.postMat);
       pole.position.set(px, 1.8, -5.8);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.08), st.postMat);
+      const arm = new THREE.Mesh(armGeo, st.postMat);
       arm.position.set(px, 3.35, -5.8);
       g.add(pole, arm);
+
+      if (idx % 2 === 0) {
+        const lampArm = new THREE.Mesh(lampArmGeo, st.postMat);
+        lampArm.position.set(px, 3.18, -5.35);
+        const bulb = new THREE.Mesh(lampBulbGeo, st.streetLampMat);
+        bulb.position.set(px, 3.12, -4.95);
+        const pool = new THREE.Mesh(lampPoolGeo, st.lampPoolMat);
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(px, 0.02, -4.75);
+        g.add(lampArm, bulb, pool);
+      }
+    });
+
+    // 4a. Weathered wasteland perimeter wire fence & desert boulders for midground depth
+    const fencePostGeo = new THREE.CylinderGeometry(0.035, 0.04, 1.05, 5);
+    const fenceRailGeo = new THREE.BoxGeometry(11.6, 0.035, 0.035);
+    [-50, -38, -26, 2, 14, 26, 38].forEach(fx => {
+      const fp = new THREE.Mesh(fencePostGeo, st.postMat);
+      fp.position.set(fx, 0.52, -6.35);
+      const railTop = new THREE.Mesh(fenceRailGeo, st.postMat);
+      railTop.position.set(fx + 5.8, 0.88, -6.35);
+      const railMid = new THREE.Mesh(fenceRailGeo, st.postMat);
+      railMid.position.set(fx + 5.8, 0.52, -6.35);
+      g.add(fp, railTop, railMid);
+    });
+    const rockGeo = new THREE.DodecahedronGeometry(0.55, 0);
+    [[-34, -9.2, 1.1], [-18, -11.5, 0.8], [-2, -10.0, 1.3], [14, -12.4, 0.9], [30, -9.8, 1.2], [44, -11.0, 0.85]].forEach(([rx, rz, rs], ri) => {
+      const rock = new THREE.Mesh(rockGeo, st.rockMat);
+      rock.position.set(rx, rs * 0.25, rz);
+      rock.scale.set(rs * 1.35, rs * 0.65, rs);
+      rock.rotation.y = ri * 1.1;
+      g.add(rock);
+    });
+
+    // 4b. Foreground shoulder bollards along zFront - 0.35 (outside Vault Door col 0 span) for parallax framing
+    const bollardGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.72, 6);
+    const capGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.08, 6);
+    const capMat = elev3d.mats?.amber || st.postMat;
+    [-28, -22.5, -17.2, -5.8, 2.4, 10.2, 18.0, 26.0].forEach(bx => {
+      const post = new THREE.Mesh(bollardGeo, st.postMat);
+      post.position.set(bx, 0.36, zFront - 0.35);
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.set(bx, 0.68, zFront - 0.35);
+      g.add(post, cap);
     });
 
     // 5. Real organic undulating 3D mountain ridges (layered harmonic noise, zero flat ruler tops!)
@@ -290,7 +980,7 @@ export function createWorld3D(THREE, ctx) {
 
   function makeProceduralDweller3D(d) {
     const outfit = getOutfit(d.outfit || 'vault');
-    const style = typeof getCharacterStyle === 'function' ? getCharacterStyle() : 'anime';
+    const style = typeof getCharacterStyle === 'function' ? getCharacterStyle() : 'chibi';
     const showOutlines = typeof getShowOutlines === 'function' ? getShowOutlines() : true;
     return buildStylizedDweller3D(THREE, d, {
       style,
@@ -633,7 +1323,7 @@ export function createWorld3D(THREE, ctx) {
     const heroId = heroDweller ? heroDweller.id : -1;
 
     const fpsActive = typeof isFpsOpen === 'function' ? isFpsOpen() : false;
-    const activeStyle = typeof getCharacterStyle === 'function' ? getCharacterStyle() : 'anime';
+    const activeStyle = typeof getCharacterStyle === 'function' ? getCharacterStyle() : 'chibi';
     const nowT = typeof getGlobalT === 'function' ? getGlobalT() : 0;
     const animDt = Math.min(0.08, Math.max(0.001, lastAnimT > 0 ? (nowT - lastAnimT) : 0.016));
     lastAnimT = nowT;
@@ -686,12 +1376,18 @@ export function createWorld3D(THREE, ctx) {
         elev3d.dwellerMeshes.set(d.id, entry);
       }
       const rm = getRoomById(d.roomId);
-      const yFloorExact = rm ? (roomCellBounds3D(rm.row).yBot + 0.12) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + 0.12);
+      const isTraveling = Boolean(d.travelState || d.roaming);
+      const cellX = (d.x - layout.x0) / Math.max(1, layout.cellW);
+      const wx = (cellX - COLS * 0.5) * elev3d.UNIT_W;
+      const rmRowFloat = typeof d.worldRow === 'number' ? d.worldRow : (rm ? rm.row : (d.row || 0));
+      const yFloorExact = (typeof d.worldRow === 'number')
+        ? (roomCellBounds3D(Math.max(0, Math.min(8, rmRowFloat))).yBot + 0.12)
+        : (rm ? (roomCellBounds3D(rm.row).yBot + 0.12) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + 0.12));
       const hs = getDwellerHeightScale(d);
       const _hsEff = hs * (wantYuuka ? 1.0 : 1.0);
       entry.obj.scale.set(_hsEff, _hsEff, _hsEff);
 
-      if (entry.glbActor && entry.wander && rm) {
+      if (entry.glbActor && entry.wander && rm && !isTraveling) {
         // True 3D floor-plane wandering inside the room's clear walkable area (both X and Z)
         const roomCx = (rm.col + (rm.width || 1) * 0.5 - COLS * 0.5) * elev3d.UNIT_W;
         const halfW = Math.max(0.55, (rm.width || 1) * elev3d.UNIT_W * 0.5 - 0.68);
@@ -707,6 +1403,8 @@ export function createWorld3D(THREE, ctx) {
         entry.obj.position.set(entry.wander.x, yFloorExact, entry.wander.z);
         entry.obj.rotation.z = 0;
         entry.obj.rotation.y = entry.wander.yaw;
+        d.wx = entry.wander.x;
+        d.wz = entry.wander.z;
         // Keep 2D screen badge / speech bubble / click hit-test synced to live 3D position
         if (layout && layout.cellW > 0) {
           d.x = layout.x0 + (entry.wander.x / elev3d.UNIT_W + COLS * 0.5) * layout.cellW;
@@ -717,30 +1415,51 @@ export function createWorld3D(THREE, ctx) {
         continue;
       }
 
-      const cellX = (d.x - layout.x0) / Math.max(1, layout.cellW);
-      const wx = (cellX - COLS * 0.5) * elev3d.UNIT_W;
-      const floorPad = wantCustom ? 0.12 : 0.14;
-      const yFloor = rm ? (roomCellBounds3D(rm.row).yBot + floorPad) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + floorPad);
-      const bob = (d.downed || wantYuuka) ? 0 : Math.abs(Math.sin(d.walkPhase || 0)) * (wantCustom ? 0.035 : 0.055);
-      // Split residents into two distinct depth activity lanes (front walkway vs back workspace)
+      const floorPad = (wantCustom || wantYuuka) ? 0.12 : 0.14;
+      const yFloor = typeof d.worldRow === 'number'
+        ? (roomCellBounds3D(Math.max(0, Math.min(8, rmRowFloat))).yBot + floorPad)
+        : (rm ? (roomCellBounds3D(rm.row).yBot + floorPad) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + floorPad));
+      const inElevWait = Boolean(d.travelState && d.travelState.phase === 'inElev');
+      const bob = (d.downed || inElevWait || wantYuuka) ? 0 : Math.abs(Math.sin(d.walkPhase || 0)) * (wantCustom ? 0.035 : 0.055);
+      // Split residents into two distinct depth lanes; traveling / roaming residents align to DOOR_CENTER_Z_GAME
       const isBackLane = !wantCustom && !wantYuuka && ((d.id || 0) % 2 === 1);
       const laneOffset = (((d.id || 0) >> 1) % 3 - 1) * 0.12;
-      const wz = wantCustom ? 0.74 : (wantYuuka ? 0.62 : (isBackLane ? (-0.62 + laneOffset) : (0.62 + laneOffset)));
+      const targetWz = isTraveling
+        ? DOOR_CENTER_Z_GAME
+        : (wantCustom ? 0.74 : (wantYuuka ? 0.62 : (isBackLane ? (-0.62 + laneOffset) : (0.62 + laneOffset))));
+      const prevWz = typeof d.wz === 'number' ? d.wz : targetWz;
+      const wz = prevWz + (targetWz - prevWz) * Math.min(1, animDt * 7.0);
+      d.wx = wx;
+      d.wz = wz;
+      if (entry.wander && isTraveling) {
+        entry.wander.initialized = false;
+        entry.wander.x = wx;
+        entry.wander.z = wz;
+      }
       entry.obj.position.set(wx, yFloor + bob + ((d.downed && !wantYuuka) ? 0.11 : 0), wz);
       const targetRoll = (d.downed && !wantYuuka) ? Math.PI * 0.48 : 0;
       entry.obj.rotation.z += (targetRoll - entry.obj.rotation.z) * 0.22;
-      const isMovingNow = !d.downed && Math.abs((d.targetX || d.x) - d.x) > 1.5;
-      const targetYaw = wantCustom
-        ? (isMovingNow
-            ? ((d.dir && d.dir < 0) ? -Math.PI * 0.35 : (d.dir && d.dir > 0) ? Math.PI * 0.35 : 0)
-            : ((d.dir && d.dir < 0) ? -0.22 : (d.dir && d.dir > 0) ? 0.22 : 0))
-        : ((d.dir && d.dir < 0) ? -Math.PI * 0.42 : (d.dir && d.dir > 0) ? Math.PI * 0.42 : 0);
-      entry.obj.rotation.y += (targetYaw - entry.obj.rotation.y) * 0.18;
+      const isMovingNow = !d.downed && !inElevWait && Math.abs((d.targetX || d.x) - d.x) > 1.5;
+      const targetYaw = d.downed
+        ? entry.obj.rotation.y
+        : (isMovingNow
+            ? ((d.dir && d.dir < 0)
+                ? (wantCustom ? -Math.PI * 0.35 : -Math.PI * 0.42)
+                : (d.dir && d.dir > 0)
+                  ? (wantCustom ? Math.PI * 0.35 : Math.PI * 0.42)
+                  : 0)
+            : 0);
+      const yawDiff = Math.atan2(
+        Math.sin(targetYaw - entry.obj.rotation.y),
+        Math.cos(targetYaw - entry.obj.rotation.y)
+      );
+      const nextYaw = entry.obj.rotation.y + yawDiff * Math.min(1, animDt * 7.5);
+      entry.obj.rotation.y = Math.atan2(Math.sin(nextYaw), Math.cos(nextYaw));
 
       if (entry.glbActor) {
         const action = d.downed
           ? 'downed'
-          : (rm && rm.incident ? 'attack' : (isMovingNow ? 'walk' : 'idle'));
+          : (inElevWait ? 'idle' : (rm && rm.incident ? 'attack' : (isMovingNow ? 'walk' : 'idle')));
         glbChars.updateActorAnimation(entry.glbActor, action, animDt);
       } else if (wantCustom && entry.obj.userData && entry.obj.userData.customMixer) {
         entry.obj.userData.customMixer.update(animDt);
