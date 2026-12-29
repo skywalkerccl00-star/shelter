@@ -75,6 +75,16 @@ const ICONS = {
   tag: '<path d="M3 11.4V4a1 1 0 0 1 1-1h7.4a1 1 0 0 1 .7.3l8.6 8.6a1 1 0 0 1 0 1.4l-7.4 7.4a1 1 0 0 1-1.4 0L3.3 12.1a1 1 0 0 1-.3-.7zM7.5 9A1.5 1.5 0 1 0 7.5 6a1.5 1.5 0 0 0 0 3z"/>',
   question: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.8 15h-2v-2h2v2zm1.8-6.4l-.8.9c-.7.7-1 1.3-1 2.5h-2v-.5c0-1.1.4-2.1 1.1-2.8l1.2-1.3A2 2 0 0 0 12 7a2 2 0 0 0-2 2H8a4 4 0 0 1 8 0c0 1-.4 1.9-1.4 2.6z"/>',
   gem: '<path d="M6 3h12l4 6-10 13L2 9l4-6zm.8 2L4.6 8.5h14.8L17.2 5H6.8z"/>',
+  bars: '<path d="M3 3h18v2H3V3zm0 16h18v2H3v-2zm2-13h2v12H5V6zm4 0h2v12H9V6zm4 0h2v12h-2V6zm4 0h2v12h-2V6z"/>',
+  bath: '<path d="M7 3a2.5 2.5 0 0 1 2.45 2H11v2H8v-.5a.5.5 0 0 0-1 0V11h14v2a5 5 0 0 1-3.5 4.77L18 20h-2l-.4-1.6A5 5 0 0 1 14 18h-4a5 5 0 0 1-1.6.4L8 20H6l.5-2.23A5 5 0 0 1 3 13v-2h2V6.5A3.5 3.5 0 0 1 7 3zm-2 10a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3H5z"/>',
+  leaf: '<path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8z"/>',
+  crosshair: '<path d="M11 2h2v3.07A7 7 0 0 1 18.93 11H22v2h-3.07A7 7 0 0 1 13 18.93V22h-2v-3.07A7 7 0 0 1 5.07 13H2v-2h3.07A7 7 0 0 1 11 5.07V2zm1 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/>',
+  signal: '<path d="M12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm-4.24-2.24l1.42 1.42a4 4 0 0 0 0 5.64l-1.42 1.42a6 6 0 0 1 0-8.48zm8.48 0a6 6 0 0 1 0 8.48l-1.42-1.42a4 4 0 0 0 0-5.64l1.42-1.42zM4.93 4.93l1.41 1.41a8 8 0 0 0 0 11.32l-1.41 1.41a10 10 0 0 1 0-14.14zm14.14 0a10 10 0 0 1 0 14.14l-1.41-1.41a8 8 0 0 0 0-11.32l1.41-1.41z"/>',
+  cpu: '<path d="M9 2h2v2h2V2h2v2h2a2 2 0 0 1 2 2v2h2v2h-2v4h2v2h-2v2a2 2 0 0 1-2 2h-2v2h-2v-2h-2v2H9v-2H7a2 2 0 0 1-2-2v-2H3v-2h2v-4H3V8h2V6a2 2 0 0 1 2-2h2V2zm-2 4v12h10V6H7zm2 2h6v8H9V8z"/>',
+  recycle: '<path d="M12 3l3.2 5.5-2.6 1.5L11 7.2 8.2 12l-2.6-1.5L9.8 3H12zm6.9 9l2.1 3.6c.4.7-.1 1.6-.9 1.6H15v2.2L11.2 16 15 12.6v2.2h2.7l-1.3-2.2 2.5-.6zM5.2 14.8l2.2 1.3-1.4 2.4h3.5v2H4.2c-.8 0-1.3-.9-.9-1.6l1.9-4.1z"/>',
+  factory: '<path d="M2 22V10l6 3V10l6 3V7l8 4v11H2zm4-4h2v-2H6v2zm5 0h2v-2h-2v2zm5 0h2v-2h-2v2zM14 2h3v4h-3V2zm4 0h3v4h-3V2z"/>',
+  server: '<path d="M3 3h18v5H3V3zm2 1.5v2h2v-2H5zm4 0v2h8v-2H9zM3 9.5h18v5H3v-5zm2 1.5v2h2v-2H5zm4 0v2h8v-2H9zM3 16h18v5H3v-5zm2 1.5v2h2v-2H5zm4 0v2h8v-2H9z"/>',
+  coinBtc: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 4v1.2c1.8.3 3 1.4 3 3 0 1.1-.6 2-1.6 2.4 1.3.4 2.1 1.3 2.1 2.7 0 1.8-1.4 3-3.5 3.3V20h-1.6v-1.3H10V20H8.4v-1.4H7v-1.8h1.1V8.2H7V6.4h1.4V5H10v1.4h1.4V5H13v1zm-2.9 2.3v2.9h2.2c.9 0 1.6-.5 1.6-1.4 0-.9-.6-1.5-1.6-1.5h-2.2zm0 4.6v3.2h2.6c1 0 1.7-.6 1.7-1.6s-.7-1.6-1.7-1.6h-2.6z"/>',
 } as const;
 
 export type VtIconName = keyof typeof ICONS;
@@ -97,6 +107,14 @@ const ROOM_ICON_MAP: Record<string, VtIconName> = {
   gym: 'dumbbell',
   radio: 'radio',
   storage: 'box',
+  prison: 'bars',
+  bathhouse: 'bath',
+  farm: 'leaf',
+  armory: 'crosshair',
+  recycling: 'recycle',
+  workshop: 'factory',
+  datacenter: 'server',
+  mining: 'coinBtc',
 };
 
 export function roomIcon(roomType: string, cls = ''): string {
@@ -117,6 +135,7 @@ export function phaseIcon(phase: string, cls = ''): string {
 const ACTIVITY_ICON_MAP: Record<string, VtIconName> = {
   work: 'hammer',
   eat: 'utensils',
+  bathe: 'bath',
   rest: 'sofa',
   sleep: 'bed',
 };

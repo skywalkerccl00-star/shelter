@@ -1,6 +1,6 @@
 // Pure 24-hour game clock & Oxygen-Not-Included-style dweller schedule engine
 
-export type ScheduleActivity = 'work' | 'eat' | 'rest' | 'sleep';
+export type ScheduleActivity = 'work' | 'eat' | 'bathe' | 'rest' | 'sleep';
 
 export interface ScheduleActivityMeta {
   id: ScheduleActivity;
@@ -20,6 +20,8 @@ export interface ScheduleDef {
   builtin?: boolean;
   /** Optional designated diner room ID for 'eat' blocks */
   preferredDinerId?: number | null;
+  /** Optional designated bathhouse room ID for 'bathe' blocks */
+  preferredBathhouseId?: number | null;
   /** Optional designated quarters room ID for 'sleep'/'rest' blocks */
   preferredQuartersId?: number | null;
 }
@@ -68,6 +70,15 @@ export const SCHEDULE_ACTIVITIES: Record<ScheduleActivity, ScheduleActivityMeta>
     bg: 'rgba(249, 115, 22, 0.80)',
     desc: '前往餐厅吃饭，自动开门并可搭乘电梯跨层。',
   },
+  bathe: {
+    id: 'bathe',
+    label: '沐浴',
+    short: '浴',
+    icon: '♨',
+    color: '#2dd4bf',
+    bg: 'rgba(20, 184, 166, 0.80)',
+    desc: '前往公共浴室洗浴恢复心情与精力，无浴室时在宿舍擦洗。',
+  },
   rest: {
     id: 'rest',
     label: '休闲',
@@ -88,22 +99,24 @@ export const SCHEDULE_ACTIVITIES: Record<ScheduleActivity, ScheduleActivityMeta>
   },
 };
 
-export const ACTIVITY_ORDER: ScheduleActivity[] = ['work', 'eat', 'rest', 'sleep'];
+export const ACTIVITY_ORDER: ScheduleActivity[] = ['work', 'eat', 'bathe', 'rest', 'sleep'];
 
 export function createDefaultSchedules(): ScheduleDef[] {
-  // Default schedule: 00-06 sleep, 07 eat, 08-18 work, 19 eat, 20-22 rest, 23 sleep
+  // Default schedule: 00-06 sleep, 07 eat, 08-18 work, 19 eat, 20 bathe, 21-22 rest, 23 sleep
   const defaultBlocks: ScheduleActivity[] = Array.from({ length: 24 }, (_, h) => {
     if (h < 7 || h === 23) return 'sleep';
     if (h === 7 || h === 19) return 'eat';
-    if (h >= 20 && h <= 22) return 'rest';
+    if (h === 20) return 'bathe';
+    if (h >= 21 && h <= 22) return 'rest';
     return 'work';
   });
 
-  // Night shift: 08-14 sleep, 15 eat, 16-02 work, 03 eat, 04-07 rest
+  // Night shift: 08-14 sleep, 15 eat, 16-02 work, 03 eat, 04 bathe, 05-07 rest
   const nightBlocks: ScheduleActivity[] = Array.from({ length: 24 }, (_, h) => {
     if (h >= 8 && h <= 14) return 'sleep';
     if (h === 15 || h === 3) return 'eat';
-    if (h >= 4 && h <= 7) return 'rest';
+    if (h === 4) return 'bathe';
+    if (h >= 5 && h <= 7) return 'rest';
     return 'work';
   });
 
@@ -126,6 +139,7 @@ export function normalizeSchedule(s: Partial<ScheduleDef> | null | undefined, fa
     blocks,
     builtin: Boolean(s?.builtin),
     preferredDinerId: typeof s?.preferredDinerId === 'number' ? s.preferredDinerId : null,
+    preferredBathhouseId: typeof s?.preferredBathhouseId === 'number' ? s.preferredBathhouseId : null,
     preferredQuartersId: typeof s?.preferredQuartersId === 'number' ? s.preferredQuartersId : null,
   };
 }
@@ -208,12 +222,13 @@ export interface MinimalScheduleRoom {
 
 export interface ScheduleRoomPrefs {
   preferredDinerId?: number | null;
+  preferredBathhouseId?: number | null;
   preferredQuartersId?: number | null;
 }
 
 /**
  * Resolves the target room ID for a dweller's current scheduled activity.
- * Honors optional per-schedule preferred diner/quarters before falling back cleanly.
+ * Honors optional per-schedule preferred diner/bathhouse/quarters before falling back cleanly.
  */
 export function resolveTargetRoomForActivity(
   activity: ScheduleActivity,
@@ -225,7 +240,7 @@ export function resolveTargetRoomForActivity(
   const byId = (id: number | null | undefined) =>
     id != null ? (rooms.find(r => r.id === id) || null) : null;
 
-  const findPreferredOrFirst = (type: 'diner' | 'quarters', prefId: number | null | undefined) => {
+  const findPreferredOrFirst = (type: 'diner' | 'bathhouse' | 'quarters', prefId: number | null | undefined) => {
     if (prefId != null) {
       const pref = byId(prefId);
       if (pref && pref.type === type) return pref;
@@ -243,6 +258,15 @@ export function resolveTargetRoomForActivity(
   if (activity === 'eat') {
     const diner = findPreferredOrFirst('diner', prefs?.preferredDinerId);
     if (diner) return diner.id;
+    const home = byId(homeRoomId);
+    return home ? home.id : null;
+  }
+
+  if (activity === 'bathe') {
+    const bath = findPreferredOrFirst('bathhouse', prefs?.preferredBathhouseId);
+    if (bath) return bath.id;
+    const quarters = findPreferredOrFirst('quarters', prefs?.preferredQuartersId);
+    if (quarters) return quarters.id;
     const home = byId(homeRoomId);
     return home ? home.id : null;
   }

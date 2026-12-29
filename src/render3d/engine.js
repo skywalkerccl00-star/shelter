@@ -6,6 +6,14 @@ import { detectMobileDevice, detectSoftwareWebGL, resolveQualityProfile } from "
 import { createCoreRooms } from "./rooms/core-rooms";
 import { createLivingRooms } from "./rooms/living-rooms";
 import { createFacilityRooms } from "./rooms/facility-rooms";
+import { createPrison3D } from "./rooms/exp-prison";
+import { createBathhouse3D } from "./rooms/exp-bathhouse";
+import { createFarm3D } from "./rooms/exp-farm";
+import { createArmory3D } from "./rooms/exp-armory";
+import { createRecycling3D } from "./rooms/exp-recycling";
+import { createWorkshop3D } from "./rooms/exp-workshop";
+import { createDataCenter3D } from "./rooms/exp-datacenter";
+import { createMining3D } from "./rooms/exp-mining";
 import { createWorld3D } from "./rooms/world";
 import { ROOM_SPEC, getSharedAdapterMats, getSharedBoxGeo, getSharedPlaneGeo } from "./rooms/room-adapter";
 import {
@@ -535,6 +543,15 @@ export function createVault3DEngine(THREE, deps) {
     sfx,
   });
 
+  const buildRoomPrison3D = createPrison3D(THREE, roomCtx);
+  const buildRoomBathhouse3D = createBathhouse3D(THREE, roomCtx);
+  const buildRoomFarm3D = createFarm3D(THREE, roomCtx);
+  const buildRoomArmory3D = createArmory3D(THREE, roomCtx);
+  const buildRoomRecycling3D = createRecycling3D(THREE, roomCtx);
+  const buildRoomWorkshop3D = createWorkshop3D(THREE, roomCtx);
+  const buildRoomDataCenter3D = createDataCenter3D(THREE, roomCtx);
+  const buildRoomMining3D = createMining3D(THREE, roomCtx);
+
   const ROOM_BUILDER_REGISTRY = {
     door: coreRooms.buildRoomDoor3D,
     power: coreRooms.buildRoomPower3D,
@@ -546,6 +563,14 @@ export function createVault3DEngine(THREE, deps) {
     gym: facilityRooms.buildRoomGym3D,
     radio: facilityRooms.buildRoomRadio3D,
     storage: facilityRooms.buildRoomStorage3D,
+    prison: buildRoomPrison3D,
+    bathhouse: buildRoomBathhouse3D,
+    farm: buildRoomFarm3D,
+    armory: buildRoomArmory3D,
+    recycling: buildRoomRecycling3D,
+    workshop: buildRoomWorkshop3D,
+    datacenter: buildRoomDataCenter3D,
+    mining: buildRoomMining3D,
   };
 
   const {
@@ -958,7 +983,8 @@ export function createVault3DEngine(THREE, deps) {
         p.level !== r.level ||
         p.inc !== incType ||
         p.pwr !== pwrFlag ||
-        p.man !== manFlag
+        p.man !== manFlag ||
+        p.mode !== (r.mode || '')
       ) {
         return false;
       }
@@ -980,10 +1006,11 @@ export function createVault3DEngine(THREE, deps) {
       inc: r.incident ? r.incident.type : '',
       pwr: checkRoomPowered(r) ? 1 : 0,
       man: r.manualOff ? 1 : 0,
+      mode: r.mode || '',
     }));
 
     const adjFlag = r => `${hasAdjacentRoom(r, 'left') ? 1 : 0}${hasAdjacentRoom(r, 'right') ? 1 : 0}`;
-    const sig = rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${checkRoomPowered(r) ? 1 : 0}:${r.manualOff ? 1 : 0}:${adjFlag(r)}`).join('|');
+    const sig = rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${checkRoomPowered(r) ? 1 : 0}:${r.manualOff ? 1 : 0}:${r.mode || ''}:${adjFlag(r)}`).join('|');
     if (sig === elev3d.roomSig) return;
     elev3d.roomSig = sig;
 
@@ -1025,7 +1052,7 @@ export function createVault3DEngine(THREE, deps) {
       activeIds.add(room.id);
       const pwrFlag = checkRoomPowered(room) ? 1 : 0;
       const manFlag = room.manualOff ? 1 : 0;
-      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${pwrFlag}:${manFlag}:${adjFlag(room)}`;
+      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${pwrFlag}:${manFlag}:${room.mode || ''}:${adjFlag(room)}`;
       const existing = elev3d.roomEntries.get(room.id);
       if (existing && existing.key === rKey) continue;
       if (existing) {

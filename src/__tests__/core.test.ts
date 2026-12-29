@@ -17,23 +17,35 @@ import { createSeededRng } from '../core/rng';
 import {
   backfillCodex,
   checkUnlockOutposts,
+  computeRadioGachaOdds,
+  createDefaultRadioGacha,
+  getBtcExchangeRate,
+  getDataCenterComputePerHour,
+  getDinerRawFoodRatio,
   getDwellerMealFood,
   getDwellerWaterDrainPerHour,
+  getFarmRawFoodPerHour,
+  getMiningBtcPerHour,
+  getRecyclingRates,
   getRoomPowerDrainPerHour,
   getRoomProdPerHour,
   getRoomProductionRate,
+  getScrapYieldForGear,
   getStorageSpoilageRate,
   getTypeCounterMult,
+  getWeaponAmmoKind,
   isRoomPowered,
   resolveOfflineProgress,
   resolvePowerLoadShedding,
   rollIncident,
+  rollRadioGachaOutcome,
   updatePowerOnline,
 } from '../core/rules';
 import {
   SaveRepository,
   computeChecksum,
   createMemoryStorage,
+  migrateSaveState,
   wrapEnvelope,
 } from '../core/save-repository';
 import { resolveQualityProfile } from '../render3d/quality';
@@ -798,5 +810,200 @@ describe('Hardcore survival resource system', () => {
     expect(s.dwellers[0].rad).toBe(0);
   });
 });
+
+describe('Phase 1+2 Expansion: Radio Gacha, Bathe Schedule & 4 New Rooms', () => {
+  it('migrates v4 saves forward to SCHEMA_VERSION 5 with materials, btc, radioGacha, and prison fields', () => {
+    expect(SCHEMA_VERSION).toBe(5);
+    const v4 = makeSampleState();
+    delete v4.materials;
+    delete v4.radioGacha;
+    delete v4.btc;
+    const migrated = migrateSaveState(v4, 4);
+    expect(migrated.btc).toBe(0);
+    expect(migrated.materials?.rawFood).toBe(12);
+    expect(migrated.materials?.ammo9mm).toBe(24);
+    expect(migrated.radioGacha?.failStreak).toBe(0);
+    expect(migrated.prisonState).toEqual({});
+    expect(migrated.dwellers[0].detained).toBe(false);
+    expect(migrated.dwellers[0].cleanTimer).toBe(0);
+  });
+
+  it('computes radio gacha odds accurately with fail floor at 15% and enforces 3-fail & 20-pull pity', () => {
+    const radioRm = { id: 10, type: 'radio', row: 2, col: 5, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0 };
+    const worker = {
+      ...makeSampleState().dwellers[0],
+      special: { S: 2, P: 2, E: 2, C: 3, I: 2, A: 2, L: 3 },
+      outfit: 'vault',
+      detained: false,
+      downed: false,
+    };
+    const baseOdds = computeRadioGachaOdds(radioRm, [worker], false);
+    expect(baseOdds.fail).toBeCloseTo(0.37, 2); // 0.40 - 3/100
+    expect(baseOdds.cooldownSec).toBe(15);
+
+    const maxedRm = { ...radioRm, level: 3, width: 3 };
+    const maxedWorker = { ...worker, special: { S: 5, P: 5, E: 5, C: 10, I: 5, A: 5, L: 10 } };
+    const minOdds = computeRadioGachaOdds(maxedRm, [maxedWorker], true);
+    expect(minOdds.fail).toBeCloseTo(0.15, 5);
+    expect(minOdds.cooldownSec).toBe(9);
+
+    // 3 consecutive fails force a guaranteed success on pull #4 even when rng returns 0.0 (would normally fail)
+    const gacha = createDefaultRadioGacha();
+    gacha.failStreak = 3;
+    const rngZero = { next: () => 0.0, range: (a: number) => a, int: (a: number) => a, pick: <T,>(arr: T[]) => arr[0] };
+    const pityOut = rollRadioGachaOutcome(baseOdds, gacha, rngZero);
+    expect(pityOut).not.toBe('fail');
+    expect(gacha.failStreak).toBe(0);
+
+    // 20th pull without rare+ forces rare or legend
+    const g2 = createDefaultRadioGacha();
+    g2.failStreak = 3;
+    g2.rarePityCounter = 19;
+    const rngHigh = { next: () => 0.99, range: (a: number) => a, int: (a: number) => a, pick: <T,>(arr: T[]) => arr[0] };
+    const rareOut = rollRadioGachaOutcome(baseOdds, g2, rngHigh);
+    expect(rareOut === 'rare' || rareOut === 'legend').toBe(true);
+    expect(g2.rarePityCounter).toBe(0);
+  });
+
+  it('includes bathe in default/night schedules and routes to bathhouse with quarters fallback', () => {
+    const schedules = createDefaultSchedules();
+    expect(getActivityAtHour(schedules, 'default', 20)).toBe('bathe');
+    expect(getActivityAtHour(schedules, 'night', 4)).toBe('bathe');
+
+    const withBath = [
+      { id: 1, type: 'power', row: 1, col: 0, width: 1 },
+      { id: 2, type: 'quarters', row: 2, col: 0, width: 1 },
+      { id: 3, type: 'bathhouse', row: 2, col: 1, width: 1 },
+    ];
+    expect(resolveTargetRoomForActivity('bathe', withBath, 1)).toBe(3);
+
+    const noBath = withBath.slice(0, 2);
+    expect(resolveTargetRoomForActivity('bathe', noBath, 1)).toBe(2);
+  });
+
+  it('scales farm rawFood yield by level spectrum and diner conversion ratio, and boosts prison lockdown power', () => {
+    const baseWorker = {
+      ...makeSampleState().dwellers[0],
+      roomId: 20,
+      status: 'vault' as const,
+      detained: false,
+      downed: false,
+      outfit: 'vault',
+      special: { S: 3, P: 4, E: 3, C: 3, I: 3, A: 3, L: 3 },
+    };
+    const f1 = { id: 20, type: 'farm', row: 1, col: 6, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'growing', wilted: false };
+    const f2 = { ...f1, level: 2 };
+    const f3 = { ...f1, level: 3 };
+    const y1 = getFarmRawFoodPerHour(f1, [baseWorker]);
+    const y2 = getFarmRawFoodPerHour(f2, [baseWorker]);
+    const y3 = getFarmRawFoodPerHour(f3, [baseWorker]);
+    expect(y2 / y1).toBeCloseTo(1.55, 2);
+    expect(y3 / y1).toBeCloseTo(2.25, 2);
+    expect(getDinerRawFoodRatio(1)).toBe(9.0);
+    expect(getDinerRawFoodRatio(2)).toBe(10.5);
+    expect(getDinerRawFoodRatio(3)).toBe(12.0);
+
+    const pGuard = { id: 21, type: 'prison', row: 1, col: 7, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'guard' };
+    const pLock = { ...pGuard, mode: 'lockdown' };
+    expect(getRoomPowerDrainPerHour(pLock, 1) / getRoomPowerDrainPerHour(pGuard, 1)).toBeCloseTo(1.25, 3);
+    expect(getDwellerWaterDrainPerHour({ ...baseWorker, detained: true }, pGuard)).toBeCloseTo(0.75 * 0.6, 3);
+  });
+});
+
+describe('Phase 3+4 Expansion: Industrial Rooms, Ammo Split, BTC & Offline Settlement', () => {
+  it('enforces P2/P3 power shedding order and overdrive/overheat drain multipliers', () => {
+    const ws = { id: 30, type: 'workshop', row: 1, col: 0, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'normal' };
+    const wsOd = { ...ws, mode: 'overdrive' };
+    const dc = { id: 31, type: 'datacenter', row: 1, col: 1, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'normal' };
+    const rc = { id: 32, type: 'recycling', row: 1, col: 2, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'auto' };
+    const mn = { id: 33, type: 'mining', row: 1, col: 3, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'full' };
+    const mnHot = { ...mn, mode: 'overheat' };
+    const farm = { id: 34, type: 'farm', row: 1, col: 4, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'growing' };
+
+    expect(isRoomPowered(mn, 1)).toBe(false);
+    expect(isRoomPowered(ws, 1)).toBe(true);
+    expect(isRoomPowered(dc, 1)).toBe(true);
+    expect(isRoomPowered(rc, 1)).toBe(true);
+    expect(isRoomPowered(ws, 2)).toBe(false);
+    expect(isRoomPowered(dc, 2)).toBe(false);
+    expect(isRoomPowered(rc, 2)).toBe(false);
+    expect(isRoomPowered(farm, 2)).toBe(true);
+
+    expect(getRoomPowerDrainPerHour(wsOd, 1) / getRoomPowerDrainPerHour(ws, 1)).toBeCloseTo(1.6, 3);
+    expect(getRoomPowerDrainPerHour(mnHot, 1) / getRoomPowerDrainPerHour(mn, 1)).toBeCloseTo(1.15, 3);
+  });
+
+  it('splits 9mm/5.56mm ammo by weapon, keeps energy/melee ammo-free, and bounds BTC exchange rate', () => {
+    expect(getWeaponAmmoKind('pistol')).toBe('ammo9mm');
+    expect(getWeaponAmmoKind('shotgun')).toBe('ammo556');
+    expect(getWeaponAmmoKind('laser')).toBeNull();
+    expect(getWeaponAmmoKind('plasma')).toBeNull();
+    expect(getWeaponAmmoKind('fist')).toBeNull();
+
+    for (let day = 1; day <= 30; day++) {
+      const rate = getBtcExchangeRate(day);
+      expect(rate).toBeGreaterThanOrEqual(80);
+      expect(rate).toBeLessThanOrEqual(160);
+    }
+
+    expect(getScrapYieldForGear('weapon', 'pistol').scrapMetal).toBeGreaterThanOrEqual(1);
+    expect(getScrapYieldForGear('weapon', 'plasma').scrapMetal).toBeGreaterThan(getScrapYieldForGear('weapon', 'pistol').scrapMetal);
+    expect(getScrapYieldForGear('outfit', 'power').recycledPlastic).toBeGreaterThan(getScrapYieldForGear('outfit', 'vault').recycledPlastic);
+  });
+
+  it('computes recycling, datacenter, and mining yields with boost/overheat and settles them offline safely', () => {
+    const baseState = makeSampleState();
+    const nowMs = Date.now();
+    baseState.lastSaveTime = nowMs - 2 * 3600 * 1000;
+    baseState.pauseDrain = true;
+    baseState.btc = 0;
+    baseState.materials = { rawFood: 0, ammo9mm: 24, ammo556: 0, computeUnit: 0, scrapMetal: 0, recycledPlastic: 0, wasteScrap: 10 };
+
+    const worker = {
+      ...baseState.dwellers[0],
+      id: 90,
+      status: 'vault' as const,
+      detained: false,
+      downed: false,
+      outfit: 'vault',
+      special: { S: 5, P: 5, E: 3, C: 3, I: 5, A: 3, L: 3 },
+    };
+
+    const farm = { id: 40, type: 'farm', row: 1, col: 6, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'growing', wilted: false };
+    const rc = { id: 41, type: 'recycling', row: 2, col: 0, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'auto' };
+    const dc = { id: 42, type: 'datacenter', row: 2, col: 1, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'normal' };
+    const mn = { id: 43, type: 'mining', row: 2, col: 2, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'full' };
+
+    baseState.rooms.push(farm, rc, dc, mn);
+    baseState.dwellers.push(
+      { ...worker, id: 91, roomId: 40 },
+      { ...worker, id: 92, roomId: 41 },
+      { ...worker, id: 93, roomId: 42 },
+      { ...worker, id: 94, roomId: 43 },
+    );
+
+    expect(getRecyclingRates(rc, baseState.dwellers).metalPerHour).toBeGreaterThan(0);
+    expect(getRecyclingRates({ ...rc, mode: 'jam' }, baseState.dwellers).metalPerHour).toBe(0);
+    expect(getDataCenterComputePerHour({ ...dc, mode: 'overload' }, baseState.dwellers)).toBeCloseTo(
+      getDataCenterComputePerHour(dc, baseState.dwellers) * 0.5,
+      4,
+    );
+    expect(getMiningBtcPerHour(mn, baseState.dwellers, { boost: true })).toBeGreaterThan(
+      getMiningBtcPerHour(mn, baseState.dwellers, { boost: false }),
+    );
+    expect(getMiningBtcPerHour(mn, baseState.dwellers, { overheat: true })).toBeLessThan(
+      getMiningBtcPerHour(mn, baseState.dwellers, { overheat: false }),
+    );
+
+    const report = resolveOfflineProgress(baseState, nowMs);
+    expect(report).not.toBeNull();
+    expect(report!.gains.rawFood || 0).toBeGreaterThan(0);
+    expect(report!.gains.computeUnit || 0).toBeGreaterThan(0);
+    expect(report!.gains.scrapMetal || 0).toBeGreaterThan(0);
+    expect(report!.gains.recycledPlastic || 0).toBeGreaterThan(0);
+    expect(report!.gains.btc || 0).toBeGreaterThan(0);
+  });
+});
+
 
 

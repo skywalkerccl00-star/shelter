@@ -116,6 +116,50 @@ export function migrateSaveState(rawState: unknown, fromVersion: number): GameSt
     backfillCodex(s);
   }
 
+  // v4 -> v5 expansion normalization
+  if (fromVersion < 5) {
+    if (typeof s.btc !== 'number' || !Number.isFinite(s.btc)) s.btc = 0;
+    const mat = (s.materials && typeof s.materials === 'object') ? s.materials : {} as Record<string, unknown>;
+    s.materials = {
+      rawFood: typeof mat.rawFood === 'number' ? mat.rawFood : 12,
+      ammo9mm: typeof mat.ammo9mm === 'number' ? mat.ammo9mm : 24,
+      ammo556: typeof mat.ammo556 === 'number' ? mat.ammo556 : 0,
+      computeUnit: typeof mat.computeUnit === 'number' ? mat.computeUnit : 0,
+      scrapMetal: typeof mat.scrapMetal === 'number' ? mat.scrapMetal : 0,
+      recycledPlastic: typeof mat.recycledPlastic === 'number' ? mat.recycledPlastic : 0,
+      wasteScrap: typeof mat.wasteScrap === 'number' ? mat.wasteScrap : 0,
+    };
+    if (!s.radioGacha || typeof s.radioGacha !== 'object') {
+      s.radioGacha = {
+        totalPulls: 0,
+        failStreak: 0,
+        rarePityCounter: 0,
+        cooldownSec: 0,
+        history: [],
+      };
+    } else if (!Array.isArray(s.radioGacha.history)) {
+      s.radioGacha.history = [];
+    }
+    if (!s.prisonState || typeof s.prisonState !== 'object') {
+      s.prisonState = {};
+    }
+    if (typeof s.btcRate !== 'number' || !Number.isFinite(s.btcRate)) s.btcRate = 120;
+    if (typeof s.btcRateDay !== 'number') s.btcRateDay = s.day || 1;
+    for (const d of s.dwellers) {
+      if (typeof d.detained !== 'boolean') d.detained = false;
+      if (typeof d.cleanTimer !== 'number') d.cleanTimer = 0;
+    }
+    for (const r of s.rooms) {
+      if (r.type === 'bathhouse' && typeof r.hygiene !== 'number') r.hygiene = 100;
+      if (r.type === 'farm' && typeof r.wilted !== 'boolean') r.wilted = false;
+      if (r.type === 'armory' && !r.armoryFocus) r.armoryFocus = 'balanced';
+      if (r.type === 'workshop' && !r.craftRecipeId) r.craftRecipeId = 'ammo9mm';
+      if (r.type === 'mining' && !r.mode) r.mode = 'full';
+      if (r.type === 'datacenter' && !r.mode) r.mode = 'normal';
+      if (r.type === 'recycling' && !r.mode) r.mode = 'auto';
+    }
+  }
+
   return s;
 }
 

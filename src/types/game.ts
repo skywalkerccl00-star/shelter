@@ -126,6 +126,19 @@ export interface RoomState {
   rushRisk: number;
   incident: IncidentState | null;
   manualOff?: boolean;
+  /** Expansion room state fields (optional for backward compatibility) */
+  mode?: string;
+  hygiene?: number;
+  wilted?: boolean;
+  droughtSec?: number;
+  unpoweredSec?: number;
+  armoryFocus?: 'balanced' | 'P' | 'A';
+  liveFire?: boolean;
+  craftRecipeId?: string;
+  craftProgress?: number;
+  computeBoost?: boolean;
+  jamTimer?: number;
+  overheatTimer?: number;
   [key: string]: unknown;
 }
 
@@ -176,6 +189,8 @@ export interface DwellerState {
   legend?: boolean;
   uniqueLook?: string;
   seeleForm?: '01' | '02' | '04';
+  detained?: boolean;
+  cleanTimer?: number;
   [key: string]: unknown;
 }
 
@@ -188,11 +203,70 @@ export interface CodexState {
   dweller: string[];
 }
 
+export interface InventoryMaterials {
+  rawFood: number;
+  ammo9mm: number;
+  ammo556: number;
+  computeUnit: number;
+  scrapMetal: number;
+  recycledPlastic: number;
+  wasteScrap?: number;
+}
+
+export type RadioGachaOutcome = 'fail' | 'common' | 'rare' | 'legend';
+
+export interface RadioGachaHistoryItem {
+  day: number;
+  timeText: string;
+  outcome: RadioGachaOutcome;
+  dwellerName?: string;
+  capsSpent: number;
+  usedComputeBoost?: boolean;
+}
+
+export interface RadioGachaState {
+  totalPulls: number;
+  failStreak: number;
+  rarePityCounter: number;
+  cooldownSec: number;
+  history: RadioGachaHistoryItem[];
+}
+
+export interface PrisonDetainRecord {
+  dwellerId: number;
+  prisonRoomId: number;
+  detainedAtDay: number;
+  reason: string;
+  lockdown: boolean;
+}
+
+export interface WorkshopRecipeConfig {
+  id: string;
+  name: string;
+  minLevel: number;
+  minCells?: number;
+  hours: number;
+  cost: {
+    scrapMetal?: number;
+    recycledPlastic?: number;
+    computeUnit?: number;
+    caps?: number;
+    btc?: number;
+  };
+  output:
+    | { kind: 'ammo9mm'; amount: number }
+    | { kind: 'ammo556'; amount: number }
+    | { kind: 'weapon'; weaponId: string };
+}
+
 export interface GameState {
   power: number;
   food: number;
   water: number;
   caps: number;
+  btc?: number;
+  btcRate?: number;
+  btcRateDay?: number;
   stim: number;
   radaway: number;
   day: number;
@@ -209,6 +283,11 @@ export interface GameState {
   invOutfits: string[];
   invPets: string[];
   invOthers: string[];
+  materials?: InventoryMaterials;
+  radioGacha?: RadioGachaState;
+  prisonState?: Record<string, PrisonDetainRecord>;
+  rawEatDay?: number;
+  rawEatCount?: number;
   unlockedOutposts: string[];
   codex?: CodexState;
   quests?: unknown[];
@@ -225,6 +304,13 @@ export interface OfflineReport {
     stim: number;
     radaway: number;
     caps: number;
+    rawFood?: number;
+    ammo9mm?: number;
+    ammo556?: number;
+    computeUnit?: number;
+    scrapMetal?: number;
+    recycledPlastic?: number;
+    btc?: number;
   };
   wasteSummary: {
     distanceKm: number;

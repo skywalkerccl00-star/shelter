@@ -1,6 +1,7 @@
 import {
   DINER_EFFICIENCY_BY_LEVEL,
   DW_CONSUMPTION,
+  EXPANSION_CONFIG,
   HARDCORE_LEVEL_PROD_MULT,
   HARDCORE_ROOM_ENERGY,
   HARDCORE_ROOM_WATER_IND,
@@ -12,12 +13,15 @@ import {
   OTHERS,
   OUTFITS,
   PETS,
+  PHASE3_CONFIG,
   POWER_RECOVER_RATIO,
   POWER_SHED_THRESHOLDS,
+  RADIO_GACHA_CONFIG,
   ROOM_TYPES,
   STRATA_POWER_MULT,
   WASTE_EVENTS,
   WASTELAND_OUTPOSTS,
+  WEAPON_AMMO_KIND,
   WEAPONS,
   getStrataForRow,
   type PowerPriority,
@@ -29,8 +33,11 @@ import type {
   DwellerState,
   GameState,
   IncidentType,
+  InventoryMaterials,
   OfflineReport,
   OutpostConfig,
+  RadioGachaOutcome,
+  RadioGachaState,
   RoomState,
   SpecialKey,
 } from '../types/game';
@@ -149,6 +156,9 @@ export function getRoomPowerDrainPerHour(
   const strataMult = getRoomStrataPowerMult(room.row || 1);
   let total = cfg.perCell[lvIdx] * widthMult * stateMult * strataMult;
   if (room.type === 'water' && opts?.waterFull) total *= 0.5;
+  if (room.type === 'prison' && room.mode === 'lockdown') total *= EXPANSION_CONFIG.prisonLockdownPowerMult;
+  if (room.type === 'workshop' && room.mode === 'overdrive') total *= PHASE3_CONFIG.workshopOverdrivePowerMult;
+  if (room.type === 'mining' && room.mode === 'overheat') total *= PHASE3_CONFIG.miningOverheatPowerMult;
   return total;
 }
 
@@ -204,7 +214,7 @@ export function getDwellerWaterDrainPerHour(
   dweller: DwellerState,
   currentRoom: RoomState | null | undefined,
 ): number {
-  if (dweller.downed || dweller.sleeping) {
+  if (dweller.downed || dweller.sleeping || dweller.detained) {
     return DW_CONSUMPTION.baseWaterPerHour * DW_CONSUMPTION.sleepWaterMult;
   }
   let rate: number = DW_CONSUMPTION.baseWaterPerHour;
@@ -397,7 +407,22 @@ export function resolveOfflineProgress(
   if (!Number.isFinite(rawElapsed) || rawElapsed < OFFLINE_MIN_SEC) return null;
   const elapsed = Math.min(OFFLINE_MAX_SEC, rawElapsed);
   const maxR = getMaxResources(state);
-  const gains = { power: 0, food: 0, water: 0, stim: 0, radaway: 0, caps: 0 };
+  const maxMat = getMaxMaterials(state);
+  const gains = {
+    power: 0,
+    food: 0,
+    water: 0,
+    stim: 0,
+    radaway: 0,
+    caps: 0,
+    rawFood: 0,
+    ammo9mm: 0,
+    ammo556: 0,
+    computeUnit: 0,
+    scrapMetal: 0,
+    recycledPlastic: 0,
+    btc: 0,
+  };
   const wasteSummary = { distanceKm: 0, events: 0, caps: 0, returned: [] as string[], gearDrops: [] as string[] };
 
   if (!Array.isArray(state.unlockedOutposts)) state.unlockedOutposts = [];
@@ -618,6 +643,48 @@ export function resolveOfflineProgress(
     d.waste.eventTimer = rng.range(15, 25);
   }
 
+  // Safe offline surplus for Phase 2/3/4 expansion rooms (zero damage, zero overheat)
+  const mat = ensureMaterials(state);
+  for (const r of state.rooms) {
+    if (r.manualOff) continue;
+    if (r.type === 'farm' && !r.wilted && r.mode !== 'sanitize') {
+      const rate = getFarmRawFoodPerHour(r, state.dwellers);
+      if (rate > 0) {
+        const prev = mat.rawFood;
+        mat.rawFood = Math.min(maxMat.rawFood, prev + rate * elapsedHours * 0.65);
+        gains.rawFood += Math.round((mat.rawFood - prev) * 10) / 10;
+      }
+    } else if (r.type === 'datacenter' && r.mode !== 'overload') {
+      const rate = getDataCenterComputePerHour(r, state.dwellers);
+      if (rate > 0) {
+        const prev = mat.computeUnit;
+        mat.computeUnit = Math.min(maxMat.computeUnit, prev + rate * elapsedHours * 0.65);
+        gains.computeUnit += Math.round((mat.computeUnit - prev) * 100) / 100;
+      }
+    } else if (r.type === 'mining' && r.mode !== 'overheat') {
+      const rate = getMiningBtcPerHour(r, state.dwellers, { boost: false, overheat: false });
+      if (rate > 0) {
+        const prevB = Number(state.btc || 0);
+        const addB = Math.round(rate * elapsedHours * 0.6 * 10000) / 10000;
+        if (addB > 0) {
+          state.btc = Math.round((prevB + addB) * 10000) / 10000;
+          gains.btc = Math.round((gains.btc + addB) * 10000) / 10000;
+        }
+      }
+    } else if (r.type === 'recycling' && r.mode !== 'jam') {
+      const rec = getRecyclingRates(r, state.dwellers);
+      if (rec.metalPerHour > 0) {
+        const prevM = mat.scrapMetal;
+        const prevP = mat.recycledPlastic;
+        const addFactor = elapsedHours * 0.55;
+        mat.scrapMetal = Math.min(maxMat.scrapMetal, prevM + rec.metalPerHour * addFactor);
+        mat.recycledPlastic = Math.min(maxMat.recycledPlastic, prevP + rec.plasticPerHour * addFactor);
+        gains.scrapMetal += Math.round((mat.scrapMetal - prevM) * 10) / 10;
+        gains.recycledPlastic += Math.round((mat.recycledPlastic - prevP) * 10) / 10;
+      }
+    }
+  }
+
   backfillCodex(state);
   state.lastSaveTime = nowMs;
 
@@ -625,6 +692,11 @@ export function resolveOfflineProgress(
     gains.power !== 0 ||
     gains.food !== 0 ||
     gains.water !== 0 ||
+    gains.rawFood > 0 ||
+    gains.computeUnit > 0 ||
+    gains.scrapMetal > 0 ||
+    gains.recycledPlastic > 0 ||
+    gains.btc > 0 ||
     gains.stim > 0 ||
     gains.radaway > 0 ||
     gains.caps > 0 ||
@@ -641,3 +713,260 @@ export function resolveOfflineProgress(
     wasteSummary,
   };
 }
+
+export function createDefaultMaterials(starterRawFood = 12): InventoryMaterials {
+  return {
+    rawFood: starterRawFood,
+    ammo9mm: 24,
+    ammo556: 0,
+    computeUnit: 0,
+    scrapMetal: 0,
+    recycledPlastic: 0,
+    wasteScrap: 0,
+  };
+}
+
+export function createDefaultRadioGacha(): RadioGachaState {
+  return {
+    totalPulls: 0,
+    failStreak: 0,
+    rarePityCounter: 0,
+    cooldownSec: 0,
+    history: [],
+  };
+}
+
+export function ensureMaterials(state: GameState): InventoryMaterials {
+  if (!state.materials || typeof state.materials !== 'object') {
+    state.materials = createDefaultMaterials(0);
+  }
+  const m = state.materials;
+  if (typeof m.rawFood !== 'number' || !Number.isFinite(m.rawFood)) m.rawFood = 0;
+  if (typeof m.ammo9mm !== 'number' || !Number.isFinite(m.ammo9mm)) m.ammo9mm = 0;
+  if (typeof m.ammo556 !== 'number' || !Number.isFinite(m.ammo556)) m.ammo556 = 0;
+  if (typeof m.computeUnit !== 'number' || !Number.isFinite(m.computeUnit)) m.computeUnit = 0;
+  if (typeof m.scrapMetal !== 'number' || !Number.isFinite(m.scrapMetal)) m.scrapMetal = 0;
+  if (typeof m.recycledPlastic !== 'number' || !Number.isFinite(m.recycledPlastic)) m.recycledPlastic = 0;
+  if (typeof m.wasteScrap !== 'number' || !Number.isFinite(m.wasteScrap)) m.wasteScrap = 0;
+  return m;
+}
+
+export function getMaxMaterials(state: GameState) {
+  let storageCells = 0;
+  let armoryCells = 0;
+  let dataCells = 0;
+  for (const r of state.rooms || []) {
+    if (r.type === 'storage') storageCells += r.width || 1;
+    if (r.type === 'armory' || r.type === 'workshop') armoryCells += r.width || 1;
+    if (r.type === 'datacenter') dataCells += r.width || 1;
+  }
+  return {
+    rawFood: 40 + storageCells * 30,
+    ammo9mm: 100 + (armoryCells + storageCells) * 60,
+    ammo556: 100 + (armoryCells + storageCells) * 60,
+    computeUnit: 20 + dataCells * 15,
+    scrapMetal: 50 + storageCells * 40,
+    recycledPlastic: 50 + storageCells * 40,
+    wasteScrap: 80 + storageCells * 40,
+  };
+}
+
+export interface RadioGachaOdds {
+  fail: number;
+  common: number;
+  rare: number;
+  legend: number;
+  cooldownSec: number;
+}
+
+export function getRadioGachaCooldownSec(room: RoomState | null | undefined): number {
+  const lv = Math.max(1, Math.min(3, Math.round(room?.level || 1)));
+  return Math.max(6, RADIO_GACHA_CONFIG.baseCooldownSec - (lv - 1) * 3);
+}
+
+export function computeRadioGachaOdds(
+  room: RoomState | null | undefined,
+  workers: readonly DwellerState[],
+  useComputeBoost = false,
+): RadioGachaOdds {
+  const lv = Math.max(1, Math.min(3, Math.round(room?.level || 1)));
+  const width = Math.max(1, Math.min(3, Math.round(room?.width || 1)));
+  const active = workers.filter(d => !d.downed && !d.detained);
+  const cSum = active.reduce((s, d) => s + effStat(d, 'C'), 0);
+  const lAvg = active.length ? active.reduce((s, d) => s + effStat(d, 'L'), 0) / active.length : 3;
+
+  let fail = RADIO_GACHA_CONFIG.baseFail
+    - (lv - 1) * 0.05
+    - (width - 1) * 0.03
+    - Math.min(0.10, Math.max(0, cSum / 100));
+  if (useComputeBoost) fail -= RADIO_GACHA_CONFIG.computeBoostFailDrop;
+  fail = Math.max(RADIO_GACHA_CONFIG.minFail, Math.min(RADIO_GACHA_CONFIG.baseFail, fail));
+
+  const saved = Math.max(0, RADIO_GACHA_CONFIG.baseFail - fail);
+  let common = RADIO_GACHA_CONFIG.baseCommon + saved * 0.70;
+  let rare = RADIO_GACHA_CONFIG.baseRare + saved * 0.22;
+  let legend = RADIO_GACHA_CONFIG.baseLegend + saved * 0.08;
+
+  const luckBoost = Math.min(0.16, Math.max(0, (lAvg - 3) * 0.02));
+  if (luckBoost > 0 || useComputeBoost) {
+    const extraRel = luckBoost + (useComputeBoost ? 0.08 : 0);
+    const rareAdd = rare * extraRel;
+    const legAdd = legend * extraRel;
+    const take = Math.min(common * 0.35, rareAdd + legAdd);
+    const scale = rareAdd + legAdd > 0 ? take / (rareAdd + legAdd) : 0;
+    common -= take;
+    rare += rareAdd * scale;
+    legend += legAdd * scale;
+  }
+
+  return {
+    fail,
+    common,
+    rare,
+    legend,
+    cooldownSec: getRadioGachaCooldownSec(room),
+  };
+}
+
+export function rollRadioGachaOutcome(
+  odds: RadioGachaOdds,
+  gacha: RadioGachaState,
+  rng: Rng = defaultRng,
+): RadioGachaOutcome {
+  // Hard pity: after 3 consecutive fails, next pull guarantees at least common
+  const forceSuccess = gacha.failStreak >= RADIO_GACHA_CONFIG.failStreakPity;
+  // Soft/hard pity: after 20 pulls without rare+, next successful pull guarantees rare or legend
+  const forceRarePlus = (gacha.rarePityCounter + 1) >= RADIO_GACHA_CONFIG.rarePityLimit;
+
+  const roll = rng.next();
+  let outcome: RadioGachaOutcome;
+  if (!forceSuccess && roll < odds.fail) {
+    outcome = 'fail';
+  } else {
+    const successTotal = Math.max(0.0001, odds.common + odds.rare + odds.legend);
+    if (forceRarePlus) {
+      const rpTotal = Math.max(0.0001, odds.rare + odds.legend);
+      outcome = rng.next() < odds.legend / rpTotal ? 'legend' : 'rare';
+    } else {
+      const sr = rng.next() * successTotal;
+      if (sr < odds.legend) outcome = 'legend';
+      else if (sr < odds.legend + odds.rare) outcome = 'rare';
+      else outcome = 'common';
+    }
+  }
+
+  gacha.totalPulls = (gacha.totalPulls || 0) + 1;
+  if (outcome === 'fail') {
+    gacha.failStreak = (gacha.failStreak || 0) + 1;
+    gacha.rarePityCounter = (gacha.rarePityCounter || 0) + 1;
+  } else {
+    gacha.failStreak = 0;
+    if (outcome === 'rare' || outcome === 'legend') {
+      gacha.rarePityCounter = 0;
+    } else {
+      gacha.rarePityCounter = (gacha.rarePityCounter || 0) + 1;
+    }
+  }
+  return outcome;
+}
+
+export function getFarmRawFoodPerHour(room: RoomState, dwellers: readonly DwellerState[]): number {
+  if (room.type !== 'farm' || room.mode === 'sanitize' || room.wilted || room.manualOff) return 0;
+  const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id && !d.downed && !d.detained);
+  if (!workers.length) return 0;
+  const lv = Math.max(1, Math.min(3, Math.round(room.level || 1)));
+  const specMult = EXPANSION_CONFIG.farmSpectrumMult[lv] ?? 1.0;
+  const pSum = workers.reduce((s, d) => s + effStat(d, 'P'), 0);
+  const statMult = 1 + Math.min(1.5, pSum * 0.05);
+  const widthMult = HARDCORE_WIDTH_PROD_MULT[room.width] ?? room.width;
+  return EXPANSION_CONFIG.farmBaseRawFoodPerCellPerHour * widthMult * specMult * statMult;
+}
+
+export function getDinerRawFoodRatio(level: number): number {
+  const lv = Math.max(1, Math.min(3, Math.round(level || 1)));
+  return EXPANSION_CONFIG.dinerRawFoodToFoodByLevel[lv] ?? 9.0;
+}
+
+export function getArmoryTrainHoursForLevel(currentStat: number): number {
+  const lv = Math.max(1, Math.min(9, Math.floor(currentStat || 1)));
+  // Smooth curve: Lv1->2 = 1.5h, Lv5->6 = 6.0h, Lv9->10 = 14.0h
+  return Math.round((1.5 + (lv - 1) * 0.9 + Math.pow(lv - 1, 1.8) * 0.14) * 10) / 10;
+}
+
+export function getWeaponAmmoKind(weaponId: string): 'ammo9mm' | 'ammo556' | null {
+  return WEAPON_AMMO_KIND[weaponId] ?? null;
+}
+
+export function getBtcExchangeRate(day: number): number {
+  const d = Math.max(1, Math.floor(day || 1));
+  const minR = PHASE3_CONFIG.btcRateMinPerMbtc;
+  const maxR = PHASE3_CONFIG.btcRateMaxPerMbtc;
+  const wave = Math.sin(d * 1.73 + 0.5) * 0.5 + Math.cos(d * 0.91) * 0.5;
+  const t = Math.max(0, Math.min(1, 0.5 + wave * 0.5));
+  return Math.round(minR + (maxR - minR) * t);
+}
+
+export function getRecyclingRates(room: RoomState, dwellers: readonly DwellerState[]) {
+  if (room.type !== 'recycling' || room.manualOff || room.mode === 'jam') {
+    return { wastePerHour: 0, metalPerHour: 0, plasticPerHour: 0 };
+  }
+  const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id && !d.downed && !d.detained);
+  if (!workers.length) return { wastePerHour: 0, metalPerHour: 0, plasticPerHour: 0 };
+  const lv = Math.max(1, Math.min(3, Math.round(room.level || 1)));
+  const lvMult = HARDCORE_LEVEL_PROD_MULT[lv] ?? 1.0;
+  const widthMult = HARDCORE_WIDTH_PROD_MULT[room.width] ?? room.width;
+  const sSum = workers.reduce((s, d) => s + effStat(d, 'S'), 0);
+  const statMult = 1 + Math.min(1.4, sSum * 0.045);
+  const wastePerHour = PHASE3_CONFIG.recyclingBaseWastePerHour * widthMult * lvMult * statMult;
+  return {
+    wastePerHour,
+    metalPerHour: wastePerHour * PHASE3_CONFIG.recyclingMetalPerWaste,
+    plasticPerHour: wastePerHour * PHASE3_CONFIG.recyclingPlasticPerWaste,
+  };
+}
+
+export function getDataCenterComputePerHour(room: RoomState, dwellers: readonly DwellerState[]): number {
+  if (room.type !== 'datacenter' || room.manualOff) return 0;
+  const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id && !d.downed && !d.detained);
+  if (!workers.length) return 0;
+  const lv = Math.max(1, Math.min(3, Math.round(room.level || 1)));
+  const base = PHASE3_CONFIG.datacenterComputeByLevel[lv] ?? 0.35;
+  const widthMult = HARDCORE_WIDTH_PROD_MULT[room.width] ?? room.width;
+  const iSum = workers.reduce((s, d) => s + effStat(d, 'I'), 0);
+  const statMult = 1 + Math.min(1.5, iSum * 0.05);
+  const overloadMult = room.mode === 'overload' ? 0.5 : 1.0;
+  return base * widthMult * statMult * overloadMult;
+}
+
+export function getMiningBtcPerHour(
+  room: RoomState,
+  dwellers: readonly DwellerState[],
+  opts?: { boost?: boolean; overheat?: boolean },
+): number {
+  if (room.type !== 'mining' || room.manualOff) return 0;
+  const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id && !d.downed && !d.detained);
+  if (!workers.length) return 0;
+  const lv = Math.max(1, Math.min(3, Math.round(room.level || 1)));
+  const base = PHASE3_CONFIG.miningBtcByLevel[lv] ?? 0.0002;
+  const widthMult = HARDCORE_WIDTH_PROD_MULT[room.width] ?? room.width;
+  const iSum = workers.reduce((s, d) => s + effStat(d, 'I'), 0);
+  const statMult = 1 + Math.min(1.4, iSum * 0.04);
+  const boostMult = opts?.boost ? PHASE3_CONFIG.miningComputeBoostMult : 1.0;
+  const heatMult = (opts?.overheat || room.mode === 'overheat') ? PHASE3_CONFIG.miningOverheatProdMult : 1.0;
+  return Math.round(base * widthMult * statMult * boostMult * heatMult * 100000) / 100000;
+}
+
+export function getScrapYieldForGear(kind: 'weapon' | 'outfit', itemId: string): { scrapMetal: number; recycledPlastic: number; caps: number } {
+  if (kind === 'weapon') {
+    const w = getWeapon(itemId);
+    if (w.rarity === 'legend') return { scrapMetal: 5, recycledPlastic: 2, caps: 120 };
+    if (w.rarity === 'rare') return { scrapMetal: 3, recycledPlastic: 1, caps: 55 };
+    return { scrapMetal: 1, recycledPlastic: 1, caps: 20 };
+  }
+  const o = getOutfit(itemId);
+  if (o.rarity === 'legend') return { scrapMetal: 3, recycledPlastic: 4, caps: 110 };
+  if (o.rarity === 'rare') return { scrapMetal: 1, recycledPlastic: 3, caps: 50 };
+  return { scrapMetal: 1, recycledPlastic: 1, caps: 18 };
+}
+
+

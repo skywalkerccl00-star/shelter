@@ -6,10 +6,11 @@ import type {
   RoomTypeConfig,
   WasteEventConfig,
   WeaponConfig,
+  WorkshopRecipeConfig,
 } from '../types/game';
 
 export const APP_VERSION = '2.0.0';
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const LEGACY_SAVE_KEY = 'vault42_landscape_v3';
 export const SAVE_KEY = 'vault42_save_v4';
@@ -93,8 +94,16 @@ export const HARDCORE_ROOM_ENERGY: Record<string, HardcoreRoomEnergyCfg> = {
   medbay:   { perCell: [2.2, 3.8, 5.8], standbyMult: 0.40, priority: 0 },
   science:  { perCell: [2.5, 4.2, 6.5], standbyMult: 0.45, priority: 2 },
   gym:      { perCell: [1.2, 2.1, 3.3], standbyMult: 0.25, priority: 3 },
-  radio:    { perCell: [2.0, 3.4, 5.2], standbyMult: 0.50, priority: 3 },
-  storage:  { perCell: [0.5, 0.9, 1.5], standbyMult: 0.80, priority: 2 },
+  radio:     { perCell: [2.0, 3.4, 5.2], standbyMult: 0.50, priority: 3 },
+  storage:   { perCell: [0.5, 0.9, 1.5], standbyMult: 0.80, priority: 2 },
+  prison:    { perCell: [1.2, 2.0, 3.0], standbyMult: 0.85, priority: 0 },
+  bathhouse: { perCell: [1.4, 2.3, 3.5], standbyMult: 0.35, priority: 2 },
+  farm:      { perCell: [1.6, 2.8, 4.4], standbyMult: 0.65, priority: 1 },
+  armory:    { perCell: [1.1, 1.9, 2.9], standbyMult: 0.30, priority: 3 },
+  workshop:  { perCell: [2.4, 4.0, 6.2], standbyMult: 0.35, priority: 2 },
+  datacenter:{ perCell: [4.0, 6.8, 10.5], standbyMult: 0.75, priority: 2 },
+  mining:    { perCell: [5.5, 9.2, 14.0], standbyMult: 0.60, priority: 3 },
+  recycling: { perCell: [1.8, 3.0, 4.6], standbyMult: 0.30, priority: 2 },
 };
 
 export const HARDCORE_ROOM_WATER_IND: Record<string, number> = {
@@ -102,7 +111,139 @@ export const HARDCORE_ROOM_WATER_IND: Record<string, number> = {
   medbay: 1.0,
   science: 1.4,
   gym: 0.6,
+  prison: 0.4,
+  bathhouse: 2.2,
+  farm: 1.8,
+  armory: 0.2,
+  workshop: 0.8,
+  datacenter: 1.6,
+  mining: 1.2,
+  recycling: 0.6,
 };
+
+export const RADIO_GACHA_CONFIG = {
+  singleCost: 120,
+  multiCount: 5,
+  multiCost: 540,
+  baseFail: 0.40,
+  minFail: 0.15,
+  baseCommon: 0.44,
+  baseRare: 0.13,
+  baseLegend: 0.03,
+  failStreakPity: 3,
+  rarePityLimit: 20,
+  baseCooldownSec: 15,
+  computeBoostCost: 2,
+  computeBoostFailDrop: 0.10,
+} as const;
+
+export const EXPANSION_CONFIG = {
+  farmBaseRawFoodPerCellPerHour: 1.2,
+  farmSpectrumMult: { 1: 1.00, 2: 1.55, 3: 2.25 } as Record<number, number>,
+  rawFoodDirectEatFood: 3.0,
+  rawFoodDirectEatHappyPenalty: 2,
+  dinerRawFoodToFoodByLevel: { 1: 9.0, 2: 10.5, 3: 12.0 } as Record<number, number>,
+  dinerNoRawFoodMult: 0.35,
+  bathHappyPerHourByLevel: { 1: 8, 2: 12, 3: 18 } as Record<number, number>,
+  bathExtraWaterPerBatherPerHour: 0.9,
+  bathCleanBonusTimerSec: 4 * 30, // 4 game hours
+  bathCleanEfficiencyBonus: 0.06,
+  bathCleanDurationSec: 30, // 1 game hour
+  prisonDetainHappyPerHour: -4,
+  prisonLockdownPowerMult: 1.25,
+  prisonEscapeUnpoweredSec: 60, // 2 game hours
+  armoryLiveFireAmmoPerHour: 2,
+  armoryLiveFirePMult: 1.8,
+  armoryAlertDefBonus: 0.15,
+} as const;
+
+export const WEAPON_AMMO_KIND: Record<string, 'ammo9mm' | 'ammo556' | null> = {
+  fist: null,
+  pistol: 'ammo9mm',
+  shotgun: 'ammo556',
+  laser: null,
+  plasma: null,
+  hammer: null,
+  ellen_shears: null,
+  seele_scythe: null,
+};
+
+export const WORKSHOP_RECIPES: WorkshopRecipeConfig[] = [
+  {
+    id: 'ammo9mm',
+    name: '9mm 弹药箱',
+    minLevel: 1,
+    hours: 1.0,
+    cost: { scrapMetal: 1, caps: 20 },
+    output: { kind: 'ammo9mm', amount: 12 },
+  },
+  {
+    id: 'ammo556',
+    name: '5.56mm 弹药箱',
+    minLevel: 2,
+    hours: 1.4,
+    cost: { scrapMetal: 2, recycledPlastic: 1 },
+    output: { kind: 'ammo556', amount: 10 },
+  },
+  {
+    id: 'pistol',
+    name: '10mm手枪',
+    minLevel: 1,
+    hours: 2.5,
+    cost: { scrapMetal: 2, recycledPlastic: 1 },
+    output: { kind: 'weapon', weaponId: 'pistol' },
+  },
+  {
+    id: 'shotgun',
+    name: '霰弹枪',
+    minLevel: 2,
+    hours: 4.0,
+    cost: { scrapMetal: 4, recycledPlastic: 2 },
+    output: { kind: 'weapon', weaponId: 'shotgun' },
+  },
+  {
+    id: 'laser',
+    name: '激光步枪',
+    minLevel: 3,
+    hours: 6.0,
+    cost: { scrapMetal: 5, recycledPlastic: 3, computeUnit: 2 },
+    output: { kind: 'weapon', weaponId: 'laser' },
+  },
+  {
+    id: 'plasma',
+    name: '等离子炮',
+    minLevel: 3,
+    minCells: 3,
+    hours: 10.0,
+    cost: { scrapMetal: 8, computeUnit: 4, btc: 0.005 },
+    output: { kind: 'weapon', weaponId: 'plasma' },
+  },
+];
+
+export const PHASE3_CONFIG = {
+  workshopOverdriveSpeedMult: 2.6,
+  workshopOverdrivePowerMult: 1.6,
+  noAmmoDamageMult: 0.55,
+  recyclingBaseWastePerHour: 1.4,
+  recyclingMetalPerWaste: 0.55,
+  recyclingPlasticPerWaste: 0.45,
+  recyclingJamChancePerHour: 0.035,
+  datacenterComputeByLevel: { 1: 0.35, 2: 0.60, 3: 0.95 } as Record<number, number>,
+  miningBtcByLevel: { 1: 0.0002, 2: 0.00038, 3: 0.00065 } as Record<number, number>,
+  miningComputeBoostCostPerHour: 1.0,
+  miningComputeBoostMult: 1.35,
+  miningOverheatProdMult: 0.45,
+  miningOverheatPowerMult: 1.15,
+  btcRateMinPerMbtc: 80,
+  btcRateMaxPerMbtc: 160,
+  btcShopItems: [
+    { id: 'lunchbox', name: '豪华午餐盒', costBtc: 0.0025, desc: '立即获得 +1 午餐盒' },
+    { id: 'compute_pack', name: '算力数据组 x4', costBtc: 0.0015, desc: '补充 4 个算力单元' },
+    { id: 'ammo_bundle', name: '特种弹药包', costBtc: 0.0012, desc: '+24 9mm / +16 5.56mm' },
+    { id: 'plasma_bp', name: '等离子炮', costBtc: 0.0065, desc: '直接配发传说能量武器' },
+    { id: 'power_armor', name: 'T-45动力甲', costBtc: 0.0070, desc: '直接配发传说防具' },
+  ],
+} as const;
 
 export const HARDCORE_WIDTH_DRAIN_MULT: Record<number, number> = {
   1: 1.00,
@@ -174,8 +315,16 @@ export const ROOM_TYPES: Record<string, RoomTypeConfig> = {
   medbay:   { id:'medbay', name:'医务室', icon:'💉', color:'#10b981', cost:160, powerUse:2.2, stat:'I', buildable:true, desc:'合成治疗针（主属性：智力 I），快速恢复受伤居民。', produces:'stim', baseYield:1, baseTime:20 },
   science:  { id:'science', name:'科学实验室', icon:'☢', color:'#60a5fa', cost:175, powerUse:2.5, stat:'I', buildable:true, desc:'合成消辐宁（主属性：智力 I），清除居民体内辐射。', produces:'radaway', baseYield:1, baseTime:22 },
   gym:      { id:'gym', name:'健身房', icon:'🏋️', color:'#ec4899', cost:180, powerUse:1.2, stat:'S', buildable:true, desc:'居民进驻后自动锻炼并永久提升力量 S / 耐力 E 等级！' },
-  radio:    { id:'radio', name:'无线电室', icon:'📻', color:'#06b6d4', cost:200, powerUse:2.0, stat:'C', buildable:true, desc:'提升幸福度、吸引幸存者，并可呼叫商队紧急空投物资。' },
-  storage:  { id:'storage', name:'仓库', icon:'📦', color:'#b45309', cost:130, powerUse:0.5, stat:'E', buildable:true, desc:'每格提升电力/食物/水源上限 +50，并降低每日自然损耗。', capBonus:50 },
+  radio:    { id:'radio', name:'无线电室', icon:'📻', color:'#06b6d4', cost:200, powerUse:2.0, stat:'C', buildable:true, desc:'消耗瓶盖发射招募广播（唯一新居民来源），也可呼叫商队空投。' },
+  storage:  { id:'storage', name:'仓库', icon:'📦', color:'#b45309', cost:130, powerUse:0.5, stat:'E', buildable:true, desc:'每格提升电力/食物/水源与食材上限，并降低每日自然损耗。', capBonus:50 },
+  prison:   { id:'prison', name:'监狱/禁闭室', icon:'🔒', color:'#64748b', cost:180, powerUse:1.2, stat:'S', buildable:true, desc:'关押骚动或待审居民（豁免 24 小时日程），3 格支持审讯情报。' },
+  bathhouse:{ id:'bathhouse', name:'公共浴室', icon:'♨', color:'#14b8a6', cost:160, powerUse:1.4, stat:'E', buildable:true, desc:'沐浴日程场所，大幅恢复心情与精力，并附带清爽增效。' },
+  farm:     { id:'farm', name:'垂直水培菜园', icon:'🌱', color:'#22c55e', cost:150, powerUse:1.6, stat:'P', buildable:true, desc:'三级光谱产出初级食材（需送餐厅加工或应急生食）。' },
+  armory:   { id:'armory', name:'枪械武器库', icon:'⌖', color:'#f59e0b', cost:210, powerUse:1.1, stat:'P', buildable:true, desc:'训练感知 P / 敏捷 A（互补健身房），战备模式提升防线防御。' },
+  recycling:{ id:'recycling', name:'回收站', icon:'♻', color:'#14b8a6', cost:190, powerUse:1.8, stat:'S', buildable:true, desc:'自动将废料转化为再生金属锭与塑料颗粒，并支持多余装备拆解。' },
+  workshop: { id:'workshop', name:'武器弹药车间', icon:'⚒', color:'#d97706', cost:240, powerUse:2.4, stat:'I', buildable:true, desc:'消耗金属与塑料制造 9mm/5.56mm 弹药与各阶武器，支持赶工模式。' },
+  datacenter:{ id:'datacenter', name:'数据中心', icon:'▤', color:'#06b6d4', cost:320, powerUse:4.0, stat:'I', buildable:true, desc:'液冷高耗电算力阵列，产出算力单元赋能抽卡、矿场与高端武器。' },
+  mining:   { id:'mining', name:'BTC 矿场', icon:'₿', color:'#f97316', cost:360, powerUse:5.5, stat:'I', buildable:true, desc:'高耗电 P3 挖矿设施持续产出 BTC，可兑换瓶盖或稀缺装备。' },
 };
 
 export const WEAPONS: WeaponConfig[] = [

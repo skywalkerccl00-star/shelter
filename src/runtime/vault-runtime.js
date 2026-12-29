@@ -40,6 +40,11 @@ import {
   CARAVAN_COOLDOWN_SEC,
   DOWNED_AUTO_STABILIZE_SEC,
   DW_CONSUMPTION,
+  RADIO_GACHA_CONFIG,
+  EXPANSION_CONFIG,
+  WORKSHOP_RECIPES,
+  PHASE3_CONFIG,
+  WEAPON_AMMO_KIND,
   getStrataForRow,
 } from "../core/config";
 
@@ -58,8 +63,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     medbay:   { id:'medbay', name:'医务室', icon:'💉', color:'#10b981', cost:160, powerUse:2.2, stat:'I', buildable:true, desc:'合成治疗针（主属性：智力 I），快速恢复受伤居民。', produces:'stim', baseYield:1, baseTime:20 },
     science:  { id:'science', name:'科学实验室', icon:'☢', color:'#60a5fa', cost:175, powerUse:2.5, stat:'I', buildable:true, desc:'合成消辐宁（主属性：智力 I），清除居民体内辐射。', produces:'radaway', baseYield:1, baseTime:22 },
     gym:      { id:'gym', name:'健身房', icon:'🏋️', color:'#ec4899', cost:180, powerUse:1.2, stat:'S', buildable:true, desc:'居民进驻后自动锻炼并永久提升力量 S / 耐力 E 等级！' },
-    radio:    { id:'radio', name:'无线电室', icon:'📻', color:'#06b6d4', cost:200, powerUse:2.0, stat:'C', buildable:true, desc:'提升幸福度、吸引幸存者，并可呼叫商队紧急空投物资。' },
-    storage:  { id:'storage', name:'仓库', icon:'📦', color:'#b45309', cost:130, powerUse:0.5, stat:'E', buildable:true, desc:'每格提升电力/食物/水源上限 +50，并降低每日自然损耗。', capBonus:50 }
+    radio:    { id:'radio', name:'无线电室', icon:'📻', color:'#06b6d4', cost:200, powerUse:2.0, stat:'C', buildable:true, desc:'消耗瓶盖发射招募广播（唯一新居民来源），也可呼叫商队空投。' },
+    storage:  { id:'storage', name:'仓库', icon:'📦', color:'#b45309', cost:130, powerUse:0.5, stat:'E', buildable:true, desc:'每格提升电力/食物/水源与食材上限，并降低每日自然损耗。', capBonus:50 },
+    prison:   { id:'prison', name:'监狱/禁闭室', icon:'🔒', color:'#64748b', cost:180, powerUse:1.2, stat:'S', buildable:true, desc:'关押骚动或待审居民（豁免 24 小时日程），3 格支持审讯情报。' },
+    bathhouse:{ id:'bathhouse', name:'公共浴室', icon:'♨', color:'#14b8a6', cost:160, powerUse:1.4, stat:'E', buildable:true, desc:'沐浴日程场所，大幅恢复心情与精力，并附带清爽增效。' },
+    farm:     { id:'farm', name:'垂直水培菜园', icon:'🌱', color:'#22c55e', cost:150, powerUse:1.6, stat:'P', buildable:true, desc:'三级光谱产出初级食材（需送餐厅加工或应急生食）。' },
+    armory:   { id:'armory', name:'枪械武器库', icon:'⌖', color:'#f59e0b', cost:210, powerUse:1.1, stat:'P', buildable:true, desc:'训练感知 P / 敏捷 A（互补健身房），战备模式提升防线防御。' },
+    recycling:{ id:'recycling', name:'回收站', icon:'♻', color:'#14b8a6', cost:190, powerUse:1.8, stat:'S', buildable:true, desc:'自动将废料转化为再生金属锭与塑料颗粒，并支持多余装备拆解。' },
+    workshop: { id:'workshop', name:'武器弹药车间', icon:'⚒', color:'#d97706', cost:240, powerUse:2.4, stat:'I', buildable:true, desc:'消耗金属与塑料制造 9mm/5.56mm 弹药与各阶武器，支持赶工模式。' },
+    datacenter:{ id:'datacenter', name:'数据中心', icon:'▤', color:'#06b6d4', cost:320, powerUse:4.0, stat:'I', buildable:true, desc:'液冷高耗电算力阵列，产出算力单元赋能抽卡、矿场与高端武器。' },
+    mining:   { id:'mining', name:'BTC 矿场', icon:'₿', color:'#f97316', cost:360, powerUse:5.5, stat:'I', buildable:true, desc:'高耗电 P3 挖矿设施持续产出 BTC，可兑换瓶盖或稀缺装备。' },
   };
   const isStreamRoomType = (t) => t === 'power' || t === 'water';
   const isAutoBankRoomType = (t) => t === 'power' || t === 'water' || t === 'diner';
@@ -446,6 +459,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       { id:nextId++, type:'power',    row:1, col:2, width:2, level:1, progress:5, ready:false, incident:null, rushRisk:18, rushCool:0 },
       { id:nextId++, type:'water',    row:1, col:4, width:1, level:1, progress:4, ready:false, incident:null, rushRisk:20, rushCool:0 },
       { id:nextId++, type:'diner',    row:1, col:5, width:1, level:1, progress:6, ready:false, incident:null, rushRisk:20, rushCool:0 },
+      { id:nextId++, type:'farm',     row:1, col:6, width:1, level:1, progress:4, ready:false, incident:null, rushRisk:0, rushCool:0, mode:'growing', wilted:false, droughtSec:0 },
       { id:nextId++, type:'elevator', row:2, col:1, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
       { id:nextId++, type:'quarters', row:2, col:2, width:2, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
       { id:nextId++, type:'medbay',   row:2, col:4, width:1, level:1, progress:7, ready:false, incident:null, rushRisk:22, rushCool:0 },
@@ -480,12 +494,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     state = {
-      power: 88, food: 78, water: 78, caps: 480, stim: 4, radaway: 3,
+      power: 88, food: 78, water: 78, caps: 480, btc: 0, btcRate: coreRules.getBtcExchangeRate(1), btcRateDay: 1, stim: 4, radaway: 3,
       lunchboxes: 1,
       invWeapons: ['pistol'],
       invOutfits: ['eng'],
       invPets: ['cat', 'parrot'],
       invOthers: ['coin', 'watch'],
+      materials: coreRules.createDefaultMaterials(12),
+      radioGacha: coreRules.createDefaultRadioGacha(),
+      prisonState: {},
       unlockedOutposts: [],
       quests: makeQuests(),
       rooms, dwellers, nextId,
@@ -528,10 +545,29 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (typeof state.pauseDrain !== 'boolean') state.pauseDrain = true;
     if (typeof state.powerShedLevel !== 'number') state.powerShedLevel = 0;
     if (typeof state.caravanCooldownSec !== 'number') state.caravanCooldownSec = 0;
+    if (typeof state.btc !== 'number' || !Number.isFinite(state.btc)) state.btc = 0;
+    if (typeof state.btcRate !== 'number' || !Number.isFinite(state.btcRate)) state.btcRate = coreRules.getBtcExchangeRate(state.day || 1);
+    if (typeof state.btcRateDay !== 'number') state.btcRateDay = state.day || 1;
+    coreRules.ensureMaterials(state);
+    if (!state.radioGacha || typeof state.radioGacha !== 'object') state.radioGacha = coreRules.createDefaultRadioGacha();
+    if (!Array.isArray(state.radioGacha.history)) state.radioGacha.history = [];
+    if (!state.prisonState || typeof state.prisonState !== 'object') state.prisonState = {};
     state.schedules = ensureSchedules(state.schedules);
     for (const r of state.rooms) {
       if (isAutoBankRoomType(r.type)) r.ready = false;
       if (typeof r.manualOff !== 'boolean') r.manualOff = false;
+      if (r.type === 'bathhouse' && typeof r.hygiene !== 'number') r.hygiene = 100;
+      if (r.type === 'farm' && typeof r.wilted !== 'boolean') r.wilted = false;
+      if (r.type === 'farm' && !r.mode) r.mode = 'growing';
+      if (r.type === 'bathhouse' && !r.mode) r.mode = 'open';
+      if (r.type === 'prison' && !r.mode) r.mode = 'guard';
+      if (r.type === 'armory' && !r.mode) r.mode = 'training';
+      if (r.type === 'armory' && !r.armoryFocus) r.armoryFocus = 'balanced';
+      if (r.type === 'recycling' && !r.mode) r.mode = 'auto';
+      if (r.type === 'workshop' && !r.mode) r.mode = 'normal';
+      if (r.type === 'workshop' && !r.craftRecipeId) r.craftRecipeId = 'ammo9mm';
+      if (r.type === 'datacenter' && !r.mode) r.mode = 'normal';
+      if (r.type === 'mining' && !r.mode) r.mode = 'full';
     }
     // Finalize any in-flight reassignment from a previous session cleanly at the destination room
     for (const d of state.dwellers) {
@@ -542,6 +578,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       if (d.homeRoomId == null && d.roomId != null) d.homeRoomId = d.roomId;
       if (!d.scheduleId || !state.schedules.some(s => s.id === d.scheduleId)) d.scheduleId = state.schedules[0].id;
       d.sleeping = false;
+      d.detained = Boolean(d.detained);
+      d.cleanTimer = typeof d.cleanTimer === 'number' ? Math.max(0, d.cleanTimer) : 0;
       d.fedTimer = typeof d.fedTimer === 'number' ? Math.max(0, d.fedTimer) : 0;
       d.restedTimer = typeof d.restedTimer === 'number' ? Math.max(0, d.restedTimer) : 0;
       d.missedMeals = typeof d.missedMeals === 'number' ? Math.max(0, Math.floor(d.missedMeals)) : 0;
@@ -637,15 +675,18 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   function getRoomRate(room) {
     const cfg = ROOM_TYPES[room.type];
     if (!cfg || !cfg.baseTime) return 0;
-    const workers = getDwellersInRoom(room.id).filter(w => !w.downed);
+    const workers = getDwellersInRoom(room.id).filter(w => !w.downed && !w.detained);
     if (!workers.length) return 0;
-    const routineMult = workers.reduce((s, d) => s + computeRoutineEfficiencyMult(d.fedTimer, d.restedTimer), 0) / workers.length;
+    const routineMult = workers.reduce((s, d) => {
+      const cleanAdd = (d.cleanTimer || 0) > 0 ? EXPANSION_CONFIG.bathCleanEfficiencyBonus : 0;
+      return s + computeRoutineEfficiencyMult(d.fedTimer, d.restedTimer) + cleanAdd;
+    }, 0) / workers.length;
     const m = getMaxResources();
     const waterLow = !state.pauseDrain && m.water > 0 && (state.water / m.water) < DW_CONSUMPTION.waterLowThreshold;
     const waterPenalty = (waterLow && (room.type === 'diner' || room.type === 'medbay' || room.type === 'science'))
       ? DW_CONSUMPTION.waterLowProdMult
       : 1;
-    // Match active-room workers (excludes traveling dwellers)
+    // Match active-room workers (excludes traveling & detained dwellers)
     return coreRules.getRoomProductionRate(room, workers, { routineMult, extraMult: waterPenalty });
   }
 
@@ -653,15 +694,22 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const cfg = ROOM_TYPES[room.type];
     if (!cfg || !cfg.baseTime || !cfg.produces) return 0;
     if (!isRoomPoweredNow(room) || room.incident) return 0;
-    const workers = getDwellersInRoom(room.id).filter(w => !w.downed);
+    const workers = getDwellersInRoom(room.id).filter(w => !w.downed && !w.detained);
     if (!workers.length) return 0;
-    const routineMult = workers.reduce((s, d) => s + computeRoutineEfficiencyMult(d.fedTimer, d.restedTimer), 0) / workers.length;
+    const routineMult = workers.reduce((s, d) => {
+      const cleanAdd = (d.cleanTimer || 0) > 0 ? EXPANSION_CONFIG.bathCleanEfficiencyBonus : 0;
+      return s + computeRoutineEfficiencyMult(d.fedTimer, d.restedTimer) + cleanAdd;
+    }, 0) / workers.length;
     const m = getMaxResources();
     const waterLow = !state.pauseDrain && m.water > 0 && (state.water / m.water) < DW_CONSUMPTION.waterLowThreshold;
     const waterPenalty = (waterLow && (room.type === 'diner' || room.type === 'medbay' || room.type === 'science'))
       ? DW_CONSUMPTION.waterLowProdMult
       : 1;
-    return coreRules.getRoomProdPerHour(room, workers, { routineMult, extraMult: waterPenalty });
+    let ph = coreRules.getRoomProdPerHour(room, workers, { routineMult, extraMult: waterPenalty });
+    if (room.type === 'diner' && (coreRules.ensureMaterials(state).rawFood || 0) <= 0.01) {
+      ph *= EXPANSION_CONFIG.dinerNoRawFoodMult;
+    }
+    return ph;
   }
 
   function getHardcoreHourlyFlows() {
@@ -972,6 +1020,376 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     saveGame();
   }
 
+  // ==================== EXPANSION PHASE 1+2 HELPERS ====================
+  let radioComputeBoost = false;
+
+  function makeGachaLegendDweller(name) {
+    const isEllen = name === '艾莲';
+    const isSeele = name === '希儿';
+    const isDarkSeele = name === '黑希儿';
+    const isYuuka = name === '优香';
+    const uniqueLook = isEllen ? 'ellen' : isDarkSeele ? 'dark_seele' : isSeele ? 'seele' : isYuuka ? 'yuuka' : undefined;
+    const weapon = isEllen ? 'ellen_shears' : isDarkSeele ? 'dark_seele_claw' : isSeele ? 'seele_scythe' : 'laser';
+    const outfit = isEllen || isSeele || isDarkSeele || isYuuka ? 'ranger' : 'power';
+    const gender = (isEllen || isSeele || isDarkSeele || isYuuka || name.includes('艾琳') || name.includes('诺拉')) ? 'F' : 'M';
+    return makeDweller({
+      name,
+      gender,
+      status: 'door',
+      roomId: null,
+      legend: true,
+      level: 3,
+      uniqueLook,
+      seeleForm: isSeele ? '01' : undefined,
+      weapon,
+      outfit,
+      special: { S: 7, P: 6, E: 7, C: 6, I: 7, A: 6, L: 7 },
+    });
+  }
+
+  function performRadioGachaPull(room, count, useComputeBoost) {
+    if (!state || !room || room.type !== 'radio') return;
+    if (!state.radioGacha) state.radioGacha = coreRules.createDefaultRadioGacha();
+    const g = state.radioGacha;
+    const mat = coreRules.ensureMaterials(state);
+
+    if (room.manualOff || !isRoomPoweredNow(room)) {
+      sfx.error();
+      toast('无线电室未通电或已限电断开，无法发射信号', 'danger');
+      return;
+    }
+    const workers = getDwellersInRoom(room.id).filter(d => !d.downed && !d.detained);
+    if (!workers.length) {
+      sfx.error();
+      toast('至少需要 1 名可用居民在无线电室值守才能抽卡', 'warn');
+      return;
+    }
+    if ((g.cooldownSec || 0) > 0) {
+      sfx.error();
+      toast(`发信机散热中，还需 ${Math.ceil(g.cooldownSec)}s`, 'warn');
+      return;
+    }
+    const cost = count >= 5 ? RADIO_GACHA_CONFIG.multiCost : RADIO_GACHA_CONFIG.singleCost;
+    if (state.caps < cost) {
+      sfx.error();
+      toast(`瓶盖不足！需要 ${cost} 瓶盖`, 'danger');
+      return;
+    }
+    const boostPerPull = RADIO_GACHA_CONFIG.computeBoostCost;
+    const canBoost = Boolean(useComputeBoost && mat.computeUnit >= boostPerPull);
+    if (useComputeBoost && !canBoost) {
+      toast('算力数据单元不足，已按常规信号广播', 'warn');
+    }
+
+    state.caps -= cost;
+    const odds = coreRules.computeRadioGachaOdds(room, workers, canBoost);
+    g.cooldownSec = odds.cooldownSec;
+    const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+    const results = [];
+    let gotAnySuccess = false;
+    let gotLegend = false;
+
+    for (let i = 0; i < count; i++) {
+      let usedBoost = false;
+      if (canBoost && mat.computeUnit >= boostPerPull) {
+        mat.computeUnit -= boostPerPull;
+        usedBoost = true;
+      }
+      const pullOdds = usedBoost ? coreRules.computeRadioGachaOdds(room, workers, true) : coreRules.computeRadioGachaOdds(room, workers, false);
+      const outcome = coreRules.rollRadioGachaOutcome(pullOdds, g);
+      let dwellerName = undefined;
+
+      if (outcome === 'common') {
+        const d = makeDweller({ status: 'door', roomId: null, level: 1 });
+        state.dwellers.push(d);
+        dwellerName = d.name;
+        gotAnySuccess = true;
+        results.push(`普通:${d.name}`);
+      } else if (outcome === 'rare') {
+        const rareW = pick(WEAPONS.filter(w => w.rarity === 'rare'));
+        const rareO = pick(OUTFITS.filter(o => o.rarity === 'rare'));
+        const d = makeDweller({
+          status: 'door', roomId: null, level: 2,
+          weapon: rareW ? rareW.id : 'shotgun',
+          outfit: rareO ? rareO.id : 'eng',
+          special: { S: randInt(2, 5), P: randInt(2, 5), E: randInt(2, 5), C: randInt(2, 5), I: randInt(2, 5), A: randInt(2, 5), L: randInt(2, 5) },
+        });
+        state.dwellers.push(d);
+        dwellerName = d.name;
+        gotAnySuccess = true;
+        results.push(`稀有:${d.name}`);
+      } else if (outcome === 'legend') {
+        const existingNames = new Set(state.dwellers.map(x => x.name));
+        const unowned = LEGEND_NAMES.filter(n => !existingNames.has(n));
+        const pickedName = pick(unowned.length ? unowned : LEGEND_NAMES);
+        const hero = makeGachaLegendDweller(pickedName);
+        state.dwellers.push(hero);
+        dwellerName = hero.name;
+        gotAnySuccess = true;
+        gotLegend = true;
+        results.push(`传说:${hero.name}`);
+      } else {
+        results.push('无人回应');
+      }
+
+      g.history.unshift({
+        day: state.day || 1,
+        timeText: clk.text,
+        outcome,
+        dwellerName,
+        capsSpent: i === 0 ? cost : 0,
+        usedComputeBoost: usedBoost,
+      });
+    }
+    if (g.history.length > 20) g.history.length = 20;
+
+    if (typeof ensureCodex === 'function') ensureCodex();
+    if (gotLegend) {
+      sfx.boxOpen();
+      cameraShake = 5;
+      toast(`金色信号！传说幸存者已抵达门口：${results.join(' / ')}`, 'warn');
+    } else if (gotAnySuccess) {
+      sfx.upgrade();
+      toast(`电波收到回应（已前往门口等候）：${results.join(' / ')}`, 'ok');
+    } else {
+      sfx.error();
+      toast(`频段寂静，未收到回应（连续失败 ${g.failStreak}/${RADIO_GACHA_CONFIG.failStreakPity}）`, 'warn');
+    }
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
+  function eatRawFoodEmergency() {
+    const mat = coreRules.ensureMaterials(state);
+    if (mat.rawFood < 1) {
+      sfx.error();
+      toast('没有可用的初级食材！请先等待菜园产出。', 'warn');
+      return;
+    }
+    const maxR = getMaxResources();
+    mat.rawFood -= 1;
+    const prev = state.food;
+    state.food = Math.min(maxR.food, state.food + EXPANSION_CONFIG.rawFoodDirectEatFood);
+    for (const d of state.dwellers) {
+      if (d.status === 'vault' && !d.detained) {
+        d.happy = Math.max(0, d.happy - EXPANSION_CONFIG.rawFoodDirectEatHappyPenalty);
+      }
+    }
+    sfx.click();
+    toast(`应急生食：-1 食材 → +${Math.round(state.food - prev)} 食物（在场心情 -${EXPANSION_CONFIG.rawFoodDirectEatHappyPenalty}）`, 'warn');
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
+  let noAmmoWarnCooldown = 0;
+
+  function canAffordWorkshopRecipe(recipe) {
+    if (!recipe) return false;
+    const mat = coreRules.ensureMaterials(state);
+    const c = recipe.cost || {};
+    if (c.scrapMetal && mat.scrapMetal < c.scrapMetal) return false;
+    if (c.recycledPlastic && mat.recycledPlastic < c.recycledPlastic) return false;
+    if (c.computeUnit && mat.computeUnit < c.computeUnit) return false;
+    if (c.caps && state.caps < c.caps) return false;
+    if (c.btc && (state.btc || 0) < c.btc) return false;
+    return true;
+  }
+
+  function deductWorkshopRecipe(recipe) {
+    const mat = coreRules.ensureMaterials(state);
+    const c = recipe.cost || {};
+    if (c.scrapMetal) mat.scrapMetal = Math.max(0, mat.scrapMetal - c.scrapMetal);
+    if (c.recycledPlastic) mat.recycledPlastic = Math.max(0, mat.recycledPlastic - c.recycledPlastic);
+    if (c.computeUnit) mat.computeUnit = Math.max(0, mat.computeUnit - c.computeUnit);
+    if (c.caps) state.caps = Math.max(0, state.caps - c.caps);
+    if (c.btc) state.btc = Math.max(0, Math.round(((state.btc || 0) - c.btc) * 10000) / 10000);
+  }
+
+  function startWorkshopCraft(room, recipeId) {
+    const recipe = WORKSHOP_RECIPES.find(x => x.id === recipeId);
+    if (!recipe) return;
+    if ((room.level || 1) < recipe.minLevel || (recipe.minCells && (room.width || 1) < recipe.minCells)) {
+      sfx.error();
+      toast(`需要车间 Lv.${recipe.minLevel}${recipe.minCells ? ` · ${recipe.minCells} 格` : ''}`, 'warn');
+      return;
+    }
+    room.craftRecipeId = recipe.id;
+    room.craftProgress = 0;
+    room.craftActive = false;
+    if (canAffordWorkshopRecipe(recipe)) {
+      deductWorkshopRecipe(recipe);
+      room.craftActive = true;
+      sfx.click();
+      toast(`开始制造：${recipe.name}`, 'ok');
+    } else {
+      sfx.error();
+      toast(`材料不足，已选中 ${recipe.name}，待补齐原料后开工`, 'warn');
+    }
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
+  function clearRecyclingJam(room) {
+    if (!room || room.type !== 'recycling') return;
+    room.mode = 'auto';
+    room.jamTimer = 0;
+    sfx.collect();
+    toast('已疏通回收站卡料，生产线恢复运转！', 'ok');
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
+  function disassembleGear(kind, itemId) {
+    const inv = kind === 'weapon' ? state.invWeapons : state.invOutfits;
+    if (!Array.isArray(inv)) return;
+    const idx = inv.indexOf(itemId);
+    if (idx < 0) return;
+    inv.splice(idx, 1);
+    const y = coreRules.getScrapYieldForGear(kind, itemId);
+    const mat = coreRules.ensureMaterials(state);
+    const maxM = coreRules.getMaxMaterials(state);
+    mat.scrapMetal = Math.min(maxM.scrapMetal, mat.scrapMetal + y.scrapMetal);
+    mat.recycledPlastic = Math.min(maxM.recycledPlastic, mat.recycledPlastic + y.recycledPlastic);
+    state.caps += y.caps;
+    sfx.collect();
+    const label = kind === 'weapon' ? getWeapon(itemId).name : getOutfit(itemId).name;
+    toast(`拆解「${label}」：+${y.scrapMetal}金属锭 +${y.recycledPlastic}塑料颗粒 +${y.caps}瓶盖`, 'ok');
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
+  function exchangeBtcToCaps(btcAmount) {
+    const cur = Number(state.btc || 0);
+    if (cur < btcAmount) {
+      sfx.error();
+      toast('BTC 余额不足！', 'warn');
+      return;
+    }
+    const rate = state.btcRate || coreRules.getBtcExchangeRate(state.day || 1);
+    const capsGain = Math.round((btcAmount / 0.001) * rate);
+    state.btc = Math.max(0, Math.round((cur - btcAmount) * 10000) / 10000);
+    state.caps += capsGain;
+    sfx.collect();
+    toast(`BTC 兑换成功：-${btcAmount.toFixed(4)} BTC → +${capsGain} 瓶盖`, 'ok');
+    if (activeResPopover === 'materials') renderResPopover('materials');
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
+  function buyBtcShopItem(itemId) {
+    const item = PHASE3_CONFIG.btcShopItems.find(x => x.id === itemId);
+    if (!item) return;
+    const cur = Number(state.btc || 0);
+    if (cur < item.costBtc) {
+      sfx.error();
+      toast(`需要 ${item.costBtc.toFixed(4)} BTC`, 'warn');
+      return;
+    }
+    state.btc = Math.max(0, Math.round((cur - item.costBtc) * 10000) / 10000);
+    const mat = coreRules.ensureMaterials(state);
+    const maxM = coreRules.getMaxMaterials(state);
+    if (item.id === 'lunchbox') {
+      state.lunchboxes = (state.lunchboxes || 0) + 1;
+    } else if (item.id === 'compute_pack') {
+      mat.computeUnit = Math.min(maxM.computeUnit, mat.computeUnit + 4);
+    } else if (item.id === 'ammo_bundle') {
+      mat.ammo9mm = Math.min(maxM.ammo9mm, mat.ammo9mm + 24);
+      mat.ammo556 = Math.min(maxM.ammo556, mat.ammo556 + 16);
+    } else if (item.id === 'plasma_bp') {
+      state.invWeapons.push('plasma');
+    } else if (item.id === 'power_armor') {
+      state.invOutfits.push('power');
+    }
+    backfillCodex(state);
+    sfx.upgrade();
+    toast(`黑市兑换成功：${item.name}`, 'ok');
+    if (activeResPopover === 'materials') renderResPopover('materials');
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
+  function detainDwellerInPrison(dweller, reason = '禁闭隔离') {
+    if (!dweller || dweller.status !== 'vault') return false;
+    const prisons = state.rooms.filter(r => r.type === 'prison');
+    if (!prisons.length) {
+      sfx.error();
+      toast('避难所尚未建造监狱/禁闭室！', 'warn');
+      return false;
+    }
+    if (!state.prisonState) state.prisonState = {};
+    const targetPrison = prisons.find(p => state.dwellers.filter(x => x.detained && x.roomId === p.id).length < (p.width || 1)) || prisons[0];
+    if (state.dwellers.filter(x => x.detained && x.roomId === targetPrison.id).length >= (targetPrison.width || 1)) {
+      sfx.error();
+      toast('所有牢房已满，请扩建或释放其他囚犯！', 'warn');
+      return false;
+    }
+    dweller.detained = true;
+    dweller.roomId = targetPrison.id;
+    dweller.travelState = null;
+    dweller.pendingRoomId = null;
+    dweller.sleeping = false;
+    dweller.mealPending = false;
+    dweller.say = '被关禁闭了…';
+    dweller.sayTimer = 3.0;
+    state.prisonState[String(dweller.id)] = {
+      dwellerId: dweller.id,
+      prisonRoomId: targetPrison.id,
+      detainedAtDay: state.day || 1,
+      reason,
+      lockdown: targetPrison.mode === 'lockdown',
+    };
+    sfx.tone(180, 0.18, 'square', 0.08, -60);
+    toast(`${dweller.name} 已被关押至 ${ROOM_TYPES.prison.name}（完全豁免日程表）`, 'warn');
+    updateUI();
+    saveGame();
+    return true;
+  }
+
+  function releaseDwellerFromPrison(dweller) {
+    if (!dweller) return;
+    dweller.detained = false;
+    if (state.prisonState) delete state.prisonState[String(dweller.id)];
+    const fallback = getRoomById(dweller.homeRoomId) || state.rooms.find(r => r.type === 'quarters') || state.rooms.find(r => r.type === 'power');
+    if (fallback && fallback.type !== 'prison') dweller.roomId = fallback.id;
+    dweller.say = '终于出来了！';
+    dweller.sayTimer = 2.8;
+    sfx.click();
+    toast(`${dweller.name} 已解除禁闭，恢复正常作息`, 'ok');
+    updateUI();
+    saveGame();
+  }
+
+  function interrogatePrisoner(prisonRoom) {
+    if (!prisonRoom || prisonRoom.type !== 'prison' || (prisonRoom.width || 1) < 3) return;
+    const prisoners = state.dwellers.filter(d => d.detained && d.roomId === prisonRoom.id);
+    if (!prisoners.length) {
+      sfx.error();
+      toast('当前牢房内没有可审讯的被关押人员', 'warn');
+      return;
+    }
+    const target = pick(prisoners);
+    target.happy = Math.max(0, target.happy - 10);
+    if (Math.random() < 0.72) {
+      const bonus = randInt(40, 90);
+      state.caps += bonus;
+      sfx.collect();
+      toast(`审讯 ${target.name} 成功！挖出隐藏物资线索，获 +${bonus} 瓶盖`, 'ok');
+    } else {
+      sfx.error();
+      toast(`审讯 ${target.name} 未获有用情报（心情 -10）`, 'warn');
+    }
+    renderInspector();
+    updateUI();
+    saveGame();
+  }
+
   function destroyRoom(room) {
     if (!room || room.type === 'door') return;
     if (room.type === 'elevator' && state.rooms.some(r => r.row === room.row && r.id !== room.id)) {
@@ -1222,20 +1640,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       cards.push({ icon: vt.gear('outfit', o.id, 'vt-ico-lg'), name:o.name, sub:'属性加成服装', rarity:o.rarity });
     }
 
-    // Roll pet or legend dweller
+    // Roll pet or high-value caps/gear (legend dwellers moved exclusively to Radio Gacha)
     if (Math.random() < 0.55) {
       const pet = pick(PETS.slice(1));
       state.invPets.push(pet.id);
       cards.push({ icon: vt.gear('pet', pet.id, 'vt-ico-lg'), name:pet.name, sub:`宠物 · ${pet.desc}`, rarity:pet.rarity });
-    } else if (Math.random() < 0.5 && state.dwellers.filter(d => d.status === 'door').length < 3) {
-      const hero = makeDweller({
-        name: pick(LEGEND_NAMES),
-        status: 'door', roomId: null, legend: true, level: 3,
-        weapon: 'laser', outfit: 'ranger',
-        special: { S:7, P:6, E:7, C:6, I:6, A:6, L:7 }
-      });
-      state.dwellers.push(hero);
-      cards.push({ icon: vt.icon('star', 'vt-ico-lg'), name:hero.name, sub:'传说居民 · 已在门口等候', rarity:'legend' });
+    } else if (Math.random() < 0.5) {
+      const bonusCaps = randInt(300, 500);
+      state.caps += bonusCaps;
+      cards.push({ icon: vt.icon('coins', 'vt-ico-lg'), name:`+${bonusCaps} 瓶盖`, sub:'无线电招募补贴（传说槽）', rarity:'legend' });
     } else {
       const o = pick(OUTFITS.slice(1));
       state.invOutfits.push(o.id);
@@ -1675,7 +2088,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               </div>
               <div style="font-size:10px;color:#cbd5e1;font-family:var(--font-mono)">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · RAD ${Math.round(d.rad)}%` : ''}</div>
             <div style="font-size:10px;color:var(--amber);font-family:var(--font-mono)">EXP ${Math.round(d.xp)}/${d.level * 50}</div>
-            ${((d.fedTimer || 0) > 0 || (d.restedTimer || 0) > 0 || (d.missedMeals || 0) > 0 || d.starvedHalf) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:1px">${(d.fedTimer || 0) > 0 ? `<span class="sched-buff-tag fed">${vt.icon('utensils')} 饱腹 +10%</span>` : ''}${(d.restedTimer || 0) > 0 ? `<span class="sched-buff-tag rested">${vt.icon('bed')} 精力 +12%</span>` : ''}${(d.missedMeals || 0) >= 3 ? `<span class="sched-buff-tag" style="background:rgba(185,28,28,0.45);color:#fecaca;border-color:#ef4444">${vt.icon('alert')} 严重饥饿 (${d.missedMeals}餐)</span>` : (d.missedMeals || 0) === 2 ? `<span class="sched-buff-tag" style="background:rgba(217,119,6,0.35);color:#fde68a;border-color:#f59e0b">${vt.icon('alert')} 饥饿 (${d.missedMeals}餐)</span>` : (d.missedMeals || 0) === 1 ? `<span class="sched-buff-tag" style="background:rgba(100,116,139,0.35);color:#e2e8f0">错过 1 餐</span>` : d.starvedHalf ? `<span class="sched-buff-tag" style="background:rgba(217,119,6,0.28);color:#fde68a">半饥饿</span>` : ''}</div>` : ''}
+            ${(d.detained || (d.cleanTimer || 0) > 0 || (d.fedTimer || 0) > 0 || (d.restedTimer || 0) > 0 || (d.missedMeals || 0) > 0 || d.starvedHalf) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:1px">${d.detained ? `<span class="sched-buff-tag" style="background:rgba(127,29,29,0.55);color:#fecaca;border-color:#ef4444">${vt.icon('bars')} 已禁闭 · 豁免日程</span>` : ''}${(d.cleanTimer || 0) > 0 ? `<span class="sched-buff-tag" style="background:rgba(13,148,136,0.38);color:#99f6e4;border-color:#2dd4bf">${vt.icon('bath')} 清爽 +6%</span>` : ''}${(d.fedTimer || 0) > 0 ? `<span class="sched-buff-tag fed">${vt.icon('utensils')} 饱腹 +10%</span>` : ''}${(d.restedTimer || 0) > 0 ? `<span class="sched-buff-tag rested">${vt.icon('bed')} 精力 +12%</span>` : ''}${(d.missedMeals || 0) >= 3 ? `<span class="sched-buff-tag" style="background:rgba(185,28,28,0.45);color:#fecaca;border-color:#ef4444">${vt.icon('alert')} 严重饥饿 (${d.missedMeals}餐)</span>` : (d.missedMeals || 0) === 2 ? `<span class="sched-buff-tag" style="background:rgba(217,119,6,0.35);color:#fde68a;border-color:#f59e0b">${vt.icon('alert')} 饥饿 (${d.missedMeals}餐)</span>` : (d.missedMeals || 0) === 1 ? `<span class="sched-buff-tag" style="background:rgba(100,116,139,0.35);color:#e2e8f0">错过 1 餐</span>` : d.starvedHalf ? `<span class="sched-buff-tag" style="background:rgba(217,119,6,0.28);color:#fde68a">半饥饿</span>` : ''}</div>` : ''}
             ${(() => {
               const homeRm = getRoomById(d.homeRoomId ?? d.roomId);
               const dinerLv = coreRules.getMaxDinerLevel(state.rooms);
@@ -1756,7 +2169,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         <button class="insp-btn" id="dcBtnHeal" ${state.stim <= 0 || (!d.downed && d.hp >= d.maxHp) ? 'disabled' : ''} ${d.downed ? 'style="border-color:#ef4444;color:#fca5a5;"' : ''}>${d.downed ? `${vt.icon('medkit')} 急救` : `${vt.icon('syringe')} 治疗针`} (${state.stim})</button>
         <button class="insp-btn" id="dcBtnRad" ${(state.radaway || 0) <= 0 || (d.rad || 0) <= 0 ? 'disabled' : ''} style="border-color:#a3e635;color:#bef264;">${vt.icon('radiation')} 消辐宁 (${state.radaway || 0})</button>
         ${d.status === 'vault' ? `<button class="insp-btn warn" id="dcBtnAssign">${vt.icon('rotate')} 调派岗位</button>` : ''}
-        ${d.status === 'vault' ? `<button class="insp-btn" id="dcBtnWaste">${vt.icon('compass')} 派去废土</button>` : ''}
+        ${d.status === 'vault' && !d.detained ? `<button class="insp-btn" id="dcBtnWaste">${vt.icon('compass')} 派去废土</button>` : ''}
+        ${d.status === 'vault' && !d.detained && state.rooms.some(r => r.type === 'prison') ? `<button class="insp-btn danger" id="dcBtnDetain">${vt.icon('bars')} 关押禁闭</button>` : ''}
+        ${d.status === 'vault' && d.detained ? `<button class="insp-btn" id="dcBtnRelease">${vt.icon('bars')} 解除禁闭</button>` : ''}
         ${d.status === 'door' ? `<button class="insp-btn" id="dcBtnAccept">${vt.icon('check')} 接收居民</button>` : ''}
       </div>
     `;
@@ -1782,6 +2197,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (bWs) bWs.onclick = () => {
       document.getElementById('dwellerCardModal').classList.remove('show');
       sendToWasteland(d);
+    };
+    const bDet = document.getElementById('dcBtnDetain');
+    if (bDet) bDet.onclick = () => {
+      if (detainDwellerInPrison(d, '手动禁闭隔离')) openDwellerCard(d.id);
+    };
+    const bRel = document.getElementById('dcBtnRelease');
+    if (bRel) bRel.onclick = () => {
+      releaseDwellerFromPrison(d);
+      openDwellerCard(d.id);
     };
     const bAc = document.getElementById('dcBtnAccept');
     if (bAc) bAc.onclick = () => {
@@ -1988,6 +2412,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (state.dayTime >= DAY_DURATION_SEC) {
       state.dayTime -= DAY_DURATION_SEC;
       state.day++;
+      state.btcRate = coreRules.getBtcExchangeRate(state.day);
+      state.btcRateDay = state.day;
       if (!state.pauseDrain) {
         progressQuest('survive_day', 1);
         const spoilRate = coreRules.getStorageSpoilageRate(state.rooms);
@@ -2060,9 +2486,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
       if (r.incident) {
         const workers = getDwellersInRoom(r.id).filter(d => !d.downed);
+        const incMat = coreRules.ensureMaterials(state);
+        if (noAmmoWarnCooldown > 0) noAmmoWarnCooldown -= sdt;
         const dps = workers.reduce((s, d) => {
           const cs = getCombatStats(d);
-          return s + cs.atk * getTypeCounterMult(cs.atkType, r.incident.type) * 1.8;
+          const ammoKind = WEAPON_AMMO_KIND[d.weapon] ?? null;
+          const noAmmoMult = (ammoKind && incMat[ammoKind] <= 0.01) ? PHASE3_CONFIG.noAmmoDamageMult : 1.0;
+          return s + cs.atk * noAmmoMult * getTypeCounterMult(cs.atkType, r.incident.type) * 1.8;
         }, 0) || 4;
         r.incident.hp -= dps * sdt;
         r.incident.shotT -= sdt;
@@ -2070,13 +2500,28 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           r.incident.shotT = rand(0.28, 0.55);
           const shooter = pick(workers);
           const scs = getCombatStats(shooter);
+          const ammoKind = WEAPON_AMMO_KIND[shooter.weapon] ?? null;
+          let ammoMult = 1.0;
+          if (ammoKind) {
+            if (incMat[ammoKind] >= 1) {
+              incMat[ammoKind] = Math.max(0, incMat[ammoKind] - 1);
+            } else {
+              ammoMult = PHASE3_CONFIG.noAmmoDamageMult;
+              if (noAmmoWarnCooldown <= 0) {
+                noAmmoWarnCooldown = 8;
+                toast(`${ammoKind === 'ammo9mm' ? '9mm' : '5.56mm'} 弹药耗尽！伤害降至 55%，请至车间制造补弹`, 'warn');
+              }
+            }
+          }
           const counter = getTypeCounterMult(scs.atkType, r.incident.type);
           const isCrit = Math.random() * 100 < scs.critRate;
           const c = roomCenterWorld(r);
           if (isCrit) {
-            const bonusDmg = scs.atk * counter * (scs.critDmg / 100 - 1) * 1.2;
+            const bonusDmg = scs.atk * ammoMult * counter * (scs.critDmg / 100 - 1) * 1.2;
             r.incident.hp -= bonusDmg;
-            addFloater(c.x + rand(-14, 14), c.y - 24, `暴击! -${Math.round(scs.atk * counter * scs.critDmg / 100)}`, '#facc15');
+            addFloater(c.x + rand(-14, 14), c.y - 24, `暴击! -${Math.round(scs.atk * ammoMult * counter * scs.critDmg / 100)}`, '#facc15');
+          } else if (ammoMult < 1) {
+            addFloater(c.x + rand(-14, 14), c.y - 22, '缺弹 55%', '#f87171');
           } else if (counter >= 1.2) {
             addFloater(c.x + rand(-14, 14), c.y - 22, `克制 ×${counter.toFixed(2)}`, '#38bdf8');
           }
@@ -2085,10 +2530,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         }
         const rawBase = r.incident.type === 'raider' ? (r.incident.elite ? 4.4 : 3.2) : 2.1;
         const incScale = 1 + Math.max(0, (state.day || 1) - 1) * 0.05;
+        const hasArmoryAlert = state.rooms.some(x => x.type === 'armory' && x.mode === 'alert' && !x.manualOff && isRoomPoweredNow(x));
         for (const d of workers) {
           const cs = getCombatStats(d);
           const raw = rawBase * incScale;
-          const defVal = r.incident.type === 'raider' ? cs.pdef : cs.mdef;
+          const baseDef = r.incident.type === 'raider' ? cs.pdef : cs.mdef;
+          const defVal = hasArmoryAlert ? baseDef * (1 + EXPANSION_CONFIG.armoryAlertDefBonus) : baseDef;
           d.hp = Math.max(0, d.hp - Math.max(0.5, raw * 100 / (100 + defVal * 4)) * sdt);
           d.happy = Math.max(15, d.happy - 1.2 * sdt);
           if (d.hp <= 0) downDweller(d, r.incident.type === 'raider' ? '掠夺者袭击' : '危机');
@@ -2146,14 +2593,105 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             r.progress += rate * sdt;
             if (r.progress >= cfg.baseTime) {
               r.progress -= cfg.baseTime;
-              const amt = getRoomYield(r);
+              const mat = coreRules.ensureMaterials(state);
+              let amt = 0;
+              const ratio = coreRules.getDinerRawFoodRatio(r.level || 1);
+              if (mat.rawFood >= 1) {
+                mat.rawFood -= 1;
+                amt = Math.round(ratio * (0.85 + 0.15 * (r.width || 1)));
+              } else {
+                // Synthetic fallback when no rawFood available (35% efficiency)
+                amt = Math.max(1, Math.round(getRoomYield(r) * EXPANSION_CONFIG.dinerNoRawFoodMult));
+              }
               const prevF = state.food;
               state.food = Math.min(maxR.food, state.food + amt);
               if (state.food > prevF) {
                 const c = roomCenterWorld(r);
-                addFloater(c.x, c.y - 16, `+${Math.round(state.food - prevF)} 食物`, '#fb923c');
+                addFloater(c.x, c.y - 16, `+${Math.round(state.food - prevF)} 食物${mat.rawFood >= 0 ? '' : ''}`, '#fb923c');
               }
             }
+          }
+        }
+      } else if (r.type === 'farm') {
+        r.ready = false;
+        if (r.mode === 'sanitize') {
+          r.progress += sdt;
+          if (r.progress >= 20) {
+            r.progress = 0;
+            r.wilted = false;
+            r.droughtSec = 0;
+            r.mode = 'growing';
+            toast('菜园维护消杀完成，已恢复栽培！', 'ok');
+          }
+        } else if (rPowered) {
+          if (waterZero) {
+            r.droughtSec = (r.droughtSec || 0) + sdt;
+            if (r.droughtSec >= 60 && !r.wilted) {
+              r.wilted = true;
+              toast('菜园缺水枯萎！请切换维护消杀模式恢复。', 'danger');
+            }
+          } else {
+            r.droughtSec = Math.max(0, (r.droughtSec || 0) - sdt * 0.5);
+          }
+          if (!r.wilted) {
+            const rawH = coreRules.getFarmRawFoodPerHour(r, state.dwellers);
+            if (rawH > 0) {
+              const mat = coreRules.ensureMaterials(state);
+              const maxM = coreRules.getMaxMaterials(state);
+              const prevRaw = mat.rawFood;
+              mat.rawFood = Math.min(maxM.rawFood, mat.rawFood + (rawH / HOUR_DURATION_SEC) * sdt);
+              if (Math.floor(mat.rawFood) > Math.floor(prevRaw)) {
+                const c = roomCenterWorld(r);
+                addFloater(c.x, c.y - 16, `+1 食材`, '#4ade80');
+              }
+              r.progress = (r.progress + sdt) % 30;
+            }
+          }
+        }
+      } else if (r.type === 'bathhouse') {
+        r.ready = false;
+        if (typeof r.hygiene !== 'number') r.hygiene = 100;
+        if (r.mode === 'clean' && rPowered) {
+          r.hygiene = Math.min(100, r.hygiene + (100 / EXPANSION_CONFIG.bathCleanDurationSec) * sdt);
+          if (r.hygiene >= 100) {
+            r.mode = 'open';
+            toast('公共浴室消毒完成，已重新开放！', 'ok');
+          }
+        } else if (r.mode === 'open' && rPowered) {
+          const bathers = getDwellersInRoom(r.id).filter(d => !d.downed && !d.detained && d.scheduleActivity === 'bathe');
+          const lv = Math.max(1, Math.min(3, Math.round(r.level || 1)));
+          const happyRate = (EXPANSION_CONFIG.bathHappyPerHourByLevel[lv] ?? 8) / HOUR_DURATION_SEC;
+          if (bathers.length > 0 && r.hygiene > 5) {
+            r.hygiene = Math.max(0, r.hygiene - bathers.length * 0.25 * sdt);
+            if (!state.pauseDrain && !waterZero) {
+              const extraW = (bathers.length * EXPANSION_CONFIG.bathExtraWaterPerBatherPerHour / HOUR_DURATION_SEC) * sdt;
+              state.water = Math.max(0, state.water - extraW);
+            }
+            for (const d of bathers) {
+              d.happy = Math.min(100, d.happy + happyRate * sdt);
+              d.restedTimer = Math.min(ROUTINE_BUFF_DURATION_SEC, (d.restedTimer || 0) + 4 * sdt);
+              d.cleanTimer = EXPANSION_CONFIG.bathCleanBonusTimerSec;
+              if ((r.width || 1) >= 3 && lv >= 3) {
+                d.hp = Math.min(d.maxHp, d.hp + 0.8 * sdt);
+                d.rad = Math.max(0, (d.rad || 0) - 0.15 * sdt);
+              }
+            }
+          }
+        }
+      } else if (r.type === 'prison') {
+        r.ready = false;
+        const prisoners = state.dwellers.filter(d => d.detained && d.roomId === r.id);
+        const guards = getDwellersInRoom(r.id).filter(d => !d.detained && !d.downed);
+        if (!rPowered && prisoners.length > 0) {
+          r.unpoweredSec = (r.unpoweredSec || 0) + sdt;
+        } else {
+          r.unpoweredSec = Math.max(0, (r.unpoweredSec || 0) - sdt * 0.5);
+        }
+        if (prisoners.length > 0 && ((r.unpoweredSec || 0) >= EXPANSION_CONFIG.prisonEscapeUnpoweredSec || (r.mode === 'lockdown' && guards.length === 0 && Math.random() < sdt * 0.002))) {
+          r.unpoweredSec = 0;
+          if (!r.incident) {
+            triggerIncident(r, 'raider');
+            toast('监狱断电/无人看守触发骚动警报！', 'danger');
           }
         }
       } else if (cfg.produces && !r.ready && rPowered) {
@@ -2164,9 +2702,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         }
       }
 
-      // Gym stat training
+      // Gym stat training (S / E)
       if (r.type === 'gym' && rPowered) {
-        for (const d of getDwellersInRoom(r.id)) {
+        for (const d of getDwellersInRoom(r.id).filter(x => !x.detained && !x.downed)) {
           d.trainProg += sdt;
           if (d.trainProg >= 22) {
             d.trainProg = 0;
@@ -2175,10 +2713,149 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               d.special[stat] = (d.special[stat] || 1) + 1;
               d.say = `${stat} 提升到 ${d.special[stat]}!`;
               d.sayTimer = 2.8;
-              addFloater(d.x, d.y - 30, `💪 ${d.name} ${stat}+1`, '#f472b6');
+              addFloater(d.x, d.y - 30, `${d.name} ${stat}+1`, '#f472b6');
               sfx.collect();
             }
           }
+        }
+      }
+
+      // Armory tactical training (P / A)
+      if (r.type === 'armory' && rPowered && r.mode !== 'alert') {
+        const focus = r.armoryFocus || 'balanced';
+        const mat = coreRules.ensureMaterials(state);
+        for (const d of getDwellersInRoom(r.id).filter(x => !x.detained && !x.downed)) {
+          const stat = focus === 'P' ? 'P' : focus === 'A' ? 'A' : (Math.random() < 0.5 ? 'P' : 'A');
+          let speed = 1.0;
+          if (r.liveFire && (r.width || 1) >= 3 && stat === 'P' && mat.ammo9mm > 0) {
+            mat.ammo9mm = Math.max(0, mat.ammo9mm - (EXPANSION_CONFIG.armoryLiveFireAmmoPerHour / HOUR_DURATION_SEC) * sdt);
+            speed = EXPANSION_CONFIG.armoryLiveFirePMult;
+          }
+          d.trainProg = (d.trainProg || 0) + sdt * speed;
+          const needSec = coreRules.getArmoryTrainHoursForLevel(d.special[stat] || 1) * HOUR_DURATION_SEC;
+          if (d.trainProg >= Math.max(18, needSec * 0.35)) {
+            d.trainProg = 0;
+            if ((d.special[stat] || 1) < 10) {
+              d.special[stat] = (d.special[stat] || 1) + 1;
+              d.say = `${stat} 提升到 ${d.special[stat]}!`;
+              d.sayTimer = 2.8;
+              addFloater(d.x, d.y - 30, `${d.name} ${stat}+1`, '#fbbf24');
+              sfx.collect();
+            }
+          }
+        }
+      }
+
+      // Recycling station: passive waste accumulation + automated conversion + jam chance
+      if (r.type === 'recycling' && rPowered) {
+        const mat = coreRules.ensureMaterials(state);
+        const maxM = coreRules.getMaxMaterials(state);
+        const activeWorkers = getDwellersInRoom(r.id).filter(x => !x.detained && !x.downed);
+        // Passive waste influx from shelter daily operations
+        mat.wasteScrap = Math.min(maxM.wasteScrap, (mat.wasteScrap || 0) + (0.9 / HOUR_DURATION_SEC) * sdt);
+        if (r.mode !== 'jam' && activeWorkers.length > 0 && mat.wasteScrap > 0.05) {
+          const rec = coreRules.getRecyclingRates(r, state.dwellers);
+          const proc = Math.min(mat.wasteScrap, (rec.wastePerHour / HOUR_DURATION_SEC) * sdt);
+          mat.wasteScrap = Math.max(0, mat.wasteScrap - proc);
+          mat.scrapMetal = Math.min(maxM.scrapMetal, mat.scrapMetal + proc * PHASE3_CONFIG.recyclingMetalPerWaste);
+          mat.recycledPlastic = Math.min(maxM.recycledPlastic, mat.recycledPlastic + proc * PHASE3_CONFIG.recyclingPlasticPerWaste);
+          const avgS = activeWorkers.reduce((s, d) => s + effStat(d, 'S'), 0) / activeWorkers.length;
+          const jamChance = (PHASE3_CONFIG.recyclingJamChancePerHour / Math.max(1, avgS * 0.45)) * (sdt / HOUR_DURATION_SEC);
+          if (Math.random() < jamChance) {
+            r.mode = 'jam';
+            toast('回收站发生卡料停机！请打开房间点击疏通。', 'warn');
+          }
+        }
+      }
+
+      // Workshop: ammo & weapon fabrication with optional overdrive
+      if (r.type === 'workshop' && rPowered) {
+        const activeWorkers = getDwellersInRoom(r.id).filter(x => !x.detained && !x.downed);
+        const recipe = WORKSHOP_RECIPES.find(x => x.id === (r.craftRecipeId || 'ammo9mm'));
+        if (recipe && activeWorkers.length > 0) {
+          if (!r.craftActive && canAffordWorkshopRecipe(recipe)) {
+            deductWorkshopRecipe(recipe);
+            r.craftActive = true;
+            r.craftProgress = 0;
+          }
+          if (r.craftActive) {
+            const iSum = activeWorkers.reduce((s, d) => s + effStat(d, 'I'), 0);
+            const statSpeed = 1 + Math.min(1.5, iSum * 0.06);
+            const odMult = r.mode === 'overdrive' ? PHASE3_CONFIG.workshopOverdriveSpeedMult : 1.0;
+            const widthMult = 1 + ((r.width || 1) - 1) * 0.35;
+            r.craftProgress = (r.craftProgress || 0) + (sdt * statSpeed * odMult * widthMult);
+            const needSec = recipe.hours * HOUR_DURATION_SEC;
+            if (r.craftProgress >= needSec) {
+              r.craftProgress = 0;
+              r.craftActive = false;
+              const mat = coreRules.ensureMaterials(state);
+              const maxM = coreRules.getMaxMaterials(state);
+              const c = roomCenterWorld(r);
+              if (recipe.output.kind === 'ammo9mm') {
+                mat.ammo9mm = Math.min(maxM.ammo9mm, mat.ammo9mm + recipe.output.amount);
+                addFloater(c.x, c.y - 24, `+${recipe.output.amount} 9mm`, '#fbbf24');
+              } else if (recipe.output.kind === 'ammo556') {
+                mat.ammo556 = Math.min(maxM.ammo556, mat.ammo556 + recipe.output.amount);
+                addFloater(c.x, c.y - 24, `+${recipe.output.amount} 5.56mm`, '#f59e0b');
+              } else if (recipe.output.kind === 'weapon') {
+                state.invWeapons.push(recipe.output.weaponId);
+                backfillCodex(state);
+                addFloater(c.x, c.y - 24, `+${recipe.name}`, '#38bdf8');
+              }
+              sfx.collect();
+            }
+            if (r.mode === 'overdrive' && !r.incident && Math.random() < sdt * 0.0018) {
+              startIncidentInRoom(r, 'fire');
+            }
+          }
+        }
+      }
+
+      // Data Center: computeUnit generation + water-cooling overload check
+      if (r.type === 'datacenter' && rPowered) {
+        const activeWorkers = getDwellersInRoom(r.id).filter(x => !x.detained && !x.downed);
+        const lowWater = state.water < getMaxResources().water * 0.08;
+        if (lowWater && activeWorkers.length > 0) {
+          r.mode = 'overload';
+        } else if (r.mode === 'overload' && !lowWater && !r.manualOverload) {
+          r.mode = 'normal';
+        }
+        const rate = coreRules.getDataCenterComputePerHour(r, state.dwellers);
+        if (rate > 0) {
+          const mat = coreRules.ensureMaterials(state);
+          const maxM = coreRules.getMaxMaterials(state);
+          mat.computeUnit = Math.min(maxM.computeUnit, mat.computeUnit + (rate / HOUR_DURATION_SEC) * sdt);
+        }
+      }
+
+      // BTC Mining Farm: P3 heavy power consumer + overheat + compute boost
+      if (r.type === 'mining' && rPowered) {
+        const activeWorkers = getDwellersInRoom(r.id).filter(x => !x.detained && !x.downed);
+        const hasImmersion = (r.width || 1) >= 3 && (r.level || 1) >= 2;
+        const lowWater = state.water < getMaxResources().water * 0.08;
+        const basaltHot = (r.row || 1) >= 8 && !hasImmersion;
+        if (activeWorkers.length > 0 && (lowWater || basaltHot)) {
+          r.mode = 'overheat';
+          if (!r.incident && Math.random() < sdt * 0.0012) startIncidentInRoom(r, 'fire');
+        } else if (r.mode === 'overheat' && !lowWater && !basaltHot) {
+          r.mode = r.computeBoost ? 'boost' : 'full';
+        }
+        const mat = coreRules.ensureMaterials(state);
+        let boostActive = false;
+        if (r.computeBoost && activeWorkers.length > 0 && mat.computeUnit > 0.01) {
+          const drain = (PHASE3_CONFIG.miningComputeBoostCostPerHour / HOUR_DURATION_SEC) * sdt;
+          if (mat.computeUnit >= drain) {
+            mat.computeUnit -= drain;
+            boostActive = true;
+          }
+        }
+        if (r.mode !== 'overheat') r.mode = boostActive ? 'boost' : 'full';
+        const btcRate = coreRules.getMiningBtcPerHour(r, state.dwellers, {
+          boost: boostActive,
+          overheat: r.mode === 'overheat',
+        });
+        if (btcRate > 0) {
+          state.btc = Math.round(((state.btc || 0) + (btcRate / HOUR_DURATION_SEC) * sdt) * 100000) / 100000;
         }
       }
     }
@@ -2276,6 +2953,18 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           if ((d.fedTimer || 0) > 0) d.fedTimer = Math.max(0, d.fedTimer - sdt);
           if ((d.restedTimer || 0) > 0) d.restedTimer = Math.max(0, d.restedTimer - sdt);
           if (!d.sleeping) d.walkPhase += sdt * 2.3;
+
+          if ((d.cleanTimer || 0) > 0) d.cleanTimer = Math.max(0, d.cleanTimer - sdt);
+
+          // Prison detention strictly bypasses the 24-hour schedule engine
+          if (d.detained) {
+            d.sleeping = false;
+            d.travelState = null;
+            d.mealPending = false;
+            d.happy = Math.max(0, d.happy + (EXPANSION_CONFIG.prisonDetainHappyPerHour / HOUR_DURATION_SEC) * sdt);
+            d.scheduleActivity = 'work';
+            continue;
+          }
 
           // Evaluate schedule block for current hour (only overrides when not manually traveling or defending an incident)
           if (d.homeRoomId == null && d.roomId != null) d.homeRoomId = d.roomId;
@@ -2583,15 +3272,32 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             const ev = pick(WASTE_EVENTS);
             const c = randInt(ev.caps[0], ev.caps[1]) + Math.round((d.waste.dist || 0) * 4);
             const cs = getCombatStats(d);
+            const wMat = coreRules.ensureMaterials(state);
+            const wMaxM = coreRules.getMaxMaterials(state);
             const rawD = randInt(ev.dmg[0], ev.dmg[1]);
+            const ammoKind = WEAPON_AMMO_KIND[d.weapon] ?? null;
+            let dmgMult = 1.0;
+            if (rawD > 0 && ammoKind) {
+              if (wMat[ammoKind] >= 1) {
+                wMat[ammoKind] = Math.max(0, wMat[ammoKind] - 1);
+              } else {
+                dmgMult = 1.35; // takes more damage without ammo in wasteland
+              }
+            }
             const defAvg = (cs.pdef + cs.mdef) * 0.5;
-            const dmg = Math.max(0, Math.round(rawD * 100 / (100 + defAvg * 3.5)));
+            const dmg = Math.max(0, Math.round(rawD * dmgMult * 100 / (100 + defAvg * 3.5)));
             const radGain = Math.max(2, Math.round(rand(4, 11) * Math.max(0.35, 1.15 - effStat(d, 'E') * 0.08)));
             d.waste.caps += c;
             d.waste.gear = d.waste.gear || [];
             if (ev.stim) d.waste.stim = (d.waste.stim || 0) + ev.stim;
             let gotRad = 0;
             if (Math.random() < 0.28) { gotRad = 1; d.waste.radaway = (d.waste.radaway || 0) + 1; }
+            if (Math.random() < 0.35) {
+              wMat.scrapMetal = Math.min(wMaxM.scrapMetal, wMat.scrapMetal + 1);
+            }
+            if (Math.random() < 0.30) {
+              wMat.recycledPlastic = Math.min(wMaxM.recycledPlastic, wMat.recycledPlastic + 1);
+            }
             let supplyTxt = '';
             if (ev.food) {
               const fAmt = randInt(ev.food[0], ev.food[1]);
@@ -2667,16 +3373,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       if (candidates.length) triggerIncident(pick(candidates));
     }
 
-    // Visitors (boosted by Radio Studio!)
-    visitorTimer -= sdt * (hasRadio ? 1.85 : 1);
-    if (visitorTimer <= 0) {
-      visitorTimer = rand(42, 70);
-      if (state.dwellers.filter(d => d.status === 'door').length < 3) {
-        const v = makeDweller({ status:'door', roomId:null });
-        state.dwellers.push(v);
-        sfx.tone(480, 0.14, 'triangle', 0.08, 120);
-        toast(`新幸存者 ${v.name} 在门口敲门！`, 'warn');
-      }
+    // Radio gacha cooldown tick (auto random visitors permanently disabled per PRD v2)
+    if (state.radioGacha && (state.radioGacha.cooldownSec || 0) > 0) {
+      state.radioGacha.cooldownSec = Math.max(0, state.radioGacha.cooldownSec - sdt);
     }
 
     if (Math.floor(timeAcc * 4) !== Math.floor((timeAcc - sdt) * 4)) updateUI();
@@ -5263,6 +5962,38 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       return;
     }
 
+    if (kind === 'materials') {
+      const mat = coreRules.ensureMaterials(state);
+      const maxM = coreRules.getMaxMaterials(state);
+      const btc = Number(state.btc || 0);
+      const rate = state.btcRate || coreRules.getBtcExchangeRate(state.day || 1);
+      pop.innerHTML = `
+        <div class="rp-head"><span>${vt.icon('box')} 材料库存与 BTC 交易</span><span style="color:#fb923c">${btc.toFixed(4)} BTC</span></div>
+        <div class="mat-grid">
+          <div class="mat-cell"><span>初级食材</span><b>${Math.floor(mat.rawFood)}/${maxM.rawFood}</b></div>
+          <div class="mat-cell"><span>9mm 弹药</span><b>${Math.floor(mat.ammo9mm)}/${maxM.ammo9mm}</b></div>
+          <div class="mat-cell"><span>5.56mm 弹药</span><b>${Math.floor(mat.ammo556)}/${maxM.ammo556}</b></div>
+          <div class="mat-cell"><span>算力单元</span><b>${mat.computeUnit.toFixed(1)}/${maxM.computeUnit}</b></div>
+          <div class="mat-cell"><span>再生金属锭</span><b>${mat.scrapMetal.toFixed(1)}/${maxM.scrapMetal}</b></div>
+          <div class="mat-cell"><span>再生塑料</span><b>${mat.recycledPlastic.toFixed(1)}/${maxM.recycledPlastic}</b></div>
+          <div class="mat-cell"><span>待回收废料</span><b>${(mat.wasteScrap || 0).toFixed(1)}/${maxM.wasteScrap}</b></div>
+        </div>
+        <div class="btc-box">
+          <div class="btc-rate"><span>今日汇率（D${state.day || 1}）</span><b>0.001 BTC = ${rate} 瓶盖</b></div>
+          <div class="insp-btns">
+            <button class="insp-btn warn" id="btnSellBtc1" ${btc < 0.001 ? 'disabled' : ''}>兑换 0.001 → +${rate}</button>
+            <button class="insp-btn" id="btnSellBtc5" ${btc < 0.005 ? 'disabled' : ''}>兑换 0.005 → +${rate * 5}</button>
+          </div>
+          <div class="craft-list">
+            ${PHASE3_CONFIG.btcShopItems.map(it => `<div class="craft-row"><div class="craft-meta"><b>${it.name}</b><span class="craft-cost">${it.desc}</span></div><button class="insp-btn" data-btcshop="${it.id}" ${btc < it.costBtc ? 'disabled' : ''}>${it.costBtc.toFixed(4)} BTC</button></div>`).join('')}
+          </div>
+        </div>`;
+      const b1 = document.getElementById('btnSellBtc1'); if (b1) b1.onclick = () => exchangeBtcToCaps(0.001);
+      const b5 = document.getElementById('btnSellBtc5'); if (b5) b5.onclick = () => exchangeBtcToCaps(0.005);
+      pop.querySelectorAll('[data-btcshop]').forEach(btn => btn.onclick = () => buyBtcShopItem(btn.dataset.btcshop));
+      return;
+    }
+
     const spoilPct = Math.round(coreRules.getStorageSpoilageRate(state.rooms) * 1000) / 10;
     const meta = {
       power: { title: `${vt.icon('bolt', 'ico-amber')} 电力实时流收支`, hint: (state.powerShedLevel || 0) > 0 ? '电量过低触发分级限电，请派人进发电厂冷启动或拉闸非核心房间' : '发电厂全自动实时供电，无需点击收集（1游戏时 = 30秒）' },
@@ -5309,10 +6040,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     `;
 
     const prioTitles = {
-      0: 'P0 · 核心维生（大门/发电/净水/医务）',
-      1: 'P1 · 生存保障（餐厅/电梯）',
-      2: 'P2 · 居住科研（宿舍/实验室/仓库）',
-      3: 'P3 · 辅助设施（健身房/无线电）',
+      0: 'P0 · 核心维生（大门/发电/净水/医务/监狱）',
+      1: 'P1 · 生存保障（餐厅/菜园/电梯）',
+      2: 'P2 · 居住工业（宿舍/实验室/仓库/浴室/车间/数据中心/回收站）',
+      3: 'P3 · 优先限电（健身房/武器库/无线电/BTC矿场）',
     };
     const prioCols = { 0: '#4ade80', 1: '#38bdf8', 2: '#facc15', 3: '#f87171' };
     const grouped = { 0: [], 1: [], 2: [], 3: [] };
@@ -5451,6 +6182,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     document.getElementById('txtCaps').textContent = state.caps;
+    const btcEl = document.getElementById('txtBtc');
+    if (btcEl) btcEl.textContent = Number(state.btc || 0).toFixed(4);
     prevResSnap.caps = prevResSnap.caps === null ? state.caps : triggerDeltaFlash('chipCaps', prevResSnap.caps, state.caps, 1);
     document.getElementById('txtPop').textContent = `${curPop}/${m.pop}`;
     document.getElementById('txtHappy').textContent = `${avgHappy}%`;
@@ -5589,6 +6322,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         ${!isStream ? `<div class="insp-stat">极速风险<b>${Math.round(room.rushRisk)}%</b></div>` : `<div class="insp-stat">运行模式<b>全自动实时流</b></div>`}
       </div>`;
       if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${vt.icon('user')} ${d.name} (${effStat(d, cfg.stat)})</div>`).join('') + `</div>`;
+      if (room.type === 'diner') {
+        const mat = coreRules.ensureMaterials(state);
+        const ratio = coreRules.getDinerRawFoodRatio(room.level || 1);
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">初级食材库存<b>${Math.floor(mat.rawFood)} 份</b></div>
+          <div class="insp-stat">烹饪转化比<b>1→${ratio} 粮</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn warn" id="btnEatRawFood" ${mat.rawFood < 1 ? 'disabled' : ''}>${vt.icon('leaf')} 应急生食 (1食材→+3粮 · 心情-2)</button>
+        </div>`;
+      }
       html += `<div class="insp-btns">`;
       html += `<button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button>`;
       if (!isAutoBankRoomType(room.type) && room.ready) html += `<button class="insp-btn" id="btnInspCollect">${vt.icon('sparkles')} 收集</button>`;
@@ -5609,14 +6353,147 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         <div class="insp-stat">实际耗电 (${pStateLbl})<b>${pDrain.toFixed(1)}/h</b></div>
         ${wDrain > 0 ? `<div class="insp-stat">工业用水<b>${wDrain.toFixed(1)}/h</b></div>` : `<div class="insp-stat">地层<b>${strataInfo.label}</b></div>`}
       </div>`;
-      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${vt.icon('user')} ${d.name}</div>`).join('') + `</div>`;
+      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${vt.icon('user')} ${d.name}${d.detained ? ' [囚]' : ''}</div>`).join('') + `</div>`;
       if (room.type === 'radio') {
+        const g = state.radioGacha || coreRules.createDefaultRadioGacha();
+        const mat = coreRules.ensureMaterials(state);
+        const rWorkers = workers.filter(d => !d.downed && !d.detained);
+        const odds = coreRules.computeRadioGachaOdds(room, rWorkers, radioComputeBoost && mat.computeUnit >= RADIO_GACHA_CONFIG.computeBoostCost);
+        const gCd = Math.ceil(g.cooldownSec || 0);
+        const canRadioPull = rPowered && !room.manualOff && rWorkers.length > 0 && gCd <= 0;
         const cd = Math.ceil(state.caravanCooldownSec || 0);
         const cdHrs = (cd / HOUR_DURATION_SEC).toFixed(1);
         const dis = cd > 0 || state.caps < CARAVAN_COST_CAPS;
-        html += `<div class="insp-btns" style="margin-bottom:6px">
+        const histHtml = (g.history || []).slice(0, 4).map(h => {
+          const lbl = h.outcome === 'legend' ? `<span style="color:#facc15">传说 ${h.dwellerName}</span>` : h.outcome === 'rare' ? `<span style="color:#38bdf8">稀有 ${h.dwellerName}</span>` : h.outcome === 'common' ? `<span style="color:#4ade80">普通 ${h.dwellerName}</span>` : `<span style="color:#94a3b8">无人回应</span>`;
+          return `<div class="gacha-log-row"><span>D${h.day} ${h.timeText}</span>${lbl}</div>`;
+        }).join('');
+        html += `<div class="gacha-box">
+          <div class="gacha-hdr">${vt.icon('signal')} 无线电招募信号 <span class="gacha-pity">失败保底 ${g.failStreak || 0}/${RADIO_GACHA_CONFIG.failStreakPity} · 稀有保底 ${g.rarePityCounter || 0}/${RADIO_GACHA_CONFIG.rarePityLimit}</span></div>
+          <div class="gacha-odds">无人回应 ${(odds.fail * 100).toFixed(0)}% · 普通 ${(odds.common * 100).toFixed(0)}% · 稀有 ${(odds.rare * 100).toFixed(0)}% · 传说 ${(odds.legend * 100).toFixed(1)}%</div>
+          <label class="gacha-boost"><input type="checkbox" id="chkRadioBoost" ${radioComputeBoost ? 'checked' : ''} ${mat.computeUnit < RADIO_GACHA_CONFIG.computeBoostCost ? 'disabled' : ''}/> 算力降噪（-2 算力单元，失联率 -10%，当前 ${Math.floor(mat.computeUnit)}）</label>
+          <div class="insp-btns" style="margin-top:5px">
+            <button class="insp-btn warn" id="btnGacha1" ${(!canRadioPull || state.caps < RADIO_GACHA_CONFIG.singleCost) ? 'disabled' : ''}>${vt.icon('signal')} 短波单抽 (${RADIO_GACHA_CONFIG.singleCost}${gCd > 0 ? ` · ${gCd}s` : ''})</button>
+            <button class="insp-btn" id="btnGacha5" ${(!canRadioPull || state.caps < RADIO_GACHA_CONFIG.multiCost) ? 'disabled' : ''}>${vt.icon('sparkles')} 五连阵列 (${RADIO_GACHA_CONFIG.multiCost})</button>
+          </div>
+          ${histHtml ? `<div class="gacha-logs">${histHtml}</div>` : ''}
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
           <button class="insp-btn" id="btnCaravanFood" ${dis ? 'disabled' : ''}>${vt.icon('utensils')} 空投粮 +${CARAVAN_SUPPLY_AMOUNT} (${CARAVAN_COST_CAPS}盖${cd > 0 ? ` · ${cdHrs}h` : ''})</button>
           <button class="insp-btn" id="btnCaravanWater" ${dis ? 'disabled' : ''}>${vt.icon('droplet')} 空投水 +${CARAVAN_SUPPLY_AMOUNT} (${CARAVAN_COST_CAPS}盖${cd > 0 ? ` · ${cdHrs}h` : ''})</button>
+        </div>`;
+      } else if (room.type === 'farm') {
+        const mat = coreRules.ensureMaterials(state);
+        const maxM = coreRules.getMaxMaterials(state);
+        const specTxt = room.level >= 3 ? '红紫光 (2.25×)' : room.level === 2 ? '红蓝光 (1.55×)' : '白光 (1.0×)';
+        const rawH = coreRules.getFarmRawFoodPerHour(room, state.dwellers);
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">光谱等级<b>${specTxt}</b></div>
+          <div class="insp-stat">食材产率<b>${rawH.toFixed(1)}/h</b></div>
+          <div class="insp-stat">初级食材<b>${Math.floor(mat.rawFood)}/${maxM.rawFood}</b></div>
+          <div class="insp-stat">作物状态<b>${room.wilted ? '<span style="color:#f87171">枯萎需消杀</span>' : (room.mode === 'sanitize' ? '消杀中' : '正常栽培')}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn ${room.mode === 'sanitize' ? 'warn' : ''}" id="btnFarmMode">${vt.icon('leaf')} ${room.mode === 'sanitize' ? '切回栽培' : '维护消杀'}</button>
+        </div>`;
+      } else if (room.type === 'bathhouse') {
+        const hyg = Math.round(room.hygiene ?? 100);
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">卫生度<b>${hyg}%</b></div>
+          <div class="insp-stat">运行模式<b>${room.mode === 'clean' ? '清洁消毒 (58°C)' : '开放洗浴 (41°C)'}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn ${room.mode === 'clean' ? 'warn' : ''}" id="btnBathMode">${vt.icon('bath')} ${room.mode === 'clean' ? '恢复开放' : '清洁消毒'}</button>
+        </div>`;
+      } else if (room.type === 'prison') {
+        const prisoners = state.dwellers.filter(d => d.detained && d.roomId === room.id);
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">关押人数<b>${prisoners.length} / ${room.width || 1}</b></div>
+          <div class="insp-stat">安防模式<b>${room.mode === 'lockdown' ? '禁闭封锁 (+25%电)' : '常规看守'}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn ${room.mode === 'lockdown' ? 'danger' : ''}" id="btnPrisonMode">${vt.icon('bars')} ${room.mode === 'lockdown' ? '解除封锁' : '禁闭封锁'}</button>
+          ${(room.width || 1) >= 3 ? `<button class="insp-btn warn" id="btnPrisonInterrogate" ${!prisoners.length ? 'disabled' : ''}>${vt.icon('signal')} 审讯情报</button>` : ''}
+        </div>
+        ${prisoners.length ? `<div class="insp-btns" style="margin-bottom:6px">${prisoners.map(p => `<button class="insp-btn" data-release="${p.id}">释放 ${p.name}</button>`).join('')}</div>` : ''}`;
+      } else if (room.type === 'armory') {
+        const mat = coreRules.ensureMaterials(state);
+        const focus = room.armoryFocus || 'balanced';
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">模式<b>${room.mode === 'alert' ? '战备警戒 (+15%防)' : '开放训练'}</b></div>
+          <div class="insp-stat">9mm 弹药<b>${Math.floor(mat.ammo9mm)} 发</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn ${focus === 'balanced' ? 'warn' : ''}" data-afocus="balanced">均衡 P+A</button>
+          <button class="insp-btn ${focus === 'P' ? 'warn' : ''}" data-afocus="P">专注感知 P</button>
+          <button class="insp-btn ${focus === 'A' ? 'warn' : ''}" data-afocus="A">专注敏捷 A</button>
+          <button class="insp-btn ${room.mode === 'alert' ? 'danger' : ''}" id="btnArmoryMode">${room.mode === 'alert' ? '解除警戒' : '战备警戒'}</button>
+          ${(room.width || 1) >= 3 ? `<button class="insp-btn ${room.liveFire ? 'warn' : ''}" id="btnArmoryLiveFire">${room.liveFire ? '关闭实弹' : '实弹靶道 (1.8×P)'}</button>` : ''}
+        </div>`;
+      } else if (room.type === 'recycling') {
+        const mat = coreRules.ensureMaterials(state);
+        const rec = coreRules.getRecyclingRates(room, state.dwellers);
+        const scrapWeapons = (state.invWeapons || []).filter(id => id !== 'fist');
+        const scrapOutfits = (state.invOutfits || []).filter(id => id !== 'vault');
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">待回收废料<b>${(mat.wasteScrap || 0).toFixed(1)}</b></div>
+          <div class="insp-stat">状态 / 产量<b>${room.mode === 'jam' ? '卡料停机!' : `金属+${rec.metalPerHour.toFixed(1)}/h`}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          ${room.mode === 'jam' ? `<button class="insp-btn warn" id="btnRecClearJam">${vt.icon('wrench')} 疏通卡料</button>` : `<button class="insp-btn" disabled>自动磁选运转中</button>`}
+        </div>
+        <div style="font-size:10.5px;color:var(--muted);margin-bottom:3px">方案 B · 多余装备拆解（金属+塑料+瓶盖）</div>
+        <div class="scrap-list">
+          ${scrapWeapons.slice(0, 6).map(id => `<div class="scrap-row"><span>${getWeapon(id).name}</span><button class="insp-btn danger" data-scrap-w="${id}">拆解</button></div>`).join('')}
+          ${scrapOutfits.slice(0, 4).map(id => `<div class="scrap-row"><span>${getOutfit(id).name}</span><button class="insp-btn danger" data-scrap-o="${id}">拆解</button></div>`).join('')}
+          ${(!scrapWeapons.length && !scrapOutfits.length) ? `<div style="font-size:10.5px;color:#64748b">仓库暂无可拆解的多余装备。</div>` : ''}
+        </div>`;
+      } else if (room.type === 'workshop') {
+        const mat = coreRules.ensureMaterials(state);
+        const activeRecipe = WORKSHOP_RECIPES.find(x => x.id === (room.craftRecipeId || 'ammo9mm')) || WORKSHOP_RECIPES[0];
+        const pct = activeRecipe && room.craftActive ? Math.min(100, Math.round(((room.craftProgress || 0) / (activeRecipe.hours * HOUR_DURATION_SEC)) * 100)) : 0;
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">当前制造<b>${activeRecipe.name} ${room.craftActive ? `${pct}%` : '(待料)'}</b></div>
+          <div class="insp-stat">金属 / 塑料<b>${mat.scrapMetal.toFixed(1)} / ${mat.recycledPlastic.toFixed(1)}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:4px">
+          <button class="insp-btn ${room.mode === 'overdrive' ? 'danger' : ''}" id="btnWorkshopOD">${room.mode === 'overdrive' ? '关闭赶工 (2.6×)' : '全速赶工 (耗电1.6×)'}</button>
+        </div>
+        <div class="craft-list">
+          ${WORKSHOP_RECIPES.map(rec => {
+            const locked = (room.level || 1) < rec.minLevel || (rec.minCells && (room.width || 1) < rec.minCells);
+            const costStr = [
+              rec.cost.scrapMetal ? `${rec.cost.scrapMetal}金` : '',
+              rec.cost.recycledPlastic ? `${rec.cost.recycledPlastic}塑` : '',
+              rec.cost.computeUnit ? `${rec.cost.computeUnit}算` : '',
+              rec.cost.caps ? `${rec.cost.caps}盖` : '',
+              rec.cost.btc ? `${rec.cost.btc}BTC` : '',
+            ].filter(Boolean).join('+');
+            return `<div class="craft-row ${activeRecipe.id === rec.id ? 'active' : ''}"><div class="craft-meta"><b>${rec.name}</b><span class="craft-cost">${costStr} · ${rec.hours}h</span></div><button class="insp-btn" data-craft="${rec.id}" ${locked ? 'disabled' : ''}>${locked ? `需Lv.${rec.minLevel}` : (activeRecipe.id === rec.id ? '制造中' : '切换')}</button></div>`;
+          }).join('')}
+        </div>`;
+      } else if (room.type === 'datacenter') {
+        const mat = coreRules.ensureMaterials(state);
+        const maxM = coreRules.getMaxMaterials(state);
+        const rate = coreRules.getDataCenterComputePerHour(room, state.dwellers);
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">算力库存<b>${mat.computeUnit.toFixed(1)}/${maxM.computeUnit}</b></div>
+          <div class="insp-stat">状态 / 速率<b>${room.mode === 'overload' ? '过载 50%!' : `+${rate.toFixed(2)}/h`}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn ${room.mode === 'overload' ? 'danger' : ''}" id="btnDataOverload">${room.mode === 'overload' ? '解除超频' : '手动超频 (液冷警告)'}</button>
+        </div>`;
+      } else if (room.type === 'mining') {
+        const mat = coreRules.ensureMaterials(state);
+        const rate = coreRules.getMiningBtcPerHour(room, state.dwellers, { boost: !!room.computeBoost && mat.computeUnit > 0.1, overheat: room.mode === 'overheat' });
+        const exRate = state.btcRate || coreRules.getBtcExchangeRate(state.day || 1);
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">BTC 产出<b>${room.mode === 'overheat' ? '过热45% ' : ''}+${rate.toFixed(4)}/h</b></div>
+          <div class="insp-stat">余额 / 汇率<b>${Number(state.btc || 0).toFixed(4)} · ${exRate}盖</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn ${room.computeBoost ? 'warn' : ''}" id="btnMineBoost">${room.computeBoost ? '关闭算力协同' : '算力协同 (+35% BTC)'}</button>
+          <button class="insp-btn" id="btnOpenBtcPop">${vt.icon('coinBtc')} BTC 交易所</button>
         </div>`;
       }
       html += `<div class="insp-btns"><button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button>${canBreaker ? `<button class="insp-btn ${room.manualOff ? '' : 'danger'}" id="btnInspBreaker">${vt.icon('bolt')} ${room.manualOff ? '合闸供电' : '拉闸断电'}</button>` : ''}${upCost ? `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>${vt.icon('arrowUp')} 升级 (${upCost})</button>` : ''}<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
@@ -5632,6 +6509,26 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       toast(`${cfg.name} 已${room.manualOff ? '拉闸断电' : '合闸复电'}`, room.manualOff ? 'warn' : 'ok');
       renderInspector(); updateUI(); saveGame();
     };
+    const bER = document.getElementById('btnEatRawFood'); if (bER) bER.onclick = eatRawFoodEmergency;
+    const chkB = document.getElementById('chkRadioBoost'); if (chkB) chkB.onchange = () => { radioComputeBoost = chkB.checked; renderInspector(); };
+    const bG1 = document.getElementById('btnGacha1'); if (bG1) bG1.onclick = () => performRadioGachaPull(room, 1, radioComputeBoost);
+    const bG5 = document.getElementById('btnGacha5'); if (bG5) bG5.onclick = () => performRadioGachaPull(room, 5, radioComputeBoost);
+    const bFM = document.getElementById('btnFarmMode'); if (bFM) bFM.onclick = () => { room.mode = room.mode === 'sanitize' ? 'growing' : 'sanitize'; room.progress = 0; sfx.click(); renderInspector(); updateUI(); saveGame(); };
+    const bBM = document.getElementById('btnBathMode'); if (bBM) bBM.onclick = () => { room.mode = room.mode === 'clean' ? 'open' : 'clean'; sfx.click(); renderInspector(); updateUI(); saveGame(); };
+    const bPM = document.getElementById('btnPrisonMode'); if (bPM) bPM.onclick = () => { room.mode = room.mode === 'lockdown' ? 'guard' : 'lockdown'; sfx.click(); renderInspector(); updateUI(); saveGame(); };
+    const bPI = document.getElementById('btnPrisonInterrogate'); if (bPI) bPI.onclick = () => interrogatePrisoner(room);
+    body.querySelectorAll('[data-release]').forEach(b => b.onclick = () => { const d = state.dwellers.find(x => x.id === Number(b.dataset.release)); if (d) releaseDwellerFromPrison(d); renderInspector(); });
+    body.querySelectorAll('[data-afocus]').forEach(b => b.onclick = () => { room.armoryFocus = b.dataset.afocus; sfx.click(); renderInspector(); saveGame(); });
+    const bAM = document.getElementById('btnArmoryMode'); if (bAM) bAM.onclick = () => { room.mode = room.mode === 'alert' ? 'training' : 'alert'; sfx.click(); renderInspector(); updateUI(); saveGame(); };
+    const bLF = document.getElementById('btnArmoryLiveFire'); if (bLF) bLF.onclick = () => { room.liveFire = !room.liveFire; sfx.click(); renderInspector(); saveGame(); };
+    const bRJ = document.getElementById('btnRecClearJam'); if (bRJ) bRJ.onclick = () => clearRecyclingJam(room);
+    body.querySelectorAll('[data-scrap-w]').forEach(b => b.onclick = () => disassembleGear('weapon', b.dataset.scrapW));
+    body.querySelectorAll('[data-scrap-o]').forEach(b => b.onclick = () => disassembleGear('outfit', b.dataset.scrapO));
+    const bWO = document.getElementById('btnWorkshopOD'); if (bWO) bWO.onclick = () => { room.mode = room.mode === 'overdrive' ? 'normal' : 'overdrive'; sfx.click(); renderInspector(); updateUI(); saveGame(); };
+    body.querySelectorAll('[data-craft]').forEach(b => b.onclick = () => startWorkshopCraft(room, b.dataset.craft));
+    const bDO = document.getElementById('btnDataOverload'); if (bDO) bDO.onclick = () => { room.manualOverload = !room.manualOverload; room.mode = room.manualOverload ? 'overload' : 'normal'; sfx.click(); renderInspector(); updateUI(); saveGame(); };
+    const bMB = document.getElementById('btnMineBoost'); if (bMB) bMB.onclick = () => { room.computeBoost = !room.computeBoost; if (!room.computeBoost && room.mode === 'boost') room.mode = 'full'; sfx.click(); renderInspector(); updateUI(); saveGame(); };
+    const bOB = document.getElementById('btnOpenBtcPop'); if (bOB) bOB.onclick = () => { activeResPopover = 'materials'; renderResPopover('materials'); document.getElementById('resPopover')?.classList.add('show'); };
     const bCF = document.getElementById('btnCaravanFood'); if (bCF) bCF.onclick = () => callCaravanSupply('food');
     const bCW = document.getElementById('btnCaravanWater'); if (bCW) bCW.onclick = () => callCaravanSupply('water');
     const bU = document.getElementById('btnInspUpgrade'); if (bU) bU.onclick = () => upgradeRoom(room);
@@ -6088,6 +6985,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (g.stim > 0) pills.push(`<span class="stat-chip" style="color:#f87171">${vt.icon('syringe')} +${g.stim}</span>`);
     if (g.radaway > 0) pills.push(`<span class="stat-chip" style="color:#a3e635">${vt.icon('radiation')} +${g.radaway}</span>`);
     if (g.caps > 0) pills.push(`<span class="stat-chip" style="color:var(--amber)">${vt.icon('coins')} +${g.caps}</span>`);
+    if ((g.rawFood || 0) > 0) pills.push(`<span class="stat-chip" style="color:#4ade80">${vt.icon('leaf')} +${g.rawFood}</span>`);
+    if ((g.computeUnit || 0) > 0) pills.push(`<span class="stat-chip" style="color:#38bdf8">${vt.icon('server')} +${g.computeUnit}</span>`);
+    if ((g.scrapMetal || 0) > 0) pills.push(`<span class="stat-chip" style="color:#cbd5e1">${vt.icon('recycle')} +${g.scrapMetal}金</span>`);
+    if ((g.recycledPlastic || 0) > 0) pills.push(`<span class="stat-chip" style="color:#60a5fa">${vt.icon('recycle')} +${g.recycledPlastic}塑</span>`);
+    if ((g.btc || 0) > 0) pills.push(`<span class="stat-chip" style="color:#fb923c">${vt.icon('coinBtc')} +${g.btc.toFixed(4)}</span>`);
 
     const w = report.wasteSummary;
     const parts = [];
@@ -6115,6 +7017,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (g.stim > 0) toastBits.push(`治疗针+${g.stim}`);
     if (g.radaway > 0) toastBits.push(`消辐宁+${g.radaway}`);
     if (g.caps > 0) toastBits.push(`瓶盖+${g.caps}`);
+    if ((g.rawFood || 0) > 0) toastBits.push(`食材+${g.rawFood}`);
+    if ((g.computeUnit || 0) > 0) toastBits.push(`算力+${g.computeUnit}`);
+    if ((g.scrapMetal || 0) > 0) toastBits.push(`金属+${g.scrapMetal}`);
+    if ((g.btc || 0) > 0) toastBits.push(`BTC+${g.btc.toFixed(4)}`);
     if (w.distanceKm > 0.05) toastBits.push(`废土+${w.distanceKm.toFixed(1)}km`);
     toast(`离线 ${formatOfflineDur(report.elapsedSec)} 结算：${toastBits.join(' ') || '已同步'}`, 'ok');
   }
@@ -6250,7 +7156,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     science: '#1e2e44',
     storage: '#2f3229',
     radio: '#233322',
-    gym: '#3f2626'
+    gym: '#3f2626',
+    prison: '#282c34',
+    bathhouse: '#163838',
+    farm: '#1f3b26',
+    armory: '#3b2d1d',
+    recycling: '#183834',
+    workshop: '#422c18',
+    datacenter: '#122c3c',
+    mining: '#3d2415',
   };
 
   const WORLD_REGIONS = [
@@ -7008,6 +7922,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     { id: 'pillFood', kind: 'food' },
     { id: 'pillWater', kind: 'water' },
     { id: 'chipSupplies', kind: 'supplies' },
+    { id: 'chipBtc', kind: 'materials' },
     { id: 'chipDay', kind: 'overview' },
   ].forEach(({ id, kind }) => {
     const el = document.getElementById(id);
@@ -7032,7 +7947,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (_sysMenu && _sysMenu.classList.contains('show') && !_sysMenu.contains(e.target) && e.target !== _btnSysMenu) {
       _sysMenu.classList.remove('show');
     }
-    if (_resPopover && _resPopover.classList.contains('show') && !_resPopover.contains(e.target) && !e.target.closest?.('.res-pill, #chipSupplies, #chipDay')) {
+    if (_resPopover && _resPopover.classList.contains('show') && !_resPopover.contains(e.target) && !e.target.closest?.('.res-pill, #chipSupplies, #chipBtc, #chipDay')) {
       activeResPopover = null;
       _resPopover.classList.remove('show');
     }
