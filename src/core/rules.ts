@@ -1,15 +1,28 @@
 import {
+  DINER_EFFICIENCY_BY_LEVEL,
+  DW_CONSUMPTION,
+  HARDCORE_LEVEL_PROD_MULT,
+  HARDCORE_ROOM_ENERGY,
+  HARDCORE_ROOM_WATER_IND,
+  HARDCORE_WIDTH_DRAIN_MULT,
+  HARDCORE_WIDTH_PROD_MULT,
   OFFLINE_MAX_SEC,
   OFFLINE_MIN_SEC,
+  OFFLINE_SAFETY_FLOOR_RATIO,
   OTHERS,
   OUTFITS,
   PETS,
   POWER_RECOVER_RATIO,
+  POWER_SHED_THRESHOLDS,
   ROOM_TYPES,
+  STRATA_POWER_MULT,
   WASTE_EVENTS,
   WASTELAND_OUTPOSTS,
   WEAPONS,
+  getStrataForRow,
+  type PowerPriority,
 } from './config';
+import { HOUR_DURATION_SEC, createDefaultSchedules, ensureSchedules } from './schedule';
 import { defaultRng, type Rng } from './rng';
 import type {
   DamageType,
@@ -71,6 +84,156 @@ export function updatePowerOnline(prevOnline: boolean, currentPower: number, max
   return currentPower >= recoverThreshold;
 }
 
+export function getRoomStrataPowerMult(row: number): number {
+  return STRATA_POWER_MULT[getStrataForRow(row || 1).zone];
+}
+
+export function getRoomPriority(type: string): PowerPriority {
+  return HARDCORE_ROOM_ENERGY[type]?.priority ?? 2;
+}
+
+export function isRoomPowered(room: RoomState, shedLevel: 0 | 1 | 2 | 3): boolean {
+  if (room.manualOff) return false;
+  if (room.type === 'power') return true; // Power plants support cold-start
+  return getRoomPriority(room.type) <= (3 - shedLevel);
+}
+
+/**
+ * Tiered power load shedding with hysteresis:
+ *   0: >15% normal (P0–P3 on)
+ *   1: 5%–15% shed P3 (recover >20%)
+ *   2: 0.5%–5% shed P2+P3 (recover >12%)
+ *   3: <=0.5% blackout, shed P1+P2+P3 (recover >= max(8, maxPower * 8%))
+ */
+export function resolvePowerLoadShedding(
+  prevLevel: 0 | 1 | 2 | 3,
+  currentPower: number,
+  maxPower: number,
+): 0 | 1 | 2 | 3 {
+  if (!Number.isFinite(maxPower) || maxPower <= 0) return 3;
+  const ratio = currentPower / maxPower;
+  const p1Recover = Math.max(8, maxPower * POWER_SHED_THRESHOLDS.p1On);
+  if (currentPower <= 0.5 || ratio <= POWER_SHED_THRESHOLDS.p1Off) return 3;
+  if (prevLevel >= 3) {
+    if (currentPower < p1Recover) return 3;
+    if (ratio < POWER_SHED_THRESHOLDS.p2On) return 2;
+    if (ratio < POWER_SHED_THRESHOLDS.p3On) return 1;
+    return 0;
+  }
+  if (prevLevel === 2) {
+    if (ratio < POWER_SHED_THRESHOLDS.p2On) return 2;
+    if (ratio < POWER_SHED_THRESHOLDS.p3On) return 1;
+    return 0;
+  }
+  if (prevLevel === 1) {
+    if (ratio <= POWER_SHED_THRESHOLDS.p2Off) return 2;
+    if (ratio < POWER_SHED_THRESHOLDS.p3On) return 1;
+    return 0;
+  }
+  if (ratio <= POWER_SHED_THRESHOLDS.p2Off) return 2;
+  if (ratio <= POWER_SHED_THRESHOLDS.p3Off) return 1;
+  return 0;
+}
+
+export function getRoomPowerDrainPerHour(
+  room: RoomState,
+  activeWorkerCount: number,
+  opts?: { waterFull?: boolean },
+): number {
+  if (room.manualOff) return 0;
+  const cfg = HARDCORE_ROOM_ENERGY[room.type];
+  if (!cfg) return 0;
+  const lvIdx = Math.max(0, Math.min(2, (room.level || 1) - 1));
+  const widthMult = HARDCORE_WIDTH_DRAIN_MULT[room.width] ?? room.width;
+  const stateMult = room.incident ? 1.25 : (activeWorkerCount > 0 ? 1.0 : cfg.standbyMult);
+  const strataMult = getRoomStrataPowerMult(room.row || 1);
+  let total = cfg.perCell[lvIdx] * widthMult * stateMult * strataMult;
+  if (room.type === 'water' && opts?.waterFull) total *= 0.5;
+  return total;
+}
+
+export function getRoomWaterDrainPerHour(
+  room: RoomState,
+  activeWorkerCount: number,
+  hasPower: boolean,
+): number {
+  if (room.manualOff || !hasPower || activeWorkerCount <= 0) return 0;
+  const perCell = HARDCORE_ROOM_WATER_IND[room.type] ?? 0;
+  if (perCell <= 0) return 0;
+  const widthMult = HARDCORE_WIDTH_DRAIN_MULT[room.width] ?? room.width;
+  return perCell * widthMult;
+}
+
+export function getMaxDinerLevel(rooms: RoomState[]): number {
+  let maxLv = 1;
+  for (const r of rooms) {
+    if (r.type === 'diner' && (r.level || 1) > maxLv) maxLv = r.level || 1;
+  }
+  return Math.max(1, Math.min(3, Math.round(maxLv)));
+}
+
+export function getDwellerActivityMealClass(
+  dweller: DwellerState,
+  currentRoom: RoomState | null | undefined,
+): 'heavy' | 'light' | 'standard' {
+  if (dweller.downed || currentRoom?.type === 'quarters') return 'light';
+  if ((dweller.recentWasteReturnTimer || 0) > 0 || currentRoom?.type === 'power' || currentRoom?.type === 'gym') {
+    return 'heavy';
+  }
+  return 'standard';
+}
+
+export function getDwellerMealFood(
+  dweller: DwellerState,
+  currentRoom: RoomState | null | undefined,
+  dinerLevel: number,
+): number {
+  const cls = getDwellerActivityMealClass(dweller, currentRoom);
+  const actMult = cls === 'heavy' ? DW_CONSUMPTION.heavyMealMult : cls === 'light' ? DW_CONSUMPTION.lightMealMult : 1.0;
+  const dinerCfg = DINER_EFFICIENCY_BY_LEVEL[Math.max(1, Math.min(3, Math.round(dinerLevel || 1)))] ?? DINER_EFFICIENCY_BY_LEVEL[1];
+  const traitMult = dweller.outfit === 'power' ? DW_CONSUMPTION.powerArmorMealMult : 1.0;
+  return DW_CONSUMPTION.mealFoodBase * actMult * dinerCfg.food * traitMult;
+}
+
+export function getDwellerMealWater(dinerLevel: number): number {
+  const dinerCfg = DINER_EFFICIENCY_BY_LEVEL[Math.max(1, Math.min(3, Math.round(dinerLevel || 1)))] ?? DINER_EFFICIENCY_BY_LEVEL[1];
+  return DW_CONSUMPTION.mealWaterBase * dinerCfg.water;
+}
+
+export function getDwellerWaterDrainPerHour(
+  dweller: DwellerState,
+  currentRoom: RoomState | null | undefined,
+): number {
+  if (dweller.downed || dweller.sleeping) {
+    return DW_CONSUMPTION.baseWaterPerHour * DW_CONSUMPTION.sleepWaterMult;
+  }
+  let rate: number = DW_CONSUMPTION.baseWaterPerHour;
+  if (getDwellerActivityMealClass(dweller, currentRoom) === 'heavy') {
+    rate *= DW_CONSUMPTION.heavyWaterMult;
+  }
+  if ((currentRoom?.row || 1) >= 8) {
+    rate *= DW_CONSUMPTION.basaltWaterMult;
+  }
+  return rate;
+}
+
+export function getStorageSpoilageRate(rooms: RoomState[]): number {
+  let maxLv = 0;
+  for (const r of rooms) {
+    if (r.type === 'storage' && (r.level || 1) > maxLv) maxLv = r.level || 1;
+  }
+  if (maxLv >= 3) return 0;
+  if (maxLv === 2) return 0.015;
+  return 0.03;
+}
+
+export function getDwellerStarvationRateMult(dweller: DwellerState): number {
+  const missed = dweller.missedMeals || 0;
+  if (missed >= 3) return 0.55;
+  if (missed === 2) return 0.80;
+  return 1.0;
+}
+
 export function getMaxResources(state: GameState) {
   let power = 60, food = 50, water = 50, pop = 4, stim = 6, radaway = 6;
   for (const r of state.rooms) {
@@ -102,17 +265,21 @@ export function getMaxResources(state: GameState) {
 export function getRoomYield(room: RoomState, dwellers: DwellerState[]): number {
   const cfg = ROOM_TYPES[room.type];
   if (!cfg || !cfg.baseYield) return 0;
-  const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id);
-  const statSum = workers.reduce((s, d) => s + effStat(d, cfg.stat), 0);
-  const widthMult = 1 + (room.width - 1) * 0.9;
-  const lvlMult = 1 + (room.level - 1) * 0.55;
   if (room.type === 'medbay' || room.type === 'science') {
     return Math.max(1, Math.round(room.width * (room.level >= 2 ? 2 : 1)));
   }
-  return Math.round(cfg.baseYield * widthMult * lvlMult * (1 + statSum * 0.045));
+  const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id && !d.downed);
+  const statSum = workers.reduce((s, d) => s + effStat(d, cfg.stat), 0);
+  const widthMult = HARDCORE_WIDTH_PROD_MULT[room.width] ?? (1 + (room.width - 1) * 0.9);
+  const lvlMult = HARDCORE_LEVEL_PROD_MULT[room.level] ?? (1 + (room.level - 1) * 0.5);
+  return Math.round(cfg.baseYield * widthMult * lvlMult * (1 + statSum * 0.025));
 }
 
-export function getRoomProductionRate(room: RoomState, dwellers: DwellerState[]): number {
+export function getRoomProductionRate(
+  room: RoomState,
+  dwellers: DwellerState[],
+  opts?: { routineMult?: number; extraMult?: number },
+): number {
   const cfg = ROOM_TYPES[room.type];
   if (!cfg || !cfg.baseTime) return 0;
   // Downed dwellers do not contribute to room production
@@ -120,7 +287,26 @@ export function getRoomProductionRate(room: RoomState, dwellers: DwellerState[])
   if (!workers.length) return 0;
   const statSum = workers.reduce((s, d) => s + effStat(d, cfg.stat), 0);
   const petBonus = workers.reduce((s, d) => s + (getPet(d.pet).prod || 0) + (getOther(d.other).prod || 0), 0);
-  return (0.55 + statSum * 0.14 + (room.level - 1) * 0.2) * (1 + petBonus);
+  const starveAvg = workers.reduce((s, d) => s + getDwellerStarvationRateMult(d), 0) / workers.length;
+  const routineMult = opts?.routineMult ?? 1;
+  const extraMult = opts?.extraMult ?? 1;
+  if (room.type === 'power' || room.type === 'water' || room.type === 'diner') {
+    return (0.45 + statSum * 0.035 + (room.level - 1) * 0.12) * routineMult * (1 + petBonus) * starveAvg * extraMult;
+  }
+  return (0.55 + statSum * 0.14 + (room.level - 1) * 0.2) * routineMult * (1 + petBonus) * starveAvg * extraMult;
+}
+
+export function getRoomProdPerHour(
+  room: RoomState,
+  dwellers: DwellerState[],
+  opts?: { routineMult?: number; extraMult?: number },
+): number {
+  const cfg = ROOM_TYPES[room.type];
+  if (!cfg || !cfg.baseTime || !cfg.baseYield) return 0;
+  const rate = getRoomProductionRate(room, dwellers, opts);
+  if (rate <= 0) return 0;
+  const y = getRoomYield(room, dwellers);
+  return (y * rate) / (cfg.baseTime / HOUR_DURATION_SEC);
 }
 
 export function checkUnlockOutposts(unlockedOutposts: string[], distKm: number): OutpostConfig[] {
@@ -216,26 +402,115 @@ export function resolveOfflineProgress(
 
   if (!Array.isArray(state.unlockedOutposts)) state.unlockedOutposts = [];
 
-  for (const r of state.rooms) {
-    const cfg = ROOM_TYPES[r.type];
-    if (!cfg || !cfg.produces || !cfg.baseTime) continue;
-    const rate = getRoomProductionRate(r, state.dwellers);
-    if (rate <= 0) continue;
-    const yieldPerCycle = getRoomYield(r, state.dwellers);
-    const totalProgress = (r.progress || 0) + rate * elapsed;
-    const cycles = Math.floor(totalProgress / cfg.baseTime);
-    r.progress = Math.min(cfg.baseTime, totalProgress - cycles * cfg.baseTime);
-    if (cycles <= 0) {
-      if (r.progress >= cfg.baseTime) r.ready = true;
-      continue;
+  const drainPaused = state.pauseDrain !== false;
+  const elapsedHours = elapsed / HOUR_DURATION_SEC;
+
+  if (drainPaused) {
+    for (const r of state.rooms) {
+      const cfg = ROOM_TYPES[r.type];
+      if (!cfg || !cfg.produces || !cfg.baseTime) continue;
+      const rate = getRoomProductionRate(r, state.dwellers);
+      if (rate <= 0) continue;
+      const yieldPerCycle = getRoomYield(r, state.dwellers);
+      const totalProgress = (r.progress || 0) + rate * elapsed;
+      const cycles = Math.floor(totalProgress / cfg.baseTime);
+      r.progress = Math.min(cfg.baseTime, totalProgress - cycles * cfg.baseTime);
+      const isStream = r.type === 'power' || r.type === 'water' || r.type === 'diner';
+      if (isStream) r.ready = false;
+      if (cycles <= 0) {
+        if (!isStream && r.progress >= cfg.baseTime) r.ready = true;
+        continue;
+      }
+      const produced = cycles * yieldPerCycle;
+      const key = cfg.produces;
+      const prev = Number(state[key] || 0);
+      const next = Math.min(maxR[key], prev + produced);
+      state[key] = next;
+      gains[key] += Math.round(next - prev);
+      if (!isStream && r.progress >= cfg.baseTime) r.ready = true;
     }
-    const produced = cycles * yieldPerCycle;
-    const key = cfg.produces;
-    const prev = Number(state[key] || 0);
-    const next = Math.min(maxR[key], prev + produced);
-    state[key] = next;
-    gains[key] += Math.round(next - prev);
-    if (r.progress >= cfg.baseTime) r.ready = true;
+  } else {
+    // Active hardcore drain: net hourly surplus fills up to maxR, deficit stops at 15% safety floor (zero offline damage)
+    const schedules = ensureSchedules(state.schedules ?? createDefaultSchedules());
+    const getWorkFrac = (d: DwellerState) => {
+      const s = schedules.find(x => x.id === d.scheduleId) ?? schedules[0];
+      const workHours = s ? s.blocks.filter(b => b === 'work').length : 11;
+      return Math.max(0.1, workHours / 24);
+    };
+    const getSleepFrac = (d: DwellerState) => {
+      const s = schedules.find(x => x.id === d.scheduleId) ?? schedules[0];
+      const sleepHours = s ? s.blocks.filter(b => b === 'sleep').length : 8;
+      return sleepHours / 24;
+    };
+
+    const prodPerHour = { power: 0, food: 0, water: 0 };
+    const drainPerHour = { power: 0, food: 0, water: 0 };
+    const dinerLv = getMaxDinerLevel(state.rooms);
+
+    for (const r of state.rooms) {
+      const cfg = ROOM_TYPES[r.type];
+      if (!cfg) continue;
+      const workers = state.dwellers.filter(d => d.status === 'vault' && (d.homeRoomId ?? d.roomId) === r.id && !d.downed);
+      const avgWorkFrac = workers.length
+        ? workers.reduce((s, d) => s + getWorkFrac(d), 0) / workers.length
+        : 0;
+      if (r.type === 'power' || r.type === 'water' || r.type === 'diner') {
+        r.ready = false;
+        const p = getRoomProdPerHour(r, state.dwellers);
+        if (cfg.produces === 'power' || cfg.produces === 'food' || cfg.produces === 'water') {
+          prodPerHour[cfg.produces] += p * avgWorkFrac;
+        }
+      } else if (cfg.produces && cfg.baseTime) {
+        const rate = getRoomProductionRate(r, state.dwellers);
+        if (rate > 0) {
+          const yieldPerCycle = getRoomYield(r, state.dwellers);
+          const totalProgress = (r.progress || 0) + rate * elapsed;
+          const cycles = Math.floor(totalProgress / cfg.baseTime);
+          r.progress = Math.min(cfg.baseTime, totalProgress - cycles * cfg.baseTime);
+          if (cycles > 0) {
+            const key = cfg.produces;
+            const prev = Number(state[key] || 0);
+            const next = Math.min(maxR[key], prev + cycles * yieldPerCycle);
+            state[key] = next;
+            gains[key] += Math.round(next - prev);
+          }
+          if (r.progress >= cfg.baseTime) r.ready = true;
+        }
+      }
+      if (!r.manualOff) {
+        const activeP = getRoomPowerDrainPerHour(r, 1);
+        const standbyP = getRoomPowerDrainPerHour(r, 0);
+        drainPerHour.power += activeP * avgWorkFrac + standbyP * (1 - avgWorkFrac);
+        drainPerHour.water += getRoomWaterDrainPerHour(r, workers.length, true) * avgWorkFrac;
+      }
+    }
+
+    const mealWater = getDwellerMealWater(dinerLv);
+    for (const d of state.dwellers) {
+      if (d.status !== 'vault') continue;
+      const home = state.rooms.find(r => r.id === (d.homeRoomId ?? d.roomId)) ?? null;
+      const mealFood = getDwellerMealFood(d, home, dinerLv);
+      drainPerHour.food += (mealFood * 2) / 24;
+      const sleepFrac = getSleepFrac(d);
+      const awakeW = getDwellerWaterDrainPerHour({ ...d, sleeping: false }, home);
+      const sleepW = getDwellerWaterDrainPerHour({ ...d, sleeping: true }, home);
+      drainPerHour.water += awakeW * (1 - sleepFrac) + sleepW * sleepFrac + (mealWater * 2) / 24;
+    }
+
+    for (const key of ['power', 'food', 'water'] as const) {
+      const prev = Number(state[key] || 0);
+      const net = prodPerHour[key] - drainPerHour[key];
+      const floor = maxR[key] * OFFLINE_SAFETY_FLOOR_RATIO;
+      let next = prev;
+      if (net >= 0) {
+        next = Math.min(maxR[key], prev + net * elapsedHours);
+      } else {
+        const target = Math.max(floor, prev + net * elapsedHours);
+        next = Math.min(prev, target);
+      }
+      state[key] = next;
+      gains[key] = Math.round(next - prev);
+    }
   }
 
   for (const d of state.dwellers) {
@@ -285,6 +560,28 @@ export function resolveOfflineProgress(
         gotRad = 1;
         d.waste.radaway = (d.waste.radaway || 0) + 1;
       }
+      let lootTxt = '';
+      if (ev.food) {
+        const f = rng.int(ev.food[0], ev.food[1]);
+        const prevF = Number(state.food || 0);
+        state.food = Math.min(maxR.food, prevF + f);
+        gains.food += Math.round(state.food - prevF);
+        lootTxt += ` +${f}粮`;
+      }
+      if (ev.water) {
+        const wt = rng.int(ev.water[0], ev.water[1]);
+        const prevW = Number(state.water || 0);
+        state.water = Math.min(maxR.water, prevW + wt);
+        gains.water += Math.round(state.water - prevW);
+        lootTxt += ` +${wt}水`;
+      }
+      if (ev.power) {
+        const pw = rng.int(ev.power[0], ev.power[1]);
+        const prevP = Number(state.power || 0);
+        state.power = Math.min(maxR.power, prevP + pw);
+        gains.power += Math.round(state.power - prevP);
+        lootTxt += ` +${pw}电`;
+      }
       let dropTxt = '';
       if (ev.gearChance && rng.next() < ev.gearChance) {
         const rRoll = rng.next();
@@ -314,20 +611,20 @@ export function resolveOfflineProgress(
           dropTxt = ` +${ot.name}`;
         }
       }
-      d.waste.logs.unshift(`[离线 ${evDist.toFixed(1)}km] ${ev.txt} (+${c}💰${ev.stim ? ` +${ev.stim}💉` : ''}${gotRad ? ' +1☢' : ''}${dropTxt})`);
+      d.waste.logs.unshift(`[离线 ${evDist.toFixed(1)}km] ${ev.txt} (+${c}瓶盖${lootTxt}${ev.stim ? ` +${ev.stim}针` : ''}${gotRad ? ' +1消辐' : ''}${dropTxt})`);
       if (d.waste.logs.length > 30) d.waste.logs.pop();
       wasteSummary.events++;
     }
-    d.waste.eventTimer = rng.range(4.5, 7.5);
+    d.waste.eventTimer = rng.range(15, 25);
   }
 
   backfillCodex(state);
   state.lastSaveTime = nowMs;
 
   const hasAnyGain =
-    gains.power > 0 ||
-    gains.food > 0 ||
-    gains.water > 0 ||
+    gains.power !== 0 ||
+    gains.food !== 0 ||
+    gains.water !== 0 ||
     gains.stim > 0 ||
     gains.radaway > 0 ||
     gains.caps > 0 ||

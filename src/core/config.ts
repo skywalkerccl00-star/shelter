@@ -69,20 +69,113 @@ export function getStrataForRow(row: number): StrataStyle {
 export const OFFLINE_MIN_SEC = 60;
 export const OFFLINE_MAX_SEC = 8 * 3600;
 export const POWER_RECOVER_RATIO = 0.08;
-export const DOWNED_AUTO_STABILIZE_SEC = 35;
+export const DOWNED_AUTO_STABILIZE_SEC = 60;
+export const OFFLINE_SAFETY_FLOOR_RATIO = 0.15;
+
+export type PowerPriority = 0 | 1 | 2 | 3;
+
+export interface HardcoreRoomEnergyCfg {
+  /** Base hourly power drain per cell at [Lv1, Lv2, Lv3] */
+  perCell: readonly [number, number, number];
+  /** Drain multiplier when unoccupied (standby) */
+  standbyMult: number;
+  /** Shedding priority: P0 critical, P3 shed first */
+  priority: PowerPriority;
+}
+
+export const HARDCORE_ROOM_ENERGY: Record<string, HardcoreRoomEnergyCfg> = {
+  door:     { perCell: [0.0, 0.4, 0.9], standbyMult: 1.00, priority: 0 },
+  elevator: { perCell: [0.4, 0.7, 1.1], standbyMult: 0.50, priority: 1 },
+  power:    { perCell: [0.0, 0.0, 0.0], standbyMult: 0.00, priority: 0 },
+  water:    { perCell: [1.8, 3.0, 4.6], standbyMult: 0.35, priority: 0 },
+  diner:    { perCell: [1.5, 2.5, 3.8], standbyMult: 0.40, priority: 1 },
+  quarters: { perCell: [0.8, 1.4, 2.2], standbyMult: 0.70, priority: 2 },
+  medbay:   { perCell: [2.2, 3.8, 5.8], standbyMult: 0.40, priority: 0 },
+  science:  { perCell: [2.5, 4.2, 6.5], standbyMult: 0.45, priority: 2 },
+  gym:      { perCell: [1.2, 2.1, 3.3], standbyMult: 0.25, priority: 3 },
+  radio:    { perCell: [2.0, 3.4, 5.2], standbyMult: 0.50, priority: 3 },
+  storage:  { perCell: [0.5, 0.9, 1.5], standbyMult: 0.80, priority: 2 },
+};
+
+export const HARDCORE_ROOM_WATER_IND: Record<string, number> = {
+  diner: 1.2,
+  medbay: 1.0,
+  science: 1.4,
+  gym: 0.6,
+};
+
+export const HARDCORE_WIDTH_DRAIN_MULT: Record<number, number> = {
+  1: 1.00,
+  2: 1.85,
+  3: 2.65,
+};
+
+export const HARDCORE_WIDTH_PROD_MULT: Record<number, number> = {
+  1: 1.00,
+  2: 1.80,
+  3: 2.55,
+};
+
+export const HARDCORE_LEVEL_PROD_MULT: Record<number, number> = {
+  1: 1.00,
+  2: 1.45,
+  3: 2.00,
+};
+
+export const STRATA_POWER_MULT: Record<'loam' | 'shale' | 'basalt', number> = {
+  loam: 1.00,
+  shale: 1.08,
+  basalt: 1.18,
+};
+
+export const DINER_EFFICIENCY_BY_LEVEL: Record<number, { food: number; water: number }> = {
+  1: { food: 1.10, water: 1.15 },
+  2: { food: 1.00, water: 1.00 },
+  3: { food: 0.88, water: 0.85 },
+};
+
+export const DW_CONSUMPTION = {
+  baseWaterPerHour: 0.75,
+  mealFoodBase: 12.0,
+  mealWaterBase: 3.0,
+  heavyWaterMult: 1.30,
+  basaltWaterMult: 1.15,
+  sleepWaterMult: 0.60,
+  heavyMealMult: 1.25,
+  lightMealMult: 0.75,
+  powerArmorMealMult: 1.10,
+  starveHpPerHourTier2: 3.0,
+  starveHpPerHourTier3: 8.0,
+  waterZeroRadPerHour: 4.0,
+  waterLowThreshold: 0.10,
+  waterLowProdMult: 0.60,
+} as const;
+
+export const POWER_SHED_THRESHOLDS = {
+  p3Off: 0.15,
+  p3On: 0.20,
+  p2Off: 0.05,
+  p2On: 0.12,
+  p1Off: 0.005,
+  p1On: 0.08,
+} as const;
+
+export const CARAVAN_COST_CAPS = 100;
+export const CARAVAN_SUPPLY_AMOUNT = 30;
+export const CARAVAN_COOLDOWN_SEC = 720;
 
 export const ROOM_TYPES: Record<string, RoomTypeConfig> = {
   door:     { id:'door', name:'避难所大门', icon:'🚪', color:'#64748b', cost:0, powerUse:0, stat:'E', buildable:false, desc:'抵御掠夺者入侵的第一道防线，新幸存者在此等候。' },
-  elevator: { id:'elevator', name:'电梯井', icon:'🛗', color:'#64748b', cost:40, powerUse:0.2, stat:null, buildable:true, desc:'连接上下楼层，让居民快速通行并向更深地层扩建。' },
-  power:    { id:'power', name:'发电厂', icon:'⚡', color:'#eab308', cost:100, powerUse:0, stat:'S', buildable:true, desc:'产出电力（主属性：力量 S）。缺电会使房间停摆。', produces:'power', baseYield:20, baseTime:9.5 },
-  water:    { id:'water', name:'净水站', icon:'💧', color:'#0ea5e9', cost:100, powerUse:0.9, stat:'P', buildable:true, desc:'产出水源（主属性：感知 P）。缺水会导致居民受辐射。', produces:'water', baseYield:18, baseTime:10 },
-  diner:    { id:'diner', name:'餐厅', icon:'🍖', color:'#f97316', cost:100, powerUse:0.9, stat:'A', buildable:true, desc:'产出食物（主属性：敏捷 A）。缺粮会导致居民掉血。', produces:'food', baseYield:18, baseTime:10 },
-  quarters: { id:'quarters', name:'宿舍', icon:'🛏️', color:'#a855f7', cost:120, powerUse:0.7, stat:'C', buildable:true, desc:'提升人口上限 +4/格，为居民提供休息空间与舒适度。', popBonus:4 },
-  medbay:   { id:'medbay', name:'医务室', icon:'💉', color:'#10b981', cost:160, powerUse:1.0, stat:'I', buildable:true, desc:'合成治疗针（主属性：智力 I），快速恢复受伤居民。', produces:'stim', baseYield:1, baseTime:20 },
-  science:  { id:'science', name:'科学实验室', icon:'☢', color:'#60a5fa', cost:175, powerUse:1.0, stat:'I', buildable:true, desc:'合成消辐宁（主属性：智力 I），清除居民体内辐射。', produces:'radaway', baseYield:1, baseTime:22 },
-  gym:      { id:'gym', name:'健身房', icon:'🏋️', color:'#ec4899', cost:180, powerUse:0.8, stat:'S', buildable:true, desc:'居民进驻后自动锻炼并永久提升力量 S / 耐力 E 等级！' },
-  radio:    { id:'radio', name:'无线电室', icon:'📻', color:'#06b6d4', cost:200, powerUse:1.1, stat:'C', buildable:true, desc:'提升全避难所幸福度，并持续吸引新幸存者上门！' },
-  storage:  { id:'storage', name:'仓库', icon:'📦', color:'#b45309', cost:130, powerUse:0.4, stat:'E', buildable:true, desc:'每格提升电力/食物/水源存储上限 +50。', capBonus:50 },
+  elevator: { id:'elevator', name:'电梯井', icon:'🛗', color:'#64748b', cost:40, powerUse:0.4, stat:null, buildable:true, desc:'连接上下楼层，让居民快速通行并向更深地层扩建。' },
+  power:    { id:'power', name:'发电厂', icon:'⚡', color:'#eab308', cost:100, powerUse:0, stat:'S', buildable:true, desc:'实时流式产电（主属性：力量 S）。停电时仍可冷启动供电。', produces:'power', baseYield:9, baseTime:30 },
+  water:    { id:'water', name:'净水站', icon:'💧', color:'#0ea5e9', cost:100, powerUse:1.8, stat:'P', buildable:true, desc:'实时流式产水（主属性：感知 P）。满仓自动保压降耗。', produces:'water', baseYield:9, baseTime:30 },
+  diner:    { id:'diner', name:'餐厅', icon:'🍖', color:'#f97316', cost:100, powerUse:1.5, stat:'A', buildable:true, desc:'每小时自动烹饪入仓（主属性：敏捷 A）。等级越高用餐越省粮。', produces:'food', baseYield:8, baseTime:30 },
+  quarters: { id:'quarters', name:'宿舍', icon:'🛏️', color:'#a855f7', cost:120, powerUse:0.8, stat:'C', buildable:true, desc:'提升人口上限 +4/格，为居民提供休息空间与舒适度。', popBonus:4 },
+  medbay:   { id:'medbay', name:'医务室', icon:'💉', color:'#10b981', cost:160, powerUse:2.2, stat:'I', buildable:true, desc:'合成治疗针（主属性：智力 I），快速恢复受伤居民。', produces:'stim', baseYield:1, baseTime:20 },
+  science:  { id:'science', name:'科学实验室', icon:'☢', color:'#60a5fa', cost:175, powerUse:2.5, stat:'I', buildable:true, desc:'合成消辐宁（主属性：智力 I），清除居民体内辐射。', produces:'radaway', baseYield:1, baseTime:22 },
+  gym:      { id:'gym', name:'健身房', icon:'🏋️', color:'#ec4899', cost:180, powerUse:1.2, stat:'S', buildable:true, desc:'居民进驻后自动锻炼并永久提升力量 S / 耐力 E 等级！' },
+  radio:    { id:'radio', name:'无线电室', icon:'📻', color:'#06b6d4', cost:200, powerUse:2.0, stat:'C', buildable:true, desc:'提升幸福度、吸引幸存者，并可呼叫商队紧急空投物资。' },
+  storage:  { id:'storage', name:'仓库', icon:'📦', color:'#b45309', cost:130, powerUse:0.5, stat:'E', buildable:true, desc:'每格提升电力/食物/水源上限 +50，并降低每日自然损耗。', capBonus:50 },
 };
 
 export const WEAPONS: WeaponConfig[] = [
@@ -132,11 +225,11 @@ export const WASTELAND_OUTPOSTS: OutpostConfig[] = [
 ];
 
 export const WASTE_EVENTS: WasteEventConfig[] = [
-  { txt:'在废弃便利店撬开收银机！', caps:[30,70], dmg:[0,0] },
-  { txt:'搜刮旧加油站，捡到瓶盖和罐头。', caps:[22,50], dmg:[2,6] },
-  { txt:'击退野生发光尸鬼，收获满满！', caps:[48,105], dmg:[7,14], gearChance:0.35 },
-  { txt:'在废墟诊所找到一支完好的治疗针！', caps:[12,28], dmg:[0,3], stim:1 },
-  { txt:'遇见废土神秘商人，低价淘到好东西！', caps:[25,55], dmg:[0,0], gearChance:0.45 },
+  { txt:'在废弃便利店撬开收银机，顺手搬出战前罐头！', caps:[30,70], dmg:[0,0], food:[15,35] },
+  { txt:'搜刮旧加油站，捡到瓶盖和密封罐头。', caps:[22,50], dmg:[2,6], food:[15,28] },
+  { txt:'击退野生发光尸鬼，搜出净水滤芯与战利品！', caps:[48,105], dmg:[7,14], gearChance:0.35, water:[15,30] },
+  { txt:'在废墟诊所找到一支完好的治疗针和瓶装水！', caps:[12,28], dmg:[0,3], stim:1, water:[15,25] },
+  { txt:'遇见废土神秘商人，顺手换到一颗核子电池！', caps:[25,55], dmg:[0,0], gearChance:0.45, power:[20,40] },
   { txt:'误入辐射风暴，赶紧躲进报废公交。', caps:[8,20], dmg:[9,16] },
-  { txt:'端掉小型掠夺者营地！', caps:[65,130], dmg:[10,18], gearChance:0.6 },
+  { txt:'端掉小型掠夺者营地，缴获能源与口粮！', caps:[65,130], dmg:[10,18], gearChance:0.6, food:[20,35], power:[20,40] },
 ];

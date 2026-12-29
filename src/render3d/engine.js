@@ -31,9 +31,16 @@ export function createVault3DEngine(THREE, deps) {
     onSyncModalControls,
     onRefreshModalButtons,
     isFpsOpen,
+    isRoomPowered,
     toast,
     sfx,
   } = deps;
+  const checkRoomPowered = (r) => {
+    if (!r) return true;
+    if (r.manualOff) return false;
+    if (typeof isRoomPowered === 'function') return Boolean(isRoomPowered(r));
+    return true;
+  };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const state = new Proxy({}, {
     get(_, prop) { return getState()?.[prop]; },
@@ -873,6 +880,66 @@ export function createVault3DEngine(THREE, deps) {
     }
   }
 
+  function attachRoomBlackoutOverlay3D(built, room, unitW, unitD, isManual) {
+    const rw = (room.width || 1) * unitW;
+    const { h, yMid } = roomCellBounds3D(room.row);
+    const cx = (room.col + (room.width || 1) * 0.5 - COLS * 0.5) * unitW;
+    if (!elev3d._blackoutMatShed) {
+      elev3d._blackoutMatShed = new THREE.MeshBasicMaterial({
+        color: 0x09040a,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      });
+    }
+    if (!elev3d._blackoutMatManual) {
+      elev3d._blackoutMatManual = new THREE.MeshBasicMaterial({
+        color: 0x04070d,
+        transparent: true,
+        opacity: 0.58,
+        depthWrite: false,
+      });
+    }
+    if (!elev3d._emergMatRed) {
+      elev3d._emergMatRed = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.9,
+      });
+    }
+    if (!elev3d._emergMatAmber) {
+      elev3d._emergMatAmber = new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.85,
+      });
+    }
+    const zFront = unitD * 0.47;
+    const dimGeo = getSharedPlaneGeo(THREE, elev3d, Math.max(0.5, rw - 0.14), Math.max(0.5, h - 0.12));
+    const dimMesh = new THREE.Mesh(dimGeo, isManual ? elev3d._blackoutMatManual : elev3d._blackoutMatShed);
+    dimMesh.position.set(cx, yMid, zFront);
+    dimMesh.renderOrder = 6;
+    dimMesh.matrixAutoUpdate = false;
+    dimMesh.updateMatrix();
+    built.obj.add(dimMesh);
+
+    const barW = Math.min(Math.max(0.8, rw * 0.58), rw - 0.4);
+    const barGeo = getSharedBoxGeo(THREE, elev3d, barW, 0.085, 0.08);
+    const barMesh = new THREE.Mesh(barGeo, isManual ? elev3d._emergMatAmber : elev3d._emergMatRed);
+    barMesh.position.set(cx, yMid + h * 0.5 - 0.24, zFront + 0.03);
+    barMesh.renderOrder = 7;
+    built.obj.add(barMesh);
+    built.anims.push({
+      type: 'emergencyPulse',
+      mesh: barMesh,
+      phase: (room.id || 0) * 1.37,
+      isManual,
+      _cx: cx,
+      _cy: yMid,
+      _halfW: rw * 0.5,
+    });
+  }
+
   function isFastTopologyUnchanged(rooms) {
     const prev = elev3d._fastRoomState;
     if (!Array.isArray(prev) || prev.length !== rooms.length) return false;
@@ -880,6 +947,8 @@ export function createVault3DEngine(THREE, deps) {
       const r = rooms[i];
       const p = prev[i];
       const incType = r.incident ? r.incident.type : '';
+      const pwrFlag = checkRoomPowered(r) ? 1 : 0;
+      const manFlag = r.manualOff ? 1 : 0;
       if (
         p.id !== r.id ||
         p.type !== r.type ||
@@ -887,7 +956,9 @@ export function createVault3DEngine(THREE, deps) {
         p.row !== r.row ||
         p.width !== r.width ||
         p.level !== r.level ||
-        p.inc !== incType
+        p.inc !== incType ||
+        p.pwr !== pwrFlag ||
+        p.man !== manFlag
       ) {
         return false;
       }
@@ -907,10 +978,12 @@ export function createVault3DEngine(THREE, deps) {
       width: r.width,
       level: r.level,
       inc: r.incident ? r.incident.type : '',
+      pwr: checkRoomPowered(r) ? 1 : 0,
+      man: r.manualOff ? 1 : 0,
     }));
 
     const adjFlag = r => `${hasAdjacentRoom(r, 'left') ? 1 : 0}${hasAdjacentRoom(r, 'right') ? 1 : 0}`;
-    const sig = rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${adjFlag(r)}`).join('|');
+    const sig = rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${checkRoomPowered(r) ? 1 : 0}:${r.manualOff ? 1 : 0}:${adjFlag(r)}`).join('|');
     if (sig === elev3d.roomSig) return;
     elev3d.roomSig = sig;
 
@@ -950,7 +1023,9 @@ export function createVault3DEngine(THREE, deps) {
     for (const room of rooms) {
       if (room.type === 'elevator') continue;
       activeIds.add(room.id);
-      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${adjFlag(room)}`;
+      const pwrFlag = checkRoomPowered(room) ? 1 : 0;
+      const manFlag = room.manualOff ? 1 : 0;
+      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${pwrFlag}:${manFlag}:${adjFlag(room)}`;
       const existing = elev3d.roomEntries.get(room.id);
       if (existing && existing.key === rKey) continue;
       if (existing) {
@@ -960,6 +1035,9 @@ export function createVault3DEngine(THREE, deps) {
       const built = captureAnims(() => buildRoomMeshByType3D(room, UNIT_W, UNIT_D));
       built.key = rKey;
       built.roomMeta = { id: room.id, row: room.row, col: room.col, width: room.width || 1, type: room.type };
+      if (!pwrFlag && room.type !== 'power' && room.type !== 'door') {
+        attachRoomBlackoutOverlay3D(built, room, UNIT_W, UNIT_D, manFlag === 1);
+      }
       rg.add(built.obj);
       extractAndOptimizeSubtree(built, 0.42);
       elev3d.roomEntries.set(room.id, built);
@@ -1087,6 +1165,14 @@ export function createVault3DEngine(THREE, deps) {
         a.mat.emissiveIntensity = 0.28 + 0.28 * Math.abs(Math.sin(t * 7.5));
       } else if (a.type === 'alarm') {
         a.mesh.visible = Math.sin(t * 10) > -0.2;
+      } else if (a.type === 'emergencyPulse') {
+        if (a.isManual) {
+          a.mesh.visible = Math.sin(t * 2.4 + (a.phase || 0)) > -0.55;
+        } else {
+          const wave = Math.sin(t * 5.8 + (a.phase || 0));
+          const glitch = Math.sin(t * 17.3 + (a.phase || 0)) > 0.72;
+          a.mesh.visible = wave > -0.35 || glitch;
+        }
       }
     }
 

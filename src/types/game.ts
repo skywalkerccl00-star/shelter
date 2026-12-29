@@ -93,6 +93,9 @@ export interface WasteEventConfig {
   dmg: [number, number];
   gearChance?: number;
   stim?: number;
+  food?: [number, number];
+  water?: [number, number];
+  power?: [number, number];
 }
 
 export interface OutpostConfig {
@@ -122,6 +125,7 @@ export interface RoomState {
   ready: boolean;
   rushRisk: number;
   incident: IncidentState | null;
+  manualOff?: boolean;
   [key: string]: unknown;
 }
 
@@ -160,6 +164,12 @@ export interface DwellerState {
   sleeping?: boolean;
   fedTimer?: number;
   restedTimer?: number;
+  missedMeals?: number;
+  mealGraceTimer?: number;
+  mealWindowKey?: string;
+  mealPending?: boolean;
+  starvedHalf?: boolean;
+  recentWasteReturnTimer?: number;
   downed?: boolean;
   downedTimer?: number;
   waste?: WasteState | null;
@@ -188,6 +198,8 @@ export interface GameState {
   day: number;
   dayTime?: number;
   pauseDrain?: boolean;
+  caravanCooldownSec?: number;
+  powerShedLevel?: 0 | 1 | 2 | 3;
   schedules?: unknown[];
   lunchboxes?: number;
   lastSaveTime?: number;

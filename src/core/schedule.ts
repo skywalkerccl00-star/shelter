@@ -24,7 +24,11 @@ export interface ScheduleDef {
   preferredQuartersId?: number | null;
 }
 
-export const ROUTINE_BUFF_DURATION_SEC = 140; // lasts most of a game day after eating/sleeping
+export const DAY_DURATION_SEC = 720; // 12 real minutes per 24h cycle at 1x speed
+export const HOUR_DURATION_SEC = DAY_DURATION_SEC / 24; // 30 real seconds per game hour
+export const MINUTE_DURATION_SEC = HOUR_DURATION_SEC / 60; // 0.5 real seconds per game minute
+export const ROUTINE_BUFF_DURATION_SEC = 560; // ~18.7 game hours after eating/sleeping
+export const MEAL_GRACE_SEC = HOUR_DURATION_SEC; // 1 game hour grace period to arrive at diner
 export const FED_EFFICIENCY_BONUS = 0.10;
 export const RESTED_EFFICIENCY_BONUS = 0.12;
 
@@ -44,8 +48,6 @@ export interface GameClockInfo {
   phaseLabel: string;
   icon: string;
 }
-
-export const DAY_DURATION_SEC = 180; // 3 real minutes per 24h cycle at 1x speed
 
 export const SCHEDULE_ACTIVITIES: Record<ScheduleActivity, ScheduleActivityMeta> = {
   work: {

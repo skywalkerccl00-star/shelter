@@ -17,9 +17,16 @@ import { createSeededRng } from '../core/rng';
 import {
   backfillCodex,
   checkUnlockOutposts,
+  getDwellerMealFood,
+  getDwellerWaterDrainPerHour,
+  getRoomPowerDrainPerHour,
+  getRoomProdPerHour,
   getRoomProductionRate,
+  getStorageSpoilageRate,
   getTypeCounterMult,
+  isRoomPowered,
   resolveOfflineProgress,
+  resolvePowerLoadShedding,
   rollIncident,
   updatePowerOnline,
 } from '../core/rules';
@@ -46,6 +53,8 @@ import {
 } from '../render3d/door-logic';
 import {
   DAY_DURATION_SEC,
+  HOUR_DURATION_SEC,
+  MEAL_GRACE_SEC,
   clockHourToDayTime,
   createCustomSchedule,
   createDefaultSchedules,
@@ -663,4 +672,131 @@ describe('10x12 underground grid expansion & strata', () => {
     expect(span.maxCol).toBe(3);
   });
 });
+
+describe('Hardcore survival resource system', () => {
+  it('aligns 12-min day clock constants and 1h meal grace window', () => {
+    expect(DAY_DURATION_SEC).toBe(720);
+    expect(HOUR_DURATION_SEC).toBe(30);
+    expect(ROUTINE_BUFF_DURATION_SEC).toBe(560);
+    expect(MEAL_GRACE_SEC).toBe(30);
+  });
+
+  it('scales room power drain by level, occupancy, strata, width, pressure, and manual breaker', () => {
+    const r1 = { id: 1, type: 'science', row: 1, col: 0, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 18, rushCool: 0 };
+    const r2 = { ...r1, level: 2 };
+    const r3 = { ...r1, level: 3 };
+    const d1 = getRoomPowerDrainPerHour(r1, 1);
+    const d2 = getRoomPowerDrainPerHour(r2, 1);
+    const d3 = getRoomPowerDrainPerHour(r3, 1);
+    expect(d1).toBeLessThan(d2);
+    expect(d2).toBeLessThan(d3);
+
+    // Standby < Full
+    expect(getRoomPowerDrainPerHour(r1, 0)).toBeLessThan(d1);
+    // Loam < Shale < Basalt
+    expect(getRoomPowerDrainPerHour({ ...r1, row: 1 }, 1)).toBeLessThan(getRoomPowerDrainPerHour({ ...r1, row: 5 }, 1));
+    expect(getRoomPowerDrainPerHour({ ...r1, row: 5 }, 1)).toBeLessThan(getRoomPowerDrainPerHour({ ...r1, row: 9 }, 1));
+    // Manual breaker drops drain to 0
+    expect(getRoomPowerDrainPerHour({ ...r1, manualOff: true }, 2)).toBe(0);
+    // Width merge discount: 2 cells < 2x 1 cell
+    expect(getRoomPowerDrainPerHour({ ...r1, width: 2 }, 1)).toBeLessThan(d1 * 2);
+    // Water plant full-pressure halving
+    const wp = { ...r1, type: 'water' };
+    expect(getRoomPowerDrainPerHour(wp, 1, { waterFull: true })).toBeCloseTo(getRoomPowerDrainPerHour(wp, 1) * 0.5, 5);
+  });
+
+  it('enforces tiered power load-shedding hysteresis and power plant cold start', () => {
+    expect(resolvePowerLoadShedding(0, 100, 300)).toBe(0); // 33%
+    expect(resolvePowerLoadShedding(0, 40, 300)).toBe(1);  // 13.3% -> shed P3
+    expect(resolvePowerLoadShedding(1, 55, 300)).toBe(1);  // 18.3% < 20% hysteresis holds
+    expect(resolvePowerLoadShedding(1, 65, 300)).toBe(0);  // 21.7% recovers P3
+    expect(resolvePowerLoadShedding(1, 10, 300)).toBe(2);  // 3.3% -> shed P2
+    expect(resolvePowerLoadShedding(2, 30, 300)).toBe(2);  // 10% < 12% holds
+    expect(resolvePowerLoadShedding(2, 1, 300)).toBe(3);   // blackout
+    expect(resolvePowerLoadShedding(3, 20, 300)).toBe(3);  // < max(8, 24) holds
+    expect(resolvePowerLoadShedding(3, 30, 300)).toBe(2);  // >= 24 wakes P1, holds P2 (<12%)
+
+    const powerRoom = { id: 1, type: 'power', row: 1, col: 0, width: 2, level: 1, progress: 0, ready: false, incident: null, rushRisk: 18, rushCool: 0 };
+    const dinerRoom = { ...powerRoom, id: 2, type: 'diner' };
+    const gymRoom = { ...powerRoom, id: 3, type: 'gym' };
+    expect(isRoomPowered(powerRoom, 3)).toBe(true); // cold start
+    expect(isRoomPowered(dinerRoom, 3)).toBe(false); // P1 shed
+    expect(isRoomPowered(dinerRoom, 2)).toBe(true);
+    expect(isRoomPowered(gymRoom, 1)).toBe(false); // P3 shed
+    expect(isRoomPowered({ ...dinerRoom, manualOff: true }, 0)).toBe(false);
+  });
+
+  it('computes meal food, water drain, and storage spoilage accurately', () => {
+    const baseDweller = makeSampleState().dwellers[0];
+    const powerRm = { id: 1, type: 'power', row: 1, col: 0, width: 2, level: 2, progress: 0, ready: false, incident: null, rushRisk: 18, rushCool: 0 };
+    const quartersRm = { ...powerRm, type: 'quarters' };
+    const basaltRm = { ...powerRm, row: 9 };
+
+    // Heavy > Standard > Light, Lv.3 diner saves food
+    expect(getDwellerMealFood(baseDweller, powerRm, 2)).toBeCloseTo(15, 3);
+    expect(getDwellerMealFood(baseDweller, quartersRm, 2)).toBeCloseTo(9, 3);
+    expect(getDwellerMealFood(baseDweller, powerRm, 3)).toBeLessThan(getDwellerMealFood(baseDweller, powerRm, 1));
+    // T-45 power armor +10%
+    expect(getDwellerMealFood({ ...baseDweller, outfit: 'power' }, powerRm, 2)).toBeCloseTo(16.5, 3);
+
+    // Water drain multipliers
+    expect(getDwellerWaterDrainPerHour({ ...baseDweller, sleeping: true }, quartersRm)).toBeCloseTo(0.45, 3);
+    expect(getDwellerWaterDrainPerHour(baseDweller, basaltRm)).toBeGreaterThan(getDwellerWaterDrainPerHour(baseDweller, powerRm));
+
+    // Storage spoilage by max storage room level
+    expect(getStorageSpoilageRate([])).toBe(0.03);
+    expect(getStorageSpoilageRate([{ ...powerRm, type: 'storage', level: 2 }])).toBe(0.015);
+    expect(getStorageSpoilageRate([{ ...powerRm, type: 'storage', level: 3 }])).toBe(0);
+  });
+
+  it('hits 1.10x–1.30x daily surplus ratios for 16-dweller benchmark facilities', () => {
+    const makeWorkers = (roomId: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        ...makeSampleState().dwellers[0],
+        id: roomId * 10 + i,
+        roomId,
+        outfit: 'vault',
+        pet: 'none',
+        other: 'none',
+        downed: false,
+        special: { S: 6, P: 6, E: 6, C: 6, I: 6, A: 6, L: 6 },
+      }));
+
+    const powerRm = { id: 1, type: 'power', row: 1, col: 0, width: 2, level: 2, progress: 0, ready: false, incident: null, rushRisk: 18, rushCool: 0 };
+    const waterRm = { ...powerRm, id: 2, type: 'water' };
+    const dinerRm = { ...powerRm, id: 3, type: 'diner' };
+
+    const powerDayProd = getRoomProdPerHour(powerRm, makeWorkers(1, 4)) * 10;
+    const waterDayProd = getRoomProdPerHour(waterRm, makeWorkers(2, 4)) * 10;
+    const foodDayProd = getRoomProdPerHour(dinerRm, makeWorkers(3, 4)) * 10;
+
+    // Benchmark daily drains from PRD 4.5 (422.5 / 416.0 / 451.0)
+    expect(powerDayProd / 422.5).toBeGreaterThanOrEqual(1.10);
+    expect(powerDayProd / 422.5).toBeLessThanOrEqual(1.30);
+    expect(foodDayProd / 416.0).toBeGreaterThanOrEqual(1.10);
+    expect(foodDayProd / 416.0).toBeLessThanOrEqual(1.30);
+    expect(waterDayProd / 451.0).toBeGreaterThanOrEqual(1.10);
+    expect(waterDayProd / 451.0).toBeLessThanOrEqual(1.30);
+  });
+
+  it('stops offline resource deficit cleanly at the 15% safety floor with zero damage', () => {
+    const s = makeSampleState();
+    s.pauseDrain = false;
+    s.power = 120;
+    s.food = 80;
+    s.water = 45;
+    // Remove workers so net flow is strictly negative
+    s.dwellers = s.dwellers.filter(d => d.status === 'vault').map(d => ({ ...d, roomId: s.rooms[0].id, homeRoomId: s.rooms[0].id }));
+    const nowMs = s.lastSaveTime! + OFFLINE_MAX_SEC * 1000;
+    const report = resolveOfflineProgress(s, nowMs, createSeededRng(7));
+    expect(report).not.toBeNull();
+    // Safety floor is 15% of maxR: power max = 180 -> 27, food max = 100 -> 15, water max = 50 -> 7.5
+    expect(s.power).toBeCloseTo(180 * 0.15, 3);
+    expect(s.food).toBeCloseTo(100 * 0.15, 3);
+    expect(s.water).toBeCloseTo(50 * 0.15, 3);
+    expect(s.dwellers[0].hp).toBe(100);
+    expect(s.dwellers[0].rad).toBe(0);
+  });
+});
+
 

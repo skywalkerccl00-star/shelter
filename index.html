@@ -24,15 +24,15 @@
   <div id="topbar">
     <div class="res-group">
       <div class="res-pill clickable" id="pillPower" data-res="power" role="button" tabindex="0" title="点击查看电力详情">
-        <div class="res-top"><span class="ico-amber" data-vt-icon="bolt"></span><span class="res-val"><span id="txtPower">85/120</span><span class="res-rate" id="ratePower">+0.0/s</span></span></div>
+        <div class="res-top"><span class="ico-amber" data-vt-icon="bolt"></span><span class="res-val"><span id="txtPower">85/120</span><span class="res-rate" id="ratePower">+0.0/h</span></span></div>
         <div class="res-bar"><div class="res-fill fill-power" id="barPower" style="width:70%"></div></div>
       </div>
       <div class="res-pill clickable" id="pillFood" data-res="food" role="button" tabindex="0" title="点击查看食物详情">
-        <div class="res-top"><span class="ico-food" data-vt-icon="utensils"></span><span class="res-val"><span id="txtFood">75/100</span><span class="res-rate" id="rateFood">+0.0/s</span></span></div>
+        <div class="res-top"><span class="ico-food" data-vt-icon="utensils"></span><span class="res-val"><span id="txtFood">75/100</span><span class="res-rate" id="rateFood">+0.0/h</span></span></div>
         <div class="res-bar"><div class="res-fill fill-food" id="barFood" style="width:75%"></div></div>
       </div>
       <div class="res-pill clickable" id="pillWater" data-res="water" role="button" tabindex="0" title="点击查看水源详情">
-        <div class="res-top"><span class="ico-water" data-vt-icon="droplet"></span><span class="res-val"><span id="txtWater">75/100</span><span class="res-rate" id="rateWater">+0.0/s</span></span></div>
+        <div class="res-top"><span class="ico-water" data-vt-icon="droplet"></span><span class="res-val"><span id="txtWater">75/100</span><span class="res-rate" id="rateWater">+0.0/h</span></span></div>
         <div class="res-bar"><div class="res-fill fill-water" id="barWater" style="width:75%"></div></div>
       </div>
     </div>
@@ -47,7 +47,7 @@
     <div class="top-actions">
       <button class="icon-btn danger-pulse" id="btnIncidentAlert" style="display:none" title="点击定位突发灾害房间"><span data-vt-icon="alert"></span><span id="txtIncidentCount">1</span></button>
       <button class="icon-btn" id="btnMap" title="避难所楼层地图" style="color:#7dd3fc"><span data-vt-icon="map"></span></button>
-      <button class="icon-btn" id="btnSpeed" title="切换速度">1x</button>
+      <button class="icon-btn" id="btnSpeed" title="切换速度：1×=12min/天 · 2×=6min/天 · 3×=4min/天">1x</button>
       <button class="icon-btn" id="btnObserver" title="纯享观察模式（隐藏界面）"><span data-vt-icon="eye"></span></button>
       <button class="icon-btn" id="btnSysMenu" title="声音、横竖屏与调试"><span data-vt-icon="gear"></span></button>
     </div>
@@ -405,6 +405,46 @@
         1. 点击 Safari 底部工具栏的 <b>分享</b> 按钮。<br />
         2. 向下滑动并选择 <b>添加到主屏幕</b>。<br />
         3. 从主屏幕图标打开即可全屏离线游玩。
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified Power Grid & Survival Overview Modal -->
+  <div class="modal-backdrop" id="powerGridModal">
+    <div class="modal-card pg-modal-card">
+      <div class="insp-head" style="margin-bottom:4px">
+        <div class="insp-title"><span data-vt-icon="bolt"></span> 电网与生存总览</div>
+        <button class="insp-close" id="btnClosePowerGrid">×</button>
+      </div>
+      <div class="pg-summary" id="pgSummary"></div>
+      <div class="pg-actions" id="pgActions">
+        <button type="button" class="insp-btn warn" id="btnPgShedP3">一键拉闸 P3</button>
+        <button type="button" class="insp-btn" id="btnPgAllOn">全部合闸</button>
+        <button type="button" class="insp-btn" id="btnPgOpenDebug"><span data-vt-icon="flask"></span> 调试开关</button>
+      </div>
+      <div class="pg-list" id="pgRoomList"></div>
+    </div>
+  </div>
+
+  <!-- New Game Difficulty Selection Modal -->
+  <div class="modal-backdrop" id="difficultyModal">
+    <div class="modal-card diff-modal-card">
+      <div class="insp-head" style="margin-bottom:6px">
+        <div class="insp-title"><span data-vt-icon="shield"></span> 选择避难所模式</div>
+        <button class="insp-close" id="btnCloseDifficulty">×</button>
+      </div>
+      <div class="insp-desc" style="margin-bottom:10px">可在游戏内「调试面板」随时切换资源流逝开关。</div>
+      <div class="diff-grid">
+        <button type="button" class="diff-card" id="btnDiffCasual">
+          <div class="diff-title"><span data-vt-icon="snowflake"></span> 休闲建造模式</div>
+          <div class="diff-badge casual">默认推荐</div>
+          <div class="diff-desc">暂停电力、食物、水源自然消耗，无饥饿掉血与限电停摆，适合轻松扩建与探索。</div>
+        </button>
+        <button type="button" class="diff-card hardcore" id="btnDiffHardcore">
+          <div class="diff-title"><span data-vt-icon="bolt"></span> 硬核生存模式</div>
+          <div class="diff-badge hardcore">高张力挑战</div>
+          <div class="diff-desc">开启实时电/水收支流、餐厅用餐扣粮与 1h 宽限、P0–P3 分级拉闸及仓储每日损耗。</div>
+        </button>
       </div>
     </div>
   </div>
