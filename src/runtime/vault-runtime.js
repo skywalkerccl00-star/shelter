@@ -2436,11 +2436,48 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   const _inlineVisBounds = { minX: -30, maxX: 30, minY: -40, maxY: 20 };
   const _fpsLampDesc = { x: 0, y: 0, z: 0, color: 0xfffbeb, intensity: 0.34, distance: 8.5, decay: 1.5 };
 
+  let _appViewportW = 800;
+  let _appViewportH = 600;
+  const _isIOSDevice = typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+  const isStandalonePWA = () => {
+    try {
+      return (
+        window.matchMedia?.('(display-mode: standalone)')?.matches === true ||
+        window.navigator?.standalone === true
+      );
+    } catch {
+      return false;
+    }
+  };
+
   function syncViewportVars() {
     const app = document.getElementById('app');
     if (!app) return;
-    const vw = document.documentElement.clientWidth || window.innerWidth || 800;
-    const vh = document.documentElement.clientHeight || window.innerHeight || 600;
+    const vv = window.visualViewport;
+    let vw = Math.max(
+      window.innerWidth || 0,
+      document.documentElement.clientWidth || 0,
+      vv ? Math.round(vv.width) : 0,
+    ) || 800;
+    let vh = Math.max(
+      window.innerHeight || 0,
+      document.documentElement.clientHeight || 0,
+      vv ? Math.round(vv.height) : 0,
+    ) || 600;
+
+    // On iOS standalone PWA in portrait, WebKit can under-report clientHeight/innerHeight by the
+    // home-indicator safe area (~34-60px), leaving a blank strip at the bottom of the rotated app.
+    if (_isIOSDevice && isStandalonePWA() && vh > vw && window.screen) {
+      const scrW = Math.min(window.screen.width || 0, window.screen.height || 0);
+      const scrH = Math.max(window.screen.width || 0, window.screen.height || 0);
+      if (scrW > 0 && scrH > scrW) {
+        if (vh < scrH) vh = scrH;
+        if (vw < scrW) vw = scrW;
+      }
+    }
+
+    _appViewportW = vw;
+    _appViewportH = vh;
     app.style.setProperty('--app-vw', `${vw}px`);
     app.style.setProperty('--app-vh', `${vh}px`);
   }
@@ -5266,7 +5303,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   let isRotated = false;
   const getCanvasPos = e => {
     if (isRotated) {
-      const vw = window.innerWidth;
+      const vw = _appViewportW || window.innerWidth;
       const topH = document.getElementById('topbar').offsetHeight || 0;
       return { x: e.clientY, y: (vw - e.clientX) - topH };
     }
@@ -6469,12 +6506,24 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
     scheduleNextFrame();
   }
-  window.addEventListener('resize', () => {
+  function handleViewportChange() {
     syncViewportVars();
     if (window.innerHeight > window.innerWidth && !userManuallySetOrientation) setLandscapeMode(true);
     else if (window.innerWidth >= window.innerHeight && isRotated) setLandscapeMode(false);
     resize();
     updateUI();
+  }
+  window.addEventListener('resize', handleViewportChange);
+  window.addEventListener('orientationchange', () => {
+    setTimeout(handleViewportChange, 120);
+  });
+  window.addEventListener('pageshow', () => {
+    setTimeout(handleViewportChange, 80);
+  });
+  window.visualViewport?.addEventListener('resize', () => {
+    if (_isIOSDevice && isStandalonePWA()) {
+      handleViewportChange();
+    }
   });
   let userManuallySetOrientation = false;
 
@@ -6950,6 +6999,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     ensureCodex(); updateCodexBadge();
     initElev3D();
     resize(); updateUI(); render();
+    // Re-settle viewport metrics shortly after boot on iOS standalone PWAs
+    if (_isIOSDevice && isStandalonePWA()) {
+      setTimeout(() => { syncViewportVars(); resize(); updateUI(); }, 180);
+      setTimeout(() => { syncViewportVars(); resize(); updateUI(); }, 500);
+    }
     if (rafId) cancelAnimationFrame(rafId);
     lastT = performance.now();
     rafId = requestAnimationFrame(loop);

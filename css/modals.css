@@ -121,10 +121,19 @@
   #app.force-landscape .fps-pill-btn { padding: 4px 7px; font-size: 10.5px; }
   #app.force-landscape #fpsRoomStrip,
   #app.force-landscape #fpsElevBar {
-    left: 132px; right: 18px; margin: 0; width: auto; max-width: calc(100% - 150px);
+    left: calc(max(14px, env(safe-area-inset-top)) + 122px);
+    right: max(18px, env(safe-area-inset-bottom));
+    margin: 0;
+    width: auto;
+    max-width: calc(100% - max(14px, env(safe-area-inset-top)) - max(18px, env(safe-area-inset-bottom)) - 122px);
   }
-  #app.force-landscape #fpsTopHud { left: 18px; right: 18px; top: 8px; }
-  #app.force-landscape #fpsMovePad { left: 14px; bottom: 10px; }
+  #app.force-landscape #fpsTopHud {
+    left: max(18px, env(safe-area-inset-top));
+    right: max(18px, env(safe-area-inset-bottom));
+    top: 8px;
+  }
+  #app.force-landscape #fpsMovePad { left: max(14px, env(safe-area-inset-top)); bottom: 10px; }
+  #app.force-landscape #fpsLookPad { right: max(14px, env(safe-area-inset-bottom)); bottom: 10px; }
 
 
   /* Vault Schematic Map Modal */

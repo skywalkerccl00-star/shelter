@@ -28,8 +28,12 @@
   }
 
   html, body {
+    position: fixed;
+    inset: 0;
     margin: 0; padding: 0;
     width: 100%; height: 100%;
+    min-height: 100dvh;
+    min-height: -webkit-fill-available;
     overflow: hidden;
     background: var(--bg);
     color: var(--text);
@@ -67,29 +71,45 @@
   .vt-gear-spin { animation: vt-spin 12s linear infinite; }
 
   #app { display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; transition: transform 0.2s ease; }
+  /* Anchor rotated portrait-to-landscape shell at physical (0,0) so iOS standalone PWA never leaves a bottom blank strip */
   #app.force-landscape {
     position: fixed;
+    top: 0;
+    left: 0;
     width: var(--app-vh, 100dvh);
     height: var(--app-vw, 100dvw);
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%) rotate(90deg);
-    transform-origin: center center;
+    transform-origin: top left;
+    transform: translateX(var(--app-vw, 100dvw)) rotate(90deg);
+    transition: none;
   }
-  /* Mobile landscape safe margins & anti-clipping for rotated/notch displays */
+  /* Mobile rotated safe margins: background/gold borders stay edge-to-edge while controls clear Dynamic Island (left) & Home bar (right) */
   #app.force-landscape #topbar {
-    padding: 3px max(16px, env(safe-area-inset-bottom)) 3px max(16px, env(safe-area-inset-top));
+    padding: 3px max(18px, env(safe-area-inset-bottom)) 3px max(18px, env(safe-area-inset-top));
     gap: 4px;
   }
   #app.force-landscape #bottombar {
-    max-height: 42px;
-    padding: 3px max(16px, env(safe-area-inset-bottom)) 3px max(16px, env(safe-area-inset-top));
+    max-height: 44px;
+    padding: 3px max(18px, env(safe-area-inset-bottom)) 3px max(18px, env(safe-area-inset-top));
     gap: 4px;
   }
   #app.force-landscape .res-pill { min-width: 74px; padding: 2px 6px; }
   #app.force-landscape .stat-chip { padding: 3px 6px; font-size: 10.5px; }
   #app.force-landscape .tool-btn { padding: 4px 7px; font-size: 11px; }
-  #app.force-landscape #questMini { left: max(18px, env(safe-area-inset-top)); }
+  #app.force-landscape #questMini {
+    left: max(18px, env(safe-area-inset-top));
+    max-width: calc(100% - max(18px, env(safe-area-inset-top)) - max(18px, env(safe-area-inset-bottom)));
+  }
+  #app.force-landscape #zoomControls { right: max(18px, env(safe-area-inset-bottom)); }
+  #app.force-landscape #btnExitObserver { top: 10px; right: max(18px, env(safe-area-inset-bottom)); }
+  #app.force-landscape #resPopover { left: max(12px, env(safe-area-inset-top)); }
+  #app.force-landscape .sys-menu { right: max(12px, env(safe-area-inset-bottom)); }
+  #app.force-landscape .view-menu { left: max(12px, env(safe-area-inset-top)); }
+  #app.force-landscape #inspector { right: max(14px, env(safe-area-inset-bottom)); }
+  #app.force-landscape #buildDrawer {
+    left: max(14px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-bottom));
+  }
+  #app.force-landscape #offlineBanner { left: max(14px, env(safe-area-inset-top)); bottom: 50px; }
   #app.force-landscape .dock-right { max-width: 34%; overflow: hidden; }
   #app.force-landscape #doorAlert { max-width: 116px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @media (max-height: 500px), (max-width: 900px) {
