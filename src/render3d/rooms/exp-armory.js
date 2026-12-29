@@ -332,10 +332,6 @@ export function createArmory3D(THREE, ctx) {
           map: hazardStripeTex, roughness: 0.65, metalness: 0.1,
           polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
         }),
-        purpleFloor: new THREE.MeshBasicMaterial({
-          color: 0x9333ea, transparent: true, opacity: 0.34,
-          polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
-        }),
         glassShield: new THREE.MeshStandardMaterial({
           color: 0xcbd5e1, transparent: true, opacity: 0.35, roughness: 0.18, metalness: 0.1, depthWrite: false
         })
@@ -616,28 +612,6 @@ export function createArmory3D(THREE, ctx) {
         return g;
       }
 
-      function buildPartitionMarker(xCenter) {
-        const g = new THREE.Group();
-        const strip = new THREE.Mesh(new THREE.PlaneGeometry(SPEC.wallThick, SPEC.depth), mats.purpleFloor);
-        strip.rotation.x = -Math.PI / 2;
-        strip.position.set(xCenter, SPEC.dividerY, SPEC.depth / 2);
-        strip.renderOrder = 1;
-        g.add(strip);
-
-        const lineGeo = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, 0.02, 0.02),
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, 0.02, SPEC.depth),
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, SPEC.clearH, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, SPEC.clearH, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, 0.02, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, 0.02, 0.02)
-        ]);
-        const line = new THREE.Line(lineGeo, new THREE.LineDashedMaterial({ color: 0xa855f7, dashSize: 0.18, gapSize: 0.12 }));
-        line.computeLineDistances();
-        g.add(line);
-        return g;
-      }
-
       function buildRefHuman() {
         const g = new THREE.Group();
         const bodyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65, metalness: 0.1 });
@@ -729,7 +703,6 @@ export function createArmory3D(THREE, ctx) {
           /* refHuman omitted in Vault 42 */
         } else if (cfg.cells === 2) {
           // ■ 2格（军械库与体能区）
-          root.add(buildPartitionMarker(4.125));
           const midHazard = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.010, 3.2), mats.hazard);
           midHazard.position.set(4.125, SPEC.hazardLineY, 2.00);
           midHazard.renderOrder = 3;
@@ -764,8 +737,6 @@ export function createArmory3D(THREE, ctx) {
           /* refHuman omitted in Vault 42 */
         } else {
           // ■ 3格（综合战术射击训练中心）
-          root.add(buildPartitionMarker(4.125));
-          root.add(buildPartitionMarker(8.625));
 
           const access = buildAccessPanel(); access.position.set(0.025, 1.48, 1.25);
           root.add(access);

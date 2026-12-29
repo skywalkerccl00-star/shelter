@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BACKUP_KEYS,
   COLS,
+  ENEMY_CODEX,
   LEGACY_SAVE_KEY,
   OFFLINE_MAX_SEC,
   PRE_MIGRATION_KEY,
@@ -9,6 +10,7 @@ import {
   SAVE_KEY,
   SCHEMA_VERSION,
   VISIBLE_ROWS,
+  WORKSHOP_RECIPES,
   getStrataForRow,
 } from '../core/config';
 import { EventBus } from '../core/event-bus';
@@ -17,9 +19,11 @@ import { createSeededRng } from '../core/rng';
 import {
   backfillCodex,
   checkUnlockOutposts,
+  computeHourlyResourceProfile,
   computeRadioGachaOdds,
   createDefaultRadioGacha,
   getBtcExchangeRate,
+  getCombatStats,
   getDataCenterComputePerHour,
   getDinerRawFoodRatio,
   getDwellerMealFood,
@@ -34,11 +38,14 @@ import {
   getStorageSpoilageRate,
   getTypeCounterMult,
   getWeaponAmmoKind,
+  getWorkshopMissingCostInfo,
   isRoomPowered,
   resolveOfflineProgress,
   resolvePowerLoadShedding,
   rollIncident,
   rollRadioGachaOutcome,
+  stepLinearHorizontalMotion,
+  unlockEnemyCodex,
   updatePowerOnline,
 } from '../core/rules';
 import {
@@ -623,23 +630,29 @@ describe('24-hour clock & ONI schedule system', () => {
     expect(ensureSchedules(null).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('honors per-schedule preferred diner/quarters and falls back safely', () => {
+  it('honors per-schedule preferred diner/bathhouse/quarters and falls back safely', () => {
     const rooms = [
       { id: 1, type: 'power', row: 1, col: 0, width: 2 },
       { id: 2, type: 'diner', row: 1, col: 2, width: 1 },
       { id: 3, type: 'diner', row: 4, col: 2, width: 1 },
       { id: 4, type: 'quarters', row: 2, col: 1, width: 2 },
       { id: 5, type: 'quarters', row: 5, col: 1, width: 2 },
+      { id: 6, type: 'bathhouse', row: 2, col: 3, width: 1 },
+      { id: 7, type: 'bathhouse', row: 5, col: 3, width: 1 },
     ];
     expect(resolveTargetRoomForActivity('eat', rooms, 1, null, { preferredDinerId: 3 })).toBe(3);
+    expect(resolveTargetRoomForActivity('bathe', rooms, 1, null, { preferredBathhouseId: 7 })).toBe(7);
     expect(resolveTargetRoomForActivity('sleep', rooms, 1, null, { preferredQuartersId: 5 })).toBe(5);
     expect(resolveTargetRoomForActivity('rest', rooms, 1, null, { preferredQuartersId: 5 })).toBe(5);
     // Deleted or wrong-type preferred IDs fall back to first available matching room
     expect(resolveTargetRoomForActivity('eat', rooms, 1, null, { preferredDinerId: 999 })).toBe(2);
+    expect(resolveTargetRoomForActivity('bathe', rooms, 1, null, { preferredBathhouseId: 999 })).toBe(6);
+    expect(resolveTargetRoomForActivity('bathe', rooms, 1, null, { preferredBathhouseId: 4 })).toBe(6);
     expect(resolveTargetRoomForActivity('sleep', rooms, 1, null, { preferredQuartersId: 2 })).toBe(4);
     // Schedule normalization preserves valid room preferences
-    const norm = ensureSchedules([{ id: 's1', name: 'A组', blocks: [], preferredDinerId: 3, preferredQuartersId: 5 }]);
+    const norm = ensureSchedules([{ id: 's1', name: 'A组', blocks: [], preferredDinerId: 3, preferredBathhouseId: 7, preferredQuartersId: 5 }]);
     expect(norm[0].preferredDinerId).toBe(3);
+    expect(norm[0].preferredBathhouseId).toBe(7);
     expect(norm[0].preferredQuartersId).toBe(5);
   });
 
@@ -1004,6 +1017,197 @@ describe('Phase 3+4 Expansion: Industrial Rooms, Ammo Split, BTC & Offline Settl
     expect(report!.gains.btc || 0).toBeGreaterThan(0);
   });
 });
+
+describe('PRD1 Bugfix & Motion Polish', () => {
+  it('preserves tiny per-frame BTC mining increments without rounding underflow', () => {
+    const s = makeSampleState();
+    const worker = {
+      ...s.dwellers[0],
+      id: 201,
+      status: 'vault' as const,
+      roomId: 60,
+      downed: false,
+      detained: false,
+      outfit: 'vault',
+      special: { S: 3, P: 3, E: 3, C: 3, I: 5, A: 3, L: 3 },
+    };
+    const mn = { id: 60, type: 'mining', row: 2, col: 2, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, mode: 'full' };
+    const rate = getMiningBtcPerHour(mn, [worker], { overheat: true });
+    expect(rate).toBeCloseTo(0.0002 * 1.2 * 0.45, 8);
+    expect(rate).not.toBe(Math.round(rate * 100000) / 100000);
+
+    // Simulate 3,600 frames at 60 FPS (60 real seconds = 2 game hours at 30s/hour)
+    const normalRate = getMiningBtcPerHour(mn, [worker]);
+    let btc = 0;
+    const sdt = 1 / 60;
+    for (let i = 0; i < 3600; i++) {
+      btc = Math.max(0, btc + (normalRate / HOUR_DURATION_SEC) * sdt);
+    }
+    expect(btc).toBeCloseTo(normalRate * 2, 7);
+    expect(btc).toBeGreaterThan(0.0004);
+  });
+
+  it('reports exact workshop missing cost details, near-ready state, and lock/power/worker causes', () => {
+    const r556 = WORKSHOP_RECIPES.find(r => r.id === 'ammo556');
+    expect(r556).toBeDefined();
+
+    const near = getWorkshopMissingCostInfo(r556, {
+      roomLevel: 2,
+      roomWidth: 1,
+      powered: true,
+      workerCount: 1,
+      materials: { scrapMetal: 1.6, recycledPlastic: 0.8 },
+      caps: 0,
+      btc: 0,
+    });
+    expect(near.canAfford).toBe(false);
+    expect(near.canCraft).toBe(false);
+    expect(near.nearReady).toBe(true);
+    expect(near.reasonKind).toBe('materials');
+    expect(near.shortText).toBe('缺 金属 0.4 · 塑料 0.2');
+
+    const lv1Locked = getWorkshopMissingCostInfo(r556, {
+      roomLevel: 1,
+      roomWidth: 1,
+      powered: true,
+      workerCount: 1,
+      materials: { scrapMetal: 5, recycledPlastic: 5 },
+    });
+    expect(lv1Locked.locked).toBe(true);
+    expect(lv1Locked.reasonKind).toBe('level');
+    expect(lv1Locked.shortText).toBe('需车间 Lv.2');
+
+    const unpowered = getWorkshopMissingCostInfo(r556, {
+      roomLevel: 2,
+      roomWidth: 1,
+      powered: false,
+      workerCount: 1,
+      materials: { scrapMetal: 5, recycledPlastic: 5 },
+    });
+    expect(unpowered.reasonKind).toBe('power');
+    expect(unpowered.shortText).toBe('已限电/断电');
+
+    const noWorkers = getWorkshopMissingCostInfo(r556, {
+      roomLevel: 2,
+      roomWidth: 1,
+      powered: true,
+      workerCount: 0,
+      materials: { scrapMetal: 2, recycledPlastic: 1 },
+    });
+    expect(noWorkers.canAfford).toBe(true);
+    expect(noWorkers.canCraft).toBe(false);
+    expect(noWorkers.reasonKind).toBe('workers');
+    expect(noWorkers.shortText).toBe('需驻守居民');
+
+    const ready = getWorkshopMissingCostInfo(r556, {
+      roomLevel: 2,
+      roomWidth: 1,
+      powered: true,
+      workerCount: 1,
+      materials: { scrapMetal: 2, recycledPlastic: 1 },
+    });
+    expect(ready.canCraft).toBe(true);
+    expect(ready.reasonKind).toBe('ok');
+  });
+
+  it('steps horizontal dweller travel at constant linear velocity without deceleration slide', () => {
+    let x = 100;
+    let dir = 1;
+    const speedPx = 60;
+    const sdt = 1 / 30; // 2 px per tick
+    const steps: number[] = [];
+
+    for (let i = 0; i < 6; i++) {
+      const res = stepLinearHorizontalMotion(x, 220, speedPx, sdt, dir);
+      x = res.x;
+      dir = res.dir;
+      steps.push(res.stepDist);
+      expect(res.moving).toBe(true);
+    }
+    expect(steps[0]).toBeCloseTo(2, 6);
+    expect(steps[steps.length - 1]).toBeCloseTo(steps[0], 6);
+
+    const snap = stepLinearHorizontalMotion(219.2, 220, speedPx, sdt, 1);
+    expect(snap.x).toBe(220);
+    expect(snap.moving).toBe(false);
+    expect(snap.stepDist).toBeCloseTo(0.8, 6);
+  });
+});
+
+describe('UI-07 / UI-08 / UI-10 Core Extensions', () => {
+  it('computes melee/ranged classification and agility-scaled attack speed capped at +45%', () => {
+    const base = makeSampleState().dwellers[0];
+    const meleeLowA = getCombatStats({
+      ...base,
+      weapon: 'hammer',
+      outfit: 'vault',
+      special: { ...base.special, A: 1 },
+    });
+    expect(meleeLowA.rangeType).toBe('近战');
+    expect(meleeLowA.atkSpeed).toBeCloseTo(0.65, 2);
+
+    const rangedHighA = getCombatStats({
+      ...base,
+      weapon: 'laser',
+      outfit: 'vault',
+      special: { ...base.special, A: 10 },
+    });
+    expect(rangedHighA.rangeType).toBe('远程');
+    // A=10 => (10-1)*0.035 = 0.315 => 1.35 * 1.315 = 1.77525 -> 1.78
+    expect(rangedHighA.atkSpeed).toBeCloseTo(1.78, 2);
+
+    const agileCapped = getCombatStats({
+      ...base,
+      weapon: 'pistol',
+      outfit: 'ranger', // +2 A -> effective A >= 15 => capped at +45%
+      special: { ...base.special, A: 15 },
+    });
+    expect(agileCapped.atkSpeed).toBeCloseTo(Math.round(1.15 * 1.45 * 100) / 100, 2);
+  });
+
+  it('defines all 5 enemy codex entries, migrates codex.enemy safely, and unlocks idempotently', () => {
+    expect(ENEMY_CODEX.map(e => e.id)).toEqual(['raider', 'raider_elite', 'roach', 'fire', 'ghoul']);
+
+    const s = makeSampleState();
+    delete s.codex;
+    const migrated = migrateSaveState(s, 4);
+    expect(Array.isArray(migrated.codex?.enemy)).toBe(true);
+    expect(migrated.codex?.enemy).toEqual([]);
+
+    expect(unlockEnemyCodex(migrated, 'raider')).toBe(true);
+    expect(unlockEnemyCodex(migrated, 'raider')).toBe(false);
+    expect(unlockEnemyCodex(migrated, 'ghoul')).toBe(true);
+    expect(migrated.codex?.enemy).toEqual(['raider', 'ghoul']);
+  });
+
+  it('computes 24-hour resource flow buckets with work surpluses and 07/19 meal peaks', () => {
+    const s = makeSampleState();
+    s.schedules = createDefaultSchedules();
+    const powerRoom = s.rooms.find(r => r.type === 'power')!;
+    const dinerRoom = s.rooms.find(r => r.type === 'diner')!;
+    s.rooms.push({ id: 4, type: 'water', row: 1, col: 4, width: 1, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null });
+    s.dwellers = [
+      { ...s.dwellers[0], id: 101, roomId: powerRoom.id, homeRoomId: powerRoom.id, scheduleId: 'default' },
+      { ...s.dwellers[0], id: 102, roomId: dinerRoom.id, homeRoomId: dinerRoom.id, scheduleId: 'default' },
+      { ...s.dwellers[0], id: 103, roomId: 4, homeRoomId: 4, scheduleId: 'default' },
+    ];
+
+    const profile = computeHourlyResourceProfile(s);
+    expect(profile.hours).toHaveLength(24);
+    // Hour 12 is active work hour => positive power & food production
+    expect(profile.hours[12].workingCount).toBe(3);
+    expect(profile.hours[12].powerProd).toBeGreaterThan(0);
+    expect(profile.hours[12].foodProd).toBeGreaterThan(0);
+    // Hour 7 and 19 are meal hours => sharp food deficit compared to hour 12
+    expect(profile.hours[7].eatingCount).toBe(3);
+    expect(profile.hours[19].eatingCount).toBe(3);
+    expect(profile.hours[19].foodDrain).toBeGreaterThan(profile.hours[12].foodDrain);
+    expect(profile.hours[19].foodNet).toBeLessThan(0);
+    expect(profile.worstGap).not.toBeNull();
+  });
+});
+
+
 
 
 

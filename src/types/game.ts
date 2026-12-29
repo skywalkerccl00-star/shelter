@@ -7,6 +7,7 @@ export type CharacterStyle = 'anime' | 'chibi';
 export type CharacterAction = 'idle' | 'walk' | 'work' | 'attack' | 'hit' | 'downed' | 'happy';
 export type CharacterRenderMode = 'gltf3d' | 'spine2d' | 'procedural3d';
 export type ResourceKey = 'power' | 'food' | 'water' | 'stim' | 'radaway';
+export type WeaponRangeType = '近战' | '远程';
 
 export interface CharacterManifest {
   id: string;
@@ -45,10 +46,22 @@ export interface WeaponConfig {
   name: string;
   dmg: number;
   atkType: DamageType;
+  rangeType?: WeaponRangeType;
+  baseAtkSpeed?: number;
   crit: number;
   cdmg: number;
   icon: string;
   rarity: Rarity;
+}
+
+export interface EnemyCodexConfig {
+  id: 'raider' | 'raider_elite' | 'roach' | 'fire' | 'ghoul';
+  name: string;
+  category: string;
+  counterHint: string;
+  unlockHint: string;
+  rarity: Rarity;
+  danger: string;
 }
 
 export interface OutfitConfig {
@@ -201,6 +214,7 @@ export interface CodexState {
   other: string[];
   room: string[];
   dweller: string[];
+  enemy?: string[];
 }
 
 export interface InventoryMaterials {

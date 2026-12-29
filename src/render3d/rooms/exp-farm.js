@@ -267,10 +267,6 @@ export function createFarm3D(THREE, ctx) {
         hazard: new THREE.MeshStandardMaterial({
           map: hazardStripeTex, roughness: 0.65, metalness: 0.1,
           polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
-        }),
-        purpleFloor: new THREE.MeshBasicMaterial({
-          color: 0x9333ea, transparent: true, opacity: 0.34,
-          polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
         })
       };
 
@@ -485,28 +481,6 @@ export function createFarm3D(THREE, ctx) {
         return g;
       }
 
-      function buildPartitionMarker(xCenter) {
-        const g = new THREE.Group();
-        const strip = new THREE.Mesh(new THREE.PlaneGeometry(SPEC.wallThick, SPEC.depth), mats.purpleFloor);
-        strip.rotation.x = -Math.PI / 2;
-        strip.position.set(xCenter, SPEC.dividerY, SPEC.depth / 2);
-        strip.renderOrder = 1;
-        g.add(strip);
-
-        const lineGeo = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, 0.02, 0.02),
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, 0.02, SPEC.depth),
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, SPEC.clearH, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, SPEC.clearH, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, 0.02, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, 0.02, 0.02)
-        ]);
-        const line = new THREE.Line(lineGeo, new THREE.LineDashedMaterial({ color: 0xa855f7, dashSize: 0.18, gapSize: 0.12 }));
-        line.computeLineDistances();
-        g.add(line);
-        return g;
-      }
-
       function buildRefHuman() {
         const g = new THREE.Group();
         const bodyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65, metalness: 0.1 });
@@ -601,7 +575,6 @@ export function createFarm3D(THREE, ctx) {
           
         } else if (cfg.cells === 2) {
           // ■ 2格（二级红蓝光高效菜园）
-          root.add(buildPartitionMarker(4.125));
           const env = buildFarmEnvPanel(); env.position.set(0.025, 1.48, 1.25); root.add(env);
 
           const sq1 = buildSquareRack('redblue', 3); sq1.position.set(1.08, 0, 0.42);
@@ -627,8 +600,6 @@ export function createFarm3D(THREE, ctx) {
           
         } else {
           // ■ 3格（三级红紫光高产植物工厂）
-          root.add(buildPartitionMarker(4.125));
-          root.add(buildPartitionMarker(8.625));
           const env = buildFarmEnvPanel(); env.position.set(0.025, 1.48, 1.25); root.add(env);
 
           // 左格：2组加高4层方形种植架 + 育苗台

@@ -85,6 +85,7 @@ const ICONS = {
   factory: '<path d="M2 22V10l6 3V10l6 3V7l8 4v11H2zm4-4h2v-2H6v2zm5 0h2v-2h-2v2zm5 0h2v-2h-2v2zM14 2h3v4h-3V2zm4 0h3v4h-3V2z"/>',
   server: '<path d="M3 3h18v5H3V3zm2 1.5v2h2v-2H5zm4 0v2h8v-2H9zM3 9.5h18v5H3v-5zm2 1.5v2h2v-2H5zm4 0v2h8v-2H9zM3 16h18v5H3v-5zm2 1.5v2h2v-2H5zm4 0v2h8v-2H9z"/>',
   coinBtc: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 4v1.2c1.8.3 3 1.4 3 3 0 1.1-.6 2-1.6 2.4 1.3.4 2.1 1.3 2.1 2.7 0 1.8-1.4 3-3.5 3.3V20h-1.6v-1.3H10V20H8.4v-1.4H7v-1.8h1.1V8.2H7V6.4h1.4V5H10v1.4h1.4V5H13v1zm-2.9 2.3v2.9h2.2c.9 0 1.6-.5 1.6-1.4 0-.9-.6-1.5-1.6-1.5h-2.2zm0 4.6v3.2h2.6c1 0 1.7-.6 1.7-1.6s-.7-1.6-1.7-1.6h-2.6z"/>',
+  activity: '<path d="M2 13v-2h3.4l2.7-6.5h1.9l2.8 10.1 2-5.6h1.9l1.7 3H22v2h-4.8l-1.3-2.4-2.2 6.1h-1.9L9.1 8.1 6.7 13H2z"/>',
 } as const;
 
 export type VtIconName = keyof typeof ICONS;

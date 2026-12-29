@@ -26,7 +26,14 @@ import {
   getStrataForRow,
   type PowerPriority,
 } from './config';
-import { HOUR_DURATION_SEC, createDefaultSchedules, ensureSchedules } from './schedule';
+import {
+  HOUR_DURATION_SEC,
+  createDefaultSchedules,
+  ensureSchedules,
+  getActivityAtHour,
+  getDwellerSchedule,
+  resolveTargetRoomForActivity,
+} from './schedule';
 import { defaultRng, type Rng } from './rng';
 import type {
   DamageType,
@@ -40,6 +47,8 @@ import type {
   RadioGachaState,
   RoomState,
   SpecialKey,
+  WeaponRangeType,
+  WorkshopRecipeConfig,
 } from '../types/game';
 
 export const getWeapon = (id: string) => WEAPONS.find(w => w.id === id) ?? WEAPONS[2];
@@ -53,6 +62,11 @@ export function effStat(d: DwellerState, stat: SpecialKey | null): number {
   return Math.max(1, (d.special[stat] ?? 1) + (outfit.bonus[stat] ?? 0));
 }
 
+const EXTRA_WEAPON_COMBAT_META: Record<string, { rangeType: WeaponRangeType; baseAtkSpeed: number }> = {
+  dark_seele_claw: { rangeType: '近战', baseAtkSpeed: 1.25 },
+  logic_reason: { rangeType: '远程', baseAtkSpeed: 1.40 },
+};
+
 export function getCombatStats(d: DwellerState) {
   const w = getWeapon(d.weapon);
   const o = getOutfit(d.outfit);
@@ -64,7 +78,12 @@ export function getCombatStats(d: DwellerState) {
   const mdef = Math.round(effStat(d, 'I') * 2 + (d.level - 1) * 1.5 + (o.mdef || 0));
   const critRate = Math.min(75, Math.round(5 + effStat(d, 'L') * 3 + (w.crit || 0)));
   const critDmg = Math.round(150 + effStat(d, 'A') * 5 + effStat(d, 'L') * 3 + (w.cdmg || 0));
-  return { atk, atkType, pdef, mdef, critRate, critDmg };
+  const extraMeta = EXTRA_WEAPON_COMBAT_META[d.weapon];
+  const rangeType: WeaponRangeType = w.rangeType ?? extraMeta?.rangeType ?? '远程';
+  const baseAtkSpeed = w.baseAtkSpeed ?? extraMeta?.baseAtkSpeed ?? 1.0;
+  const agility = effStat(d, 'A');
+  const atkSpeed = Math.round(baseAtkSpeed * (1 + Math.min(0.45, Math.max(0, agility - 1) * 0.035)) * 100) / 100;
+  return { atk, atkType, pdef, mdef, critRate, critDmg, rangeType, atkSpeed };
 }
 
 export function getTypeCounterMult(atkType: DamageType | string, incidentType: IncidentType | string): number {
@@ -364,7 +383,7 @@ export function rollIncident(
 
 export function backfillCodex(state: GameState): void {
   if (!state.codex) {
-    state.codex = { weapon: [], outfit: [], pet: [], other: [], room: [], dweller: [] };
+    state.codex = { weapon: [], outfit: [], pet: [], other: [], room: [], dweller: [], enemy: [] };
   }
   const cdx = state.codex;
   if (!Array.isArray(cdx.weapon)) cdx.weapon = [];
@@ -373,6 +392,7 @@ export function backfillCodex(state: GameState): void {
   if (!Array.isArray(cdx.other)) cdx.other = [];
   if (!Array.isArray(cdx.room)) cdx.room = [];
   if (!Array.isArray(cdx.dweller)) cdx.dweller = [];
+  if (!Array.isArray(cdx.enemy)) cdx.enemy = [];
 
   const add = (list: string[], id?: string) => {
     if (!id || id === 'none') return;
@@ -391,6 +411,17 @@ export function backfillCodex(state: GameState): void {
   for (const id of state.invOutfits || []) add(cdx.outfit, id);
   for (const id of state.invPets || []) add(cdx.pet, id);
   for (const id of state.invOthers || []) add(cdx.other, id);
+}
+
+export function unlockEnemyCodex(state: GameState, enemyId: string): boolean {
+  if (!state || !enemyId) return false;
+  if (!state.codex) {
+    state.codex = { weapon: [], outfit: [], pet: [], other: [], room: [], dweller: [], enemy: [] };
+  }
+  if (!Array.isArray(state.codex.enemy)) state.codex.enemy = [];
+  if (state.codex.enemy.includes(enemyId)) return false;
+  state.codex.enemy.push(enemyId);
+  return true;
 }
 
 /**
@@ -575,6 +606,7 @@ export function resolveOfflineProgress(
     const eventCount = Math.min(24, Math.floor(elapsed / 120));
     for (let i = 0; i < eventCount; i++) {
       const ev = rng.pick(WASTE_EVENTS);
+      if (ev.txt.includes('尸鬼')) unlockEnemyCodex(state, 'ghoul');
       const evDist = prevDist + distGain * ((i + 1) / eventCount);
       const c = rng.int(ev.caps[0], ev.caps[1]) + Math.round(evDist * 4);
       d.waste.caps = (d.waste.caps || 0) + c;
@@ -665,10 +697,10 @@ export function resolveOfflineProgress(
       const rate = getMiningBtcPerHour(r, state.dwellers, { boost: false, overheat: false });
       if (rate > 0) {
         const prevB = Number(state.btc || 0);
-        const addB = Math.round(rate * elapsedHours * 0.6 * 10000) / 10000;
+        const addB = rate * elapsedHours * 0.6;
         if (addB > 0) {
-          state.btc = Math.round((prevB + addB) * 10000) / 10000;
-          gains.btc = Math.round((gains.btc + addB) * 10000) / 10000;
+          state.btc = Math.max(0, prevB + addB);
+          gains.btc = Math.round((gains.btc + addB) * 1e8) / 1e8;
         }
       }
     } else if (r.type === 'recycling' && r.mode !== 'jam') {
@@ -953,7 +985,7 @@ export function getMiningBtcPerHour(
   const statMult = 1 + Math.min(1.4, iSum * 0.04);
   const boostMult = opts?.boost ? PHASE3_CONFIG.miningComputeBoostMult : 1.0;
   const heatMult = (opts?.overheat || room.mode === 'overheat') ? PHASE3_CONFIG.miningOverheatProdMult : 1.0;
-  return Math.round(base * widthMult * statMult * boostMult * heatMult * 100000) / 100000;
+  return base * widthMult * statMult * boostMult * heatMult;
 }
 
 export function getScrapYieldForGear(kind: 'weapon' | 'outfit', itemId: string): { scrapMetal: number; recycledPlastic: number; caps: number } {
@@ -968,5 +1000,362 @@ export function getScrapYieldForGear(kind: 'weapon' | 'outfit', itemId: string):
   if (o.rarity === 'rare') return { scrapMetal: 1, recycledPlastic: 3, caps: 50 };
   return { scrapMetal: 1, recycledPlastic: 1, caps: 18 };
 }
+
+export interface WorkshopMissingPart {
+  key: 'scrapMetal' | 'recycledPlastic' | 'computeUnit' | 'caps' | 'btc';
+  label: string;
+  missing: number;
+  formatted: string;
+}
+
+export interface WorkshopMissingInfo {
+  canAfford: boolean;
+  canCraft: boolean;
+  nearReady: boolean;
+  locked: boolean;
+  reasonKind: 'ok' | 'power' | 'level' | 'cells' | 'workers' | 'materials';
+  shortText: string;
+  missingParts: WorkshopMissingPart[];
+}
+
+function fmtGapDecimal(gap: number, decimals = 1): string {
+  const step = Math.pow(10, -decimals);
+  const rounded = Math.max(step, Number(gap.toFixed(decimals)));
+  if (Math.abs(rounded - Math.round(rounded)) < 1e-6) return String(Math.round(rounded));
+  return rounded.toFixed(decimals);
+}
+
+export function getWorkshopMissingCostInfo(
+  recipe: WorkshopRecipeConfig | null | undefined,
+  opts: {
+    roomLevel?: number;
+    roomWidth?: number;
+    powered?: boolean;
+    workerCount?: number;
+    materials?: Partial<InventoryMaterials> | null;
+    caps?: number;
+    btc?: number;
+  },
+): WorkshopMissingInfo {
+  if (!recipe) {
+    return { canAfford: false, canCraft: false, nearReady: false, locked: true, reasonKind: 'level', shortText: '未选择配方', missingParts: [] };
+  }
+  const lv = opts.roomLevel ?? 1;
+  const width = opts.roomWidth ?? 1;
+  const powered = opts.powered ?? true;
+  const workerCount = opts.workerCount ?? 1;
+  const mat = opts.materials || {};
+  const caps = Number(opts.caps ?? 0);
+  const btc = Number(opts.btc ?? 0);
+
+  const c = recipe.cost || {};
+  const missingParts: WorkshopMissingPart[] = [];
+  if (c.scrapMetal && Number(mat.scrapMetal ?? 0) < c.scrapMetal) {
+    const missing = c.scrapMetal - Number(mat.scrapMetal ?? 0);
+    missingParts.push({ key: 'scrapMetal', label: '金属', missing, formatted: fmtGapDecimal(missing, 1) });
+  }
+  if (c.recycledPlastic && Number(mat.recycledPlastic ?? 0) < c.recycledPlastic) {
+    const missing = c.recycledPlastic - Number(mat.recycledPlastic ?? 0);
+    missingParts.push({ key: 'recycledPlastic', label: '塑料', missing, formatted: fmtGapDecimal(missing, 1) });
+  }
+  if (c.computeUnit && Number(mat.computeUnit ?? 0) < c.computeUnit) {
+    const missing = c.computeUnit - Number(mat.computeUnit ?? 0);
+    missingParts.push({ key: 'computeUnit', label: '算力', missing, formatted: fmtGapDecimal(missing, 1) });
+  }
+  if (c.caps && caps < c.caps) {
+    const missing = c.caps - caps;
+    missingParts.push({ key: 'caps', label: '瓶盖', missing, formatted: String(Math.ceil(missing)) });
+  }
+  if (c.btc && btc < c.btc) {
+    const missing = c.btc - btc;
+    missingParts.push({ key: 'btc', label: 'BTC', missing, formatted: Math.max(0.0001, missing).toFixed(4) });
+  }
+
+  const canAfford = missingParts.length === 0;
+  const levelBad = lv < recipe.minLevel;
+  const cellsBad = Boolean(recipe.minCells && width < recipe.minCells);
+  const locked = levelBad || cellsBad;
+  const nonCurrencyMaxGap = missingParts
+    .filter(p => p.key !== 'caps' && p.key !== 'btc')
+    .reduce((m, p) => Math.max(m, p.missing), 0);
+  const nonCurrencyTotalGap = missingParts
+    .filter(p => p.key !== 'caps' && p.key !== 'btc')
+    .reduce((s, p) => s + p.missing, 0);
+  const nearReady = !locked && !canAfford && missingParts.every(p => p.key !== 'caps') && (
+    (nonCurrencyTotalGap > 0 && nonCurrencyTotalGap < 1) ||
+    (nonCurrencyMaxGap > 0 && nonCurrencyMaxGap < 1)
+  );
+
+  if (levelBad) {
+    return { canAfford, canCraft: false, nearReady: false, locked: true, reasonKind: 'level', shortText: `需车间 Lv.${recipe.minLevel}`, missingParts };
+  }
+  if (cellsBad) {
+    return { canAfford, canCraft: false, nearReady: false, locked: true, reasonKind: 'cells', shortText: `需扩建至 ${recipe.minCells} 格`, missingParts };
+  }
+  if (!powered) {
+    return { canAfford, canCraft: false, nearReady, locked: false, reasonKind: 'power', shortText: '已限电/断电', missingParts };
+  }
+  if (!canAfford) {
+    const matTxt = `缺 ${missingParts.map(p => `${p.label} ${p.formatted}`).join(' · ')}`;
+    return {
+      canAfford: false,
+      canCraft: false,
+      nearReady,
+      locked: false,
+      reasonKind: 'materials',
+      shortText: workerCount <= 0 ? `${matTxt} (需驻守)` : matTxt,
+      missingParts,
+    };
+  }
+  if (workerCount <= 0) {
+    return { canAfford: true, canCraft: false, nearReady: false, locked: false, reasonKind: 'workers', shortText: '需驻守居民', missingParts: [] };
+  }
+  return { canAfford: true, canCraft: true, nearReady: false, locked: false, reasonKind: 'ok', shortText: '可制造', missingParts: [] };
+}
+
+export function stepLinearHorizontalMotion(
+  curX: number,
+  targetX: number,
+  speedPx: number,
+  sdt: number,
+  curDir = 1,
+): { x: number; dir: number; stepDist: number; moving: boolean } {
+  const dx = targetX - curX;
+  const maxStep = Math.max(0, speedPx * sdt);
+  if (Math.abs(dx) <= Math.max(0.5, maxStep)) {
+    const moved = Math.abs(dx);
+    return {
+      x: targetX,
+      dir: moved > 0.25 ? Math.sign(dx) : (curDir || 1),
+      stepDist: moved,
+      moving: false,
+    };
+  }
+  const sgn = Math.sign(dx);
+  return {
+    x: curX + sgn * maxStep,
+    dir: sgn,
+    stepDist: maxStep,
+    moving: true,
+  };
+}
+
+export interface HourlyResourceBucket {
+  hour: number;
+  powerProd: number;
+  powerDrain: number;
+  powerNet: number;
+  foodProd: number;
+  foodDrain: number;
+  foodNet: number;
+  waterProd: number;
+  waterDrain: number;
+  waterNet: number;
+  btcRatePerH: number;
+  computeProd: number;
+  computeDrain: number;
+  computeNet: number;
+  rawFoodProd: number;
+  workingCount: number;
+  eatingCount: number;
+  bathingCount: number;
+  sleepingCount: number;
+}
+
+export interface HourlyResourceGap {
+  resource: 'power' | 'food' | 'water';
+  hour: number;
+  value: number;
+  label: string;
+}
+
+export interface HourlyResourceProfile {
+  hours: HourlyResourceBucket[];
+  totals: {
+    powerNetDay: number;
+    foodNetDay: number;
+    waterNetDay: number;
+    btcDay: number;
+    computeNetDay: number;
+  };
+  worstGap: HourlyResourceGap | null;
+  blackoutRiskHours: number[];
+}
+
+export function computeHourlyResourceProfile(state: GameState): HourlyResourceProfile {
+  const schedules = ensureSchedules(state.schedules ?? createDefaultSchedules());
+  const rooms = state.rooms || [];
+  const vaultDwellers = (state.dwellers || []).filter(d => d.status === 'vault');
+  const dinerLv = getMaxDinerLevel(rooms);
+  const mealWater = getDwellerMealWater(dinerLv);
+  const maxR = getMaxResources(state);
+  const waterFull = Number(state.water || 0) >= maxR.water - 0.1;
+
+  const hours: HourlyResourceBucket[] = [];
+  const blackoutRiskHours: number[] = [];
+  let powerNetDay = 0;
+  let foodNetDay = 0;
+  let waterNetDay = 0;
+  let btcDay = 0;
+  let computeNetDay = 0;
+  let worstGap: HourlyResourceGap | null = null;
+
+  for (let h = 0; h < 24; h++) {
+    let workingCount = 0;
+    let eatingCount = 0;
+    let bathingCount = 0;
+    let sleepingCount = 0;
+
+    const workingVirtualDwellers: DwellerState[] = [];
+    const occupantsByRoom = new Map<number, number>();
+    const workingByRoom = new Map<number, number>();
+    const bathersByRoom = new Map<number, number>();
+
+    let foodDrain = 0;
+    let waterDrain = 0;
+
+    for (const d of vaultDwellers) {
+      const sched = getDwellerSchedule(schedules, d.scheduleId);
+      const act = d.detained ? 'sleep' : getActivityAtHour(schedules, d.scheduleId, h);
+      const homeId = d.homeRoomId ?? d.roomId ?? null;
+      const homeRoom = homeId != null ? (rooms.find(r => r.id === homeId) ?? null) : null;
+      const targetId = d.detained
+        ? d.roomId
+        : resolveTargetRoomForActivity(act, rooms, homeId, d.roomId, sched);
+      const targetRoom = targetId != null ? (rooms.find(r => r.id === targetId) ?? null) : null;
+
+      if (!d.downed && !d.detained) {
+        if (act === 'work') {
+          workingCount++;
+          if (homeId != null) {
+            workingByRoom.set(homeId, (workingByRoom.get(homeId) || 0) + 1);
+            occupantsByRoom.set(homeId, (occupantsByRoom.get(homeId) || 0) + 1);
+            workingVirtualDwellers.push({ ...d, roomId: homeId, sleeping: false });
+          }
+        } else {
+          if (act === 'eat') eatingCount++;
+          else if (act === 'bathe') bathingCount++;
+          else if (act === 'sleep') sleepingCount++;
+          if (targetId != null) {
+            occupantsByRoom.set(targetId, (occupantsByRoom.get(targetId) || 0) + 1);
+            if (act === 'bathe' && targetRoom?.type === 'bathhouse') {
+              bathersByRoom.set(targetId, (bathersByRoom.get(targetId) || 0) + 1);
+            }
+          }
+        }
+      }
+
+      if (act === 'eat' && !d.detained) {
+        foodDrain += getDwellerMealFood(d, homeRoom, dinerLv);
+        waterDrain += mealWater;
+      }
+
+      const virtDweller: DwellerState = {
+        ...d,
+        sleeping: act === 'sleep' || act === 'rest' || Boolean(d.detained),
+      };
+      waterDrain += getDwellerWaterDrainPerHour(virtDweller, act === 'work' ? homeRoom : targetRoom);
+    }
+
+    let powerProd = 0;
+    let powerDrain = 0;
+    let foodProd = 0;
+    let waterProd = 0;
+    let btcRatePerH = 0;
+    let computeProd = 0;
+    let computeDrain = 0;
+    let rawFoodProd = 0;
+
+    for (const r of rooms) {
+      if (r.manualOff) continue;
+      const roomWorkers = workingByRoom.get(r.id) || 0;
+      const roomOccupants = occupantsByRoom.get(r.id) || 0;
+      if (r.type === 'power') {
+        powerProd += getRoomProdPerHour(r, workingVirtualDwellers);
+      } else if (r.type === 'diner') {
+        foodProd += getRoomProdPerHour(r, workingVirtualDwellers);
+      } else if (r.type === 'water') {
+        waterProd += getRoomProdPerHour(r, workingVirtualDwellers);
+      } else if (r.type === 'farm' && !r.wilted && r.mode !== 'sanitize') {
+        rawFoodProd += getFarmRawFoodPerHour(r, workingVirtualDwellers);
+      } else if (r.type === 'datacenter') {
+        computeProd += getDataCenterComputePerHour(r, workingVirtualDwellers);
+      } else if (r.type === 'mining') {
+        const useBoost = Boolean(r.computeBoost) && ((Number(state.materials?.computeUnit || 0) > 0.1) || computeProd > 0);
+        const rate = getMiningBtcPerHour(r, workingVirtualDwellers, {
+          boost: useBoost,
+          overheat: r.mode === 'overheat',
+        });
+        btcRatePerH += rate;
+        if (useBoost && rate > 0) {
+          computeDrain += PHASE3_CONFIG.miningComputeBoostCostPerHour;
+        }
+      }
+
+      powerDrain += getRoomPowerDrainPerHour(r, roomOccupants, { waterFull });
+      waterDrain += getRoomWaterDrainPerHour(r, roomWorkers, true);
+      if (r.type === 'bathhouse') {
+        const bathers = bathersByRoom.get(r.id) || 0;
+        if (bathers > 0 && r.mode !== 'clean') {
+          waterDrain += bathers * EXPANSION_CONFIG.bathExtraWaterPerBatherPerHour;
+        }
+      }
+    }
+
+    const powerNet = powerProd - powerDrain;
+    const foodNet = foodProd - foodDrain;
+    const waterNet = waterProd - waterDrain;
+    const computeNet = computeProd - computeDrain;
+
+    powerNetDay += powerNet;
+    foodNetDay += foodNet;
+    waterNetDay += waterNet;
+    btcDay += btcRatePerH;
+    computeNetDay += computeNet;
+
+    if (powerNet < -0.05) blackoutRiskHours.push(h);
+
+    const candidates: Array<{ resource: 'power' | 'food' | 'water'; val: number; label: string }> = [
+      { resource: 'power', val: powerNet, label: '电力' },
+      { resource: 'food', val: foodNet, label: '食物' },
+      { resource: 'water', val: waterNet, label: '水源' },
+    ];
+    for (const c of candidates) {
+      if (c.val < -0.05 && (!worstGap || c.val < worstGap.value)) {
+        worstGap = { resource: c.resource, hour: h, value: c.val, label: c.label };
+      }
+    }
+
+    hours.push({
+      hour: h,
+      powerProd,
+      powerDrain,
+      powerNet,
+      foodProd,
+      foodDrain,
+      foodNet,
+      waterProd,
+      waterDrain,
+      waterNet,
+      btcRatePerH,
+      computeProd,
+      computeDrain,
+      computeNet,
+      rawFoodProd,
+      workingCount,
+      eatingCount,
+      bathingCount,
+      sleepingCount,
+    });
+  }
+
+  return {
+    hours,
+    totals: { powerNetDay, foodNetDay, waterNetDay, btcDay, computeNetDay },
+    worstGap,
+    blackoutRiskHours,
+  };
+}
+
 
 

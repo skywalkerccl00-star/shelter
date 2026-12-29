@@ -159,6 +159,7 @@ export function migrateSaveState(rawState: unknown, fromVersion: number): GameSt
       if (r.type === 'recycling' && !r.mode) r.mode = 'auto';
     }
   }
+  backfillCodex(s);
 
   return s;
 }

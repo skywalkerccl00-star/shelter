@@ -27,6 +27,7 @@ export interface VaultRuntimeHandle {
   requestReset: () => void;
   applyQualityTier: (tier: QualityTier) => unknown;
   setCharacterStyle: (style: CharacterStyle) => CharacterStyle;
+  closeAllMainModals?: (exceptId?: string | null) => void;
 }
 
 export function bootVaultRuntime(deps: VaultRuntimeDeps): VaultRuntimeHandle;

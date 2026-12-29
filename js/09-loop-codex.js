@@ -213,6 +213,7 @@
       _btnCamMode.classList.toggle('active', elev3d.orthoMode);
       toast(elev3d.orthoMode ? '已切换：正交 3D 剖面视角（无透视变形）' : '已切换：透视 3D 视角（强化地面与纵深）', 'ok');
     };
+    _btnCamMode.textContent = elev3d.orthoMode ? '🎥 正交' : '🎥 透视';
     _btnCamMode.classList.toggle('active', elev3d.orthoMode);
   }
   const _btnFPS = document.getElementById('btnFPS');

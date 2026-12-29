@@ -121,7 +121,7 @@ export function createVault3DEngine(THREE, deps) {
     scene: null,
     inlineCam: null,
     modalCam: null,
-    orthoMode: true,
+    orthoMode: false,
     roomsGroup: null,
     mats: null,
     animRefs: [],
@@ -203,6 +203,7 @@ export function createVault3DEngine(THREE, deps) {
       renderer.shadowMap.enabled = qProfile.shadows;
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.localClippingEnabled = true;
       renderer.setSize(640, 360, false);
 
       const scene = new THREE.Scene();
@@ -1015,7 +1016,7 @@ export function createVault3DEngine(THREE, deps) {
     elev3d.roomSig = sig;
 
     const rg = elev3d.roomsGroup;
-    const { UNIT_W, UNIT_D } = elev3d;
+    const { UNIT_W, UNIT_H, UNIT_D } = elev3d;
     if (elev3d.dwellersGroup && elev3d.dwellersGroup.parent !== rg) rg.add(elev3d.dwellersGroup);
 
     // 1. Surface world (built once and kept permanently!)
@@ -1108,6 +1109,29 @@ export function createVault3DEngine(THREE, deps) {
           og.add(plane);
         }
       }
+      const leftMarginGeo = getSharedPlaneGeo(THREE, elev3d, 240, 140);
+      const leftMargin = new THREE.Mesh(leftMarginGeo, elev3d.occMat);
+      leftMargin.position.set(-COLS * 0.5 * UNIT_W - 120, -70.005, zFront);
+      leftMargin.renderOrder = -10;
+      leftMargin.matrixAutoUpdate = false;
+      leftMargin.updateMatrix();
+      og.add(leftMargin);
+
+      const rightMargin = new THREE.Mesh(leftMarginGeo, elev3d.occMat);
+      rightMargin.position.set(COLS * 0.5 * UNIT_W + 120, -70.005, zFront);
+      rightMargin.renderOrder = -10;
+      rightMargin.matrixAutoUpdate = false;
+      rightMargin.updateMatrix();
+      og.add(rightMargin);
+
+      const botMarginGeo = getSharedPlaneGeo(THREE, elev3d, COLS * UNIT_W, 120);
+      const botMargin = new THREE.Mesh(botMarginGeo, elev3d.occMat);
+      botMargin.position.set(0, -(occRows - 1) * UNIT_H - 60, zFront);
+      botMargin.renderOrder = -10;
+      botMargin.matrixAutoUpdate = false;
+      botMargin.updateMatrix();
+      og.add(botMargin);
+
       og.matrixAutoUpdate = false;
       og.updateMatrix();
       rg.add(og);

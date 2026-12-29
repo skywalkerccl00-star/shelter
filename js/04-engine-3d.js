@@ -57,7 +57,7 @@
     scene: null,
     inlineCam: null,
     modalCam: null,
-    orthoMode: true,
+    orthoMode: false,
     roomsGroup: null,
     mats: null,
     animRefs: [],

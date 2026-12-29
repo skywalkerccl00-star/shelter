@@ -45,6 +45,7 @@ import {
   WORKSHOP_RECIPES,
   PHASE3_CONFIG,
   WEAPON_AMMO_KIND,
+  ENEMY_CODEX,
   getStrataForRow,
 } from "../core/config";
 
@@ -78,16 +79,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   const isAutoBankRoomType = (t) => t === 'power' || t === 'water' || t === 'diner';
 
   const WEAPONS = [
-    { id:'ellen_shears', name:'巨型剪刀刃', dmg:22, atkType:'物理', crit:22, cdmg:65, icon:'✂️', rarity:'legend' },
-    { id:'seele_scythe', name:'蓝蝴蝶镰刀', dmg:24, atkType:'量子', crit:24, cdmg:70, icon:'🦋', rarity:'legend' },
-    { id:'dark_seele_claw', name:'彼岸猩红爪', dmg:26, atkType:'量子', crit:28, cdmg:75, icon:'🩸', rarity:'legend' },
-    { id:'logic_reason', name:'「逻辑与理性」', dmg:25, atkType:'能量', crit:24, cdmg:72, icon:'🔫', rarity:'legend' },
-    { id:'fist',    name:'徒手',       dmg:3,  atkType:'物理', crit:0,  cdmg:0,  icon:'👊', rarity:'common' },
-    { id:'pistol',  name:'10mm手枪',   dmg:6,  atkType:'物理', crit:5,  cdmg:10, icon:'🔫', rarity:'common' },
-    { id:'shotgun', name:'霰弹枪',     dmg:10, atkType:'物理', crit:8,  cdmg:25, icon:'💥', rarity:'rare' },
-    { id:'laser',   name:'激光步枪',   dmg:14, atkType:'能量', crit:12, cdmg:20, icon:'🔦', rarity:'rare' },
-    { id:'plasma',  name:'等离子炮',   dmg:20, atkType:'能量', crit:16, cdmg:40, icon:'⚡', rarity:'legend' },
-    { id:'hammer',  name:'动力重锤',   dmg:17, atkType:'物理', crit:10, cdmg:45, icon:'🔨', rarity:'legend' }
+    { id:'ellen_shears', name:'巨型剪刀刃', dmg:22, atkType:'物理', rangeType:'近战', baseAtkSpeed:0.95, crit:22, cdmg:65, icon:'✂️', rarity:'legend' },
+    { id:'seele_scythe', name:'蓝蝴蝶镰刀', dmg:24, atkType:'量子', rangeType:'近战', baseAtkSpeed:1.05, crit:24, cdmg:70, icon:'🦋', rarity:'legend' },
+    { id:'dark_seele_claw', name:'彼岸猩红爪', dmg:26, atkType:'量子', rangeType:'近战', baseAtkSpeed:1.25, crit:28, cdmg:75, icon:'🩸', rarity:'legend' },
+    { id:'logic_reason', name:'「逻辑与理性」', dmg:25, atkType:'能量', rangeType:'远程', baseAtkSpeed:1.20, crit:24, cdmg:72, icon:'🔫', rarity:'legend' },
+    { id:'fist',    name:'徒手',       dmg:3,  atkType:'物理', rangeType:'近战', baseAtkSpeed:1.20, crit:0,  cdmg:0,  icon:'👊', rarity:'common' },
+    { id:'pistol',  name:'10mm手枪',   dmg:6,  atkType:'物理', rangeType:'远程', baseAtkSpeed:1.15, crit:5,  cdmg:10, icon:'🔫', rarity:'common' },
+    { id:'shotgun', name:'霰弹枪',     dmg:10, atkType:'物理', rangeType:'远程', baseAtkSpeed:0.70, crit:8,  cdmg:25, icon:'💥', rarity:'rare' },
+    { id:'laser',   name:'激光步枪',   dmg:14, atkType:'能量', rangeType:'远程', baseAtkSpeed:1.35, crit:12, cdmg:20, icon:'🔦', rarity:'rare' },
+    { id:'plasma',  name:'等离子炮',   dmg:20, atkType:'能量', rangeType:'远程', baseAtkSpeed:0.85, crit:16, cdmg:40, icon:'⚡', rarity:'legend' },
+    { id:'hammer',  name:'动力重锤',   dmg:17, atkType:'物理', rangeType:'近战', baseAtkSpeed:0.65, crit:10, cdmg:45, icon:'🔨', rarity:'legend' }
   ];
 
   const OUTFITS = [
@@ -303,7 +304,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const mdef = Math.round(effStat(d, 'I') * 2 + (d.level - 1) * 1.5 + (o.mdef || 0));
     const critRate = Math.min(75, Math.round(5 + effStat(d, 'L') * 3 + (w.crit || 0)));
     const critDmg = Math.round(150 + effStat(d, 'A') * 5 + effStat(d, 'L') * 3 + (w.cdmg || 0));
-    return { atk, atkType, pdef, mdef, critRate, critDmg };
+    const agility = effStat(d, 'A');
+    const rangeType = w.rangeType || (atkType === '能量' || w.id === 'pistol' || w.id === 'shotgun' ? '远程' : '近战');
+    const baseAtkSpeed = w.baseAtkSpeed || 1.0;
+    const atkSpeed = Math.round(baseAtkSpeed * (1 + Math.min(0.45, Math.max(0, agility - 1) * 0.035)) * 100) / 100;
+    return { atk, atkType, pdef, mdef, critRate, critDmg, rangeType, atkSpeed };
   }
 
   function getTypeCounterMult(atkType, incidentType) {
@@ -1204,7 +1209,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (c.recycledPlastic) mat.recycledPlastic = Math.max(0, mat.recycledPlastic - c.recycledPlastic);
     if (c.computeUnit) mat.computeUnit = Math.max(0, mat.computeUnit - c.computeUnit);
     if (c.caps) state.caps = Math.max(0, state.caps - c.caps);
-    if (c.btc) state.btc = Math.max(0, Math.round(((state.btc || 0) - c.btc) * 10000) / 10000);
+    if (c.btc) {
+      const rem = Number(state.btc || 0) - c.btc;
+      state.btc = rem < 1e-10 ? 0 : rem;
+    }
   }
 
   function startWorkshopCraft(room, recipeId) {
@@ -1218,14 +1226,26 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     room.craftRecipeId = recipe.id;
     room.craftProgress = 0;
     room.craftActive = false;
-    if (canAffordWorkshopRecipe(recipe)) {
+    const mat = coreRules.ensureMaterials(state);
+    const activeW = getDwellersInRoom(room.id).filter(x => !x.detained && !x.downed).length;
+    const rPowered = isRoomPoweredNow(room);
+    if (rPowered && activeW > 0 && canAffordWorkshopRecipe(recipe)) {
       deductWorkshopRecipe(recipe);
       room.craftActive = true;
       sfx.click();
       toast(`开始制造：${recipe.name}`, 'ok');
     } else {
+      const info = coreRules.getWorkshopMissingCostInfo(recipe, {
+        roomLevel: room.level || 1,
+        roomWidth: room.width || 1,
+        powered: rPowered,
+        workerCount: activeW,
+        materials: mat,
+        caps: state.caps,
+        btc: state.btc || 0,
+      });
       sfx.error();
-      toast(`材料不足，已选中 ${recipe.name}，待补齐原料后开工`, 'warn');
+      toast(`已选中 ${recipe.name}：${info.shortText}`, 'warn');
     }
     renderInspector();
     updateUI();
@@ -1272,7 +1292,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
     const rate = state.btcRate || coreRules.getBtcExchangeRate(state.day || 1);
     const capsGain = Math.round((btcAmount / 0.001) * rate);
-    state.btc = Math.max(0, Math.round((cur - btcAmount) * 10000) / 10000);
+    const rem = cur - btcAmount;
+    state.btc = rem < 1e-10 ? 0 : rem;
     state.caps += capsGain;
     sfx.collect();
     toast(`BTC 兑换成功：-${btcAmount.toFixed(4)} BTC → +${capsGain} 瓶盖`, 'ok');
@@ -1291,7 +1312,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       toast(`需要 ${item.costBtc.toFixed(4)} BTC`, 'warn');
       return;
     }
-    state.btc = Math.max(0, Math.round((cur - item.costBtc) * 10000) / 10000);
+    const rem = cur - item.costBtc;
+    state.btc = rem < 1e-10 ? 0 : rem;
     const mat = coreRules.ensureMaterials(state);
     const maxM = coreRules.getMaxMaterials(state);
     if (item.id === 'lunchbox') {
@@ -1452,12 +1474,34 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     d.roamTargetX = null;
     d.sleeping = false;
 
+    // Keep mid-ride elevator passengers inside the elevator when retargeted along the same shaft
+    if (d.travelState && d.travelState.phase === 'inElev' && Number.isFinite(d.x)) {
+      const eCol = d.travelState.elevatorCol;
+      const toSpan = findSameRowWalkableSpan(state.rooms, targetRoom.row, targetRoom.col);
+      const hasElevAtTarget = eCol != null
+        && eCol >= toSpan.minCol
+        && eCol < toSpan.maxCol
+        && state.rooms.some(r => r.type === 'elevator' && r.col === eCol && r.row === targetRoom.row);
+      if (hasElevAtTarget) {
+        if (reason === 'manual') d.pendingRoomId = targetRoom.id;
+        d.travelState.targetRoomId = targetRoom.id;
+        d.travelState.toRow = targetRoom.row;
+        d.travelState.reason = reason;
+        return;
+      }
+    }
+
     const plan = planRouteBetweenRooms(state.rooms, fromRoom, targetRoom);
     if (plan.kind === 'teleport' || !fromRoom || !Number.isFinite(d.x)) {
       d.roomId = targetRoom.id;
       d.pendingRoomId = reason === 'manual' ? null : d.pendingRoomId;
       d.travelState = null;
       d.worldRow = null;
+      const c = roomCenterWorld(targetRoom);
+      d.x = c.x;
+      d.targetX = c.x;
+      d.y = c.y;
+      d.isMoving = false;
       if (reason === 'schedule' && d.scheduleActivity === 'sleep') d.sleeping = true;
       return;
     }
@@ -1594,8 +1638,59 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     sfx.click(); renderWasteModal();
   }
 
+  // ==================== MODAL MUTUAL EXCLUSION ====================
+  const MAIN_MODAL_IDS = [
+    'dwellerModal',
+    'scheduleModal',
+    'wasteModal',
+    'lunchboxModal',
+    'codexModal',
+    'backpackModal',
+    'controlPanelModal',
+    'powerGridModal',
+    'debugModal',
+    'saveModal',
+    'mapModal',
+    'elev3dModal',
+  ];
+
+  function closeAllMainModals(exceptId = null) {
+    for (const id of MAIN_MODAL_IDS) {
+      if (id === exceptId) continue;
+      if (id === 'elev3dModal' && typeof elev3d !== 'undefined' && elev3d.modalOpen) {
+        closeElev3DModal();
+        continue;
+      }
+      document.getElementById(id)?.classList.remove('show');
+    }
+    if (exceptId !== 'buildDrawer') {
+      buildType = null;
+      pendingBuildCell = null;
+      document.getElementById('buildDrawer')?.classList.remove('show');
+    }
+    if (exceptId !== 'dwellerCardModal') {
+      document.getElementById('dwellerCardModal')?.classList.remove('show');
+    }
+    if (exceptId !== 'gearModal') {
+      document.getElementById('gearModal')?.classList.remove('show');
+    }
+    activeResPopover = null;
+    document.getElementById('resPopover')?.classList.remove('show', 'is-materials');
+    document.getElementById('sysMenu')?.classList.remove('show');
+    const vm = document.getElementById('viewMenu');
+    const bvm = document.getElementById('btnViewMenu');
+    if (vm && vm.classList.contains('show')) {
+      vm.classList.remove('show');
+      if (bvm) {
+        bvm.classList.remove('active');
+        bvm.innerHTML = `${vt.icon('sliders')} 视角 ▴`;
+      }
+    }
+  }
+
   // ==================== LUNCHBOX ====================
   function openLunchboxModal() {
+    closeAllMainModals('lunchboxModal');
     const modal = document.getElementById('lunchboxModal');
     const grid = document.getElementById('lbGrid');
     const btn = document.getElementById('btnLBAction');
@@ -2098,10 +2193,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             })()}
             ${(() => {
               const cs = getCombatStats(d);
-              const tColor = cs.atkType === '能量' ? '#38bdf8' : '#fbbf24';
+              const tColor = cs.atkType === '能量' ? '#38bdf8' : (cs.atkType === '量子' ? '#c084fc' : '#fbbf24');
+              const rCls = cs.rangeType === '近战' ? 'melee' : 'ranged';
               return `<div class="dc-combat-grid">
                 <div class="dc-cbox"><span>${vt.icon('sword')} 攻击</span><b style="color:var(--amber)">${cs.atk}</b></div>
                 <div class="dc-cbox"><span>${vt.icon('sparkles')} 属性</span><b style="color:${tColor}">${cs.atkType}</b></div>
+                <div class="dc-cbox"><span>${vt.icon('crosshair')} 攻击方式</span><b class="dc-range-tag ${rCls}">${cs.rangeType}</b></div>
+                <div class="dc-cbox"><span>${vt.icon('bolt')} 攻速</span><b style="color:#6ee7b7">${cs.atkSpeed.toFixed(2)} 次/秒</b></div>
                 <div class="dc-cbox"><span>${vt.icon('shield')} 物防</span><b style="color:#86efac">${cs.pdef}</b></div>
                 <div class="dc-cbox"><span>${vt.icon('gem')} 魔防</span><b style="color:#93c5fd">${cs.mdef}</b></div>
                 <div class="dc-cbox"><span>${vt.icon('target')} 暴击</span><b style="color:#f472b6">${cs.critRate}%</b></div>
@@ -2565,6 +2663,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             state.invWeapons.push(drop.id);
             extra = ` + ${drop.name}`;
           }
+          const enemyCodexId = isRaider
+            ? (isElite ? 'raider_elite' : 'raider')
+            : (r.incident.type === 'roach' ? 'roach' : (r.incident.type === 'fire' ? 'fire' : null));
+          if (enemyCodexId && typeof unlockEnemyCodexEntry === 'function') unlockEnemyCodexEntry(enemyCodexId);
           if (typeof ensureCodex === 'function') ensureCodex();
           addFloater(c.x, c.y - 14, `${isElite ? '精英击破' : '危机解除'} +${reward}💰${extra}`, isElite ? '#c084fc' : '#4ade80');
           r.incident = null; sfx.upgrade();
@@ -2772,11 +2874,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       if (r.type === 'workshop' && rPowered) {
         const activeWorkers = getDwellersInRoom(r.id).filter(x => !x.detained && !x.downed);
         const recipe = WORKSHOP_RECIPES.find(x => x.id === (r.craftRecipeId || 'ammo9mm'));
-        if (recipe && activeWorkers.length > 0) {
+        const levelOk = Boolean(recipe && (r.level || 1) >= recipe.minLevel && (!recipe.minCells || (r.width || 1) >= recipe.minCells));
+        if (recipe && levelOk && activeWorkers.length > 0) {
           if (!r.craftActive && canAffordWorkshopRecipe(recipe)) {
             deductWorkshopRecipe(recipe);
             r.craftActive = true;
             r.craftProgress = 0;
+            if (selectedRoomId === r.id) renderInspector();
           }
           if (r.craftActive) {
             const iSum = activeWorkers.reduce((s, d) => s + effStat(d, 'I'), 0);
@@ -2803,6 +2907,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
                 addFloater(c.x, c.y - 24, `+${recipe.name}`, '#38bdf8');
               }
               sfx.collect();
+              if (canAffordWorkshopRecipe(recipe)) {
+                deductWorkshopRecipe(recipe);
+                r.craftActive = true;
+              }
+              if (selectedRoomId === r.id) renderInspector();
             }
             if (r.mode === 'overdrive' && !r.incident && Math.random() < sdt * 0.0018) {
               startIncidentInRoom(r, 'fire');
@@ -2855,7 +2964,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           overheat: r.mode === 'overheat',
         });
         if (btcRate > 0) {
-          state.btc = Math.round(((state.btc || 0) + (btcRate / HOUR_DURATION_SEC) * sdt) * 100000) / 100000;
+          state.btc = (state.btc || 0) + (btcRate / HOUR_DURATION_SEC) * sdt;
         }
       }
     }
@@ -2907,7 +3016,21 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const schedules = ensureSchedules(state.schedules);
     const powerCrisis = (state.powerShedLevel || 0) >= 2;
     for (const d of state.dwellers) {
-      if (d.sayTimer > 0) d.sayTimer -= dt;
+      if (d.sayTimer > 0) {
+        if (d._sayText !== d.say || (d._prevSayTimer != null && d.sayTimer > d._prevSayTimer + 0.05)) {
+          d._sayText = d.say;
+          d._sayElapsed = 0;
+        } else {
+          d._sayElapsed = (d._sayElapsed || 0) + dt;
+        }
+        d.sayTimer -= dt;
+        d._prevSayTimer = d.sayTimer;
+        if (d.sayTimer <= 0) {
+          d._sayText = '';
+          d._sayElapsed = 0;
+          d._prevSayTimer = 0;
+        }
+      }
       if ((d.recentWasteReturnTimer || 0) > 0) d.recentWasteReturnTimer = Math.max(0, d.recentWasteReturnTimer - sdt);
       if (d.status === 'vault') {
         if (d.downed) {
@@ -2952,13 +3075,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
           if ((d.fedTimer || 0) > 0) d.fedTimer = Math.max(0, d.fedTimer - sdt);
           if ((d.restedTimer || 0) > 0) d.restedTimer = Math.max(0, d.restedTimer - sdt);
-          if (!d.sleeping) d.walkPhase += sdt * 2.3;
 
           if ((d.cleanTimer || 0) > 0) d.cleanTimer = Math.max(0, d.cleanTimer - sdt);
 
           // Prison detention strictly bypasses the 24-hour schedule engine
           if (d.detained) {
             d.sleeping = false;
+            d.isMoving = false;
             d.travelState = null;
             d.mealPending = false;
             d.happy = Math.max(0, d.happy + (EXPANSION_CONFIG.prisonDetainHappyPerHour / HOUR_DURATION_SEC) * sdt);
@@ -3032,6 +3155,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           }
         }
 
+        const prevMoveX = d.x;
         const walkSpeedPx = Math.max(48, layout.cellW * 0.62);
         const fpsHoldingElev = Boolean(fpsState && fpsState.open && (fpsState.ridingElev || getRoomById(fpsState.roomId)?.type === 'elevator'));
 
@@ -3115,7 +3239,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               if (Math.abs(state.elevatorY - ts.fromRow) < 0.14) {
                 d.targetX = elevX;
                 const dx = elevX - d.x;
-                if (Math.abs(dx) <= Math.max(8, walkSpeedPx * sdt)) {
+                if (Math.abs(dx) <= Math.max(2, walkSpeedPx * sdt)) {
                   d.x = elevX;
                   ts.phase = 'inElev';
                   if (!fpsHoldingElev && !elev3d.modalOpen) state.elevatorTargetRow = ts.toRow;
@@ -3123,6 +3247,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
                   d.x += Math.sign(dx) * walkSpeedPx * sdt;
                   d.dir = Math.sign(dx);
                 }
+              } else {
+                d.targetX = d.x;
               }
             } else if (ts.phase === 'inElev') {
               const elevX = layout.x0 + (ts.elevatorCol + 0.5) * layout.cellW;
@@ -3225,7 +3351,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             if (!d.downed && d.roaming && typeof d.roamTargetX === 'number') {
               const dx = d.roamTargetX - d.x;
               d.targetX = d.roamTargetX;
-              if (Math.abs(dx) <= Math.max(6, walkSpeedPx * 0.65 * sdt)) {
+              if (Math.abs(dx) <= Math.max(2, walkSpeedPx * 0.65 * sdt)) {
                 d.x = d.roamTargetX;
                 // Keep roaming flag cleared only when back inside home room so Yuuka returns to local wander
                 if (d.x >= rx - 10 && d.x <= rx + rw + 10) {
@@ -3238,12 +3364,31 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
                 d.dir = Math.sign(dx);
               }
             } else if (!d.downed && !drivenBy3DWander) {
-              const dx = d.targetX - d.x;
-              d.dir = Math.abs(dx) > 1.0 ? Math.sign(dx) : d.dir;
-              d.x += dx * Math.min(1, sdt * 0.85);
+              if (d.sleeping) {
+                d.targetX = d.x;
+              } else {
+                const moved = coreRules.stepLinearHorizontalMotion(
+                  d.x,
+                  typeof d.targetX === 'number' ? d.targetX : d.x,
+                  walkSpeedPx * 0.55,
+                  sdt,
+                  d.dir || 1,
+                );
+                d.x = moved.x;
+                d.dir = moved.dir;
+              }
             }
             d.y += (ty - d.y) * Math.min(1, sdt * 2.0);
           }
+        }
+        const inElevNow = Boolean(d.travelState && d.travelState.phase === 'inElev');
+        const stepDist = (Number.isFinite(prevMoveX) && Number.isFinite(d.x) && !inElevNow && !d.downed && !d.sleeping)
+          ? Math.abs(d.x - prevMoveX)
+          : 0;
+        d.isMoving = stepDist > 0.05;
+        if (d.isMoving) {
+          const strideFreq = layout.cellW > 0 ? (18 / Math.max(60, layout.cellW)) : 0.18;
+          d.walkPhase = (d.walkPhase || 0) + stepDist * strideFreq;
         }
       } else if (d.status === 'wasteland' && d.waste) {
         if (d.waste.returning) {
@@ -3352,6 +3497,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             }
             d.waste.logs.unshift(`[${d.waste.dist.toFixed(1)}km] ${ev.txt} (+${c}瓶盖${supplyTxt}${ev.stim ? ` +${ev.stim}治疗针` : ''}${gotRad ? ' +1消辐宁' : ''}${dropTxt}${dmg ? ` -${dmg}HP` : ''} +${radGain}辐射${autoTxt})`);
             if (d.waste.logs.length > 30) d.waste.logs.pop();
+            if (ev.txt && ev.txt.includes('尸鬼') && typeof unlockEnemyCodexEntry === 'function') unlockEnemyCodexEntry('ghoul');
             if (typeof ensureCodex === 'function') ensureCodex();
             if (document.getElementById('wasteModal').classList.contains('show')) renderWasteModal();
           }
@@ -5120,6 +5266,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       toast('当前环境不支持 WebGL 3D', 'warn');
       return;
     }
+    closeAllMainModals('elev3dModal');
     if (observerMode) setObserverMode(false);
     if (fpsState.open) closeFPSMode();
     syncVault3DRooms();
@@ -5381,9 +5528,162 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     return ellenSpriteReady ? ellenSpriteImg : null;
   }
 
+  function drawSleepZzzVector(ctx, x, y, t, seed = 0) {
+    const period = 2.4;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < 3; i++) {
+      const p = (((t + (seed * 0.37) + i * (period / 3)) % period) + period) % period / period;
+      const alpha = p < 0.18 ? (p / 0.18) : (p > 0.72 ? Math.max(0, (1 - p) / 0.28) : 1);
+      if (alpha <= 0.02) continue;
+      const dx = p * 11 + i * 2.5;
+      const dy = -p * 18 - i * 1.5;
+      const sz = 4.2 + p * 3.4;
+      const cx = x + dx;
+      const cy = y + dy;
+      const hw = sz * 0.5;
+      const hh = sz * 0.55;
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, cy - hh);
+      ctx.lineTo(cx + hw, cy - hh);
+      ctx.lineTo(cx - hw, cy + hh);
+      ctx.lineTo(cx + hw, cy + hh);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      ctx.strokeStyle = '#93c5fd';
+      ctx.lineWidth = 1.65;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawDwellerDownedLabel(ctx, x, y) {
+    ctx.save();
+    ctx.fillStyle = '#ef4444';
+    ctx.font = 'bold 10.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('昏迷', x, y);
+    ctx.restore();
+  }
+
+  function wrapSpeechBubbleLines(text, maxUnits = 14) {
+    const raw = String(text || '').trim();
+    if (!raw) return [];
+    const lines = [];
+    let cur = '';
+    let units = 0;
+    for (const ch of raw) {
+      const w = ch.charCodeAt(0) > 255 ? 1 : 0.56;
+      if (units + w > maxUnits && cur.length > 0) {
+        if (lines.length >= 1) {
+          lines.push(cur.slice(0, Math.max(1, cur.length - 1)) + '…');
+          return lines;
+        }
+        lines.push(cur);
+        cur = ch;
+        units = w;
+      } else {
+        cur += ch;
+        units += w;
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  function drawSpeechBubbleVaultTec(ctx, x, bottomY, text, opts = {}) {
+    const lines = wrapSpeechBubbleLines(text, 14);
+    if (!lines.length) return;
+    const elapsed = opts.elapsed ?? 0.25;
+    const remain = opts.remain ?? 1.0;
+    const inP = clamp(elapsed / 0.2, 0, 1);
+    const outP = clamp(remain / 0.3, 0, 1);
+    const alpha = Math.min(inP, outP);
+    if (alpha <= 0.02) return;
+
+    const easeIn = 1 - Math.pow(1 - inP, 3);
+    const scale = 0.86 + 0.14 * easeIn;
+    const rise = (1 - easeIn) * 5;
+    const isLegend = !!opts.legend;
+    const accentCol = opts.accentColor || (isLegend ? '#60a5fa' : '#fcd34d');
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    let maxTw = 0;
+    for (const ln of lines) {
+      const w = ctx.measureText(ln).width;
+      if (w > maxTw) maxTw = w;
+    }
+    const padX = 8;
+    const padY = 5;
+    const lineH = 13;
+    const bw = Math.max(36, Math.ceil(maxTw + padX * 2));
+    const bh = padY * 2 + lines.length * lineH - 2;
+    const ptrH = 5;
+    const ptrHalf = 4.5;
+    const anchorY = bottomY + rise;
+
+    ctx.translate(x, anchorY);
+    ctx.scale(scale, scale);
+
+    const bx = -bw * 0.5;
+    const by = -ptrH - bh;
+    const r = 6;
+
+    // Bubble body + bottom pointer triangle
+    ctx.beginPath();
+    ctx.moveTo(bx + r, by);
+    ctx.lineTo(bx + bw - r, by);
+    ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r);
+    ctx.lineTo(bx + bw, by + bh - r);
+    ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
+    ctx.lineTo(ptrHalf, by + bh);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(-ptrHalf, by + bh);
+    ctx.lineTo(bx + r, by + bh);
+    ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
+    ctx.lineTo(bx, by + r);
+    ctx.quadraticCurveTo(bx, by, bx + r, by);
+    ctx.closePath();
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = isLegend ? 'rgba(96, 165, 250, 0.65)' : 'rgba(252, 211, 77, 0.55)';
+    ctx.stroke();
+
+    // Top highlight accent strip
+    ctx.beginPath();
+    ctx.moveTo(bx + r, by + 0.75);
+    ctx.lineTo(bx + bw - r, by + 0.75);
+    ctx.strokeStyle = accentCol;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Crisp terminal text
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], 0, by + padY + i * lineH);
+    }
+    ctx.restore();
+  }
+
   function drawDwellerBadgesOnly(d, x, y, highlight = false) {
     ctx.save();
-    const bob = Math.abs(Math.sin(d.walkPhase)) * 2;
+    const bob = d.isMoving ? Math.abs(Math.sin(d.walkPhase)) * 2 : 0;
     const py = y - bob;
     const dh = getDwellerVisualHeight() * getDwellerHeightScale(d);
     const headTop = py - dh;
@@ -5392,15 +5692,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ctx.lineWidth = 2.2;
       ctx.beginPath(); ctx.ellipse(x, y + 1, 14, 4.5, 0, 0, Math.PI * 2); ctx.stroke();
     }
-    if (d.legend || d.uniqueLook === 'ellen' || d.name === '艾莲') {
-      ctx.fillStyle = '#facc15'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('★', x, headTop - 4);
-    }
     if (d.downed) {
-      ctx.fillStyle = '#ef4444';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('🚑 昏迷', x, headTop - 13);
+      drawDwellerDownedLabel(ctx, x, headTop - 10);
     } else if (d.hp < 95 || d.rad > 2) {
       const bw = 24;
       ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw*0.5, headTop - 10, bw, 4);
@@ -5412,25 +5705,18 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       }
     }
     if (d.sleeping && !(d.sayTimer > 0 && d.say)) {
-      ctx.font = 'bold 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('💤', x + 6, headTop - 12 - Math.sin(globalT * 2 + (d.id || 0)) * 2);
+      drawSleepZzzVector(ctx, x + 7, headTop - 8, globalT, d.id || 0);
     }
     if (d.sayTimer > 0 && d.say) {
-      ctx.font = 'bold 10.5px sans-serif';
-      const tw = ctx.measureText(d.say).width + 12;
-      ctx.fillStyle = 'rgba(255,255,255,0.95)';
-      ctx.fillRect(x - tw * 0.5, headTop - 26, tw, 16);
-      ctx.fillStyle = '#111827'; ctx.textAlign = 'center';
-      ctx.fillText(d.say, x, headTop - 14.5);
+      drawSpeechBubbleVaultTec(ctx, x, headTop - 7, d.say, { legend: !!d.legend, elapsed: d._sayElapsed, remain: d.sayTimer });
     }
     ctx.restore();
   }
 
     function drawEllenDweller(d, x, y, highlight = false) {
     ctx.save();
-    const bob = Math.abs(Math.sin(d.walkPhase)) * 2.1;
-    const breath = Math.sin(globalT * 2.8 + (d.id || 0)) * 0.018;
+    const bob = d.isMoving ? Math.abs(Math.sin(d.walkPhase)) * 2.1 : 0;
+    const breath = Math.sin(globalT * 2.8 + (d.id || 0)) * 0.012;
     const py = y - bob;
 
     // Ground contact shadow
@@ -5443,7 +5729,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ctx.save();
       ctx.translate(x, py + 1.5);
       // Subtle tilt while walking + idle breathing squash/stretch
-      const tilt = Math.sin(d.walkPhase) * 0.05;
+      const tilt = d.isMoving ? Math.sin(d.walkPhase) * 0.05 : 0;
       ctx.rotate(tilt);
       ctx.scale(1 - breath * 0.4, 1 + breath);
       // Flip horizontally if facing left (when available)
@@ -5462,23 +5748,18 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     const headTop = py - getDwellerVisualHeight() * getDwellerHeightScale(d);
-    // Legendary gold star marker (fixed crisp UI size)
-    ctx.fillStyle = '#facc15'; ctx.font = 'bold 10.5px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('★', x, headTop - 3);
-
-    // Health bar when damaged (fixed crisp UI size)
-    if (d.hp < 95 || d.rad > 2) {
+    if (d.downed) {
+      drawDwellerDownedLabel(ctx, x, headTop - 10);
+    } else if (d.hp < 95 || d.rad > 2) {
       const bw = 24;
       ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw, 3.8);
       ctx.fillStyle = '#4ade80'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw * clamp(d.hp / d.maxHp, 0, 1), 3.8);
     }
+    if (d.sleeping && !(d.sayTimer > 0 && d.say)) {
+      drawSleepZzzVector(ctx, x + 7, headTop - 8, globalT, d.id || 0);
+    }
     if (d.sayTimer > 0 && d.say) {
-      ctx.font = 'bold 10px sans-serif';
-      const tw = ctx.measureText(d.say).width + 10;
-      ctx.fillStyle = 'rgba(255,255,255,0.94)';
-      ctx.fillRect(x - tw * 0.5, headTop - 25, tw, 15);
-      ctx.fillStyle = '#111827'; ctx.textAlign = 'center';
-      ctx.fillText(d.say, x, headTop - 14);
+      drawSpeechBubbleVaultTec(ctx, x, headTop - 7, d.say, { legend: true, accentColor: '#facc15', elapsed: d._sayElapsed, remain: d.sayTimer });
     }
     ctx.restore();
   }
@@ -5487,7 +5768,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (d && (d.uniqueLook === 'dark_seele' || d.name === '黑希儿' || d.uniqueLook === 'seele' || d.name === '希儿')) { drawSeeleDweller(d, x, y, highlight); return; }
     if (d && (d.uniqueLook === 'ellen' || d.name === '艾莲')) { drawEllenDweller(d, x, y, highlight); return; }
     ctx.save();
-    const bob = Math.abs(Math.sin(d.walkPhase)) * 2;
+    const bob = d.isMoving ? Math.abs(Math.sin(d.walkPhase)) * 2 : 0;
     const py = y - bob;
     const outfit = getOutfit(d.outfit);
     const dh = getDwellerVisualHeight() * getDwellerHeightScale(d);
@@ -5549,20 +5830,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     // Equipped Pet walking beside owner (readable scale)
     if (d.pet && d.pet !== 'none') {
       const pet = getPet(d.pet);
-      const px = x - 14 * s + Math.sin(d.walkPhase * 1.2) * 1.5;
-      const ppy = y - Math.abs(Math.sin(d.walkPhase * 1.5)) * 1.5;
+      const px = x - 14 * s + (d.isMoving ? Math.sin(d.walkPhase * 1.2) * 1.5 : 0);
+      const ppy = y - (d.isMoving ? Math.abs(Math.sin(d.walkPhase * 1.5)) * 1.5 : 0);
       ctx.font = '13px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(pet.icon, px, ppy);
     }
 
     const headTop = py - dh;
-    if (d.legend) {
-      ctx.fillStyle = '#facc15'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('★', x, headTop - 3);
-    }
-
-    if (d.hp < 95 || d.rad > 2) {
+    if (d.downed) {
+      drawDwellerDownedLabel(ctx, x, headTop - 10);
+    } else if (d.hp < 95 || d.rad > 2) {
       const bw = 24;
       ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw*0.5, headTop - 9, bw, 4);
       ctx.fillStyle = '#4ade80'; ctx.fillRect(x - bw*0.5, headTop - 9, bw * clamp(d.hp / d.maxHp, 0, 1), 4);
@@ -5572,17 +5850,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         ctx.fillRect(x + bw*0.5 - rw, headTop - 9, rw, 4);
       }
     }
+    if (d.sleeping && !(d.sayTimer > 0 && d.say)) {
+      drawSleepZzzVector(ctx, x + 7, headTop - 8, globalT, d.id || 0);
+    }
 
     if (d.sayTimer > 0 && d.say) {
-      ctx.font = 'bold 10.5px sans-serif';
-      const tw = ctx.measureText(d.say).width + 12;
-      ctx.fillStyle = 'rgba(255,255,255,0.95)';
-      ctx.fillRect(x - tw * 0.5, headTop - 25, tw, 16);
-      ctx.fillStyle = '#111827'; ctx.textAlign = 'center';
-      ctx.fillText(d.say, x, headTop - 13.5);
+      drawSpeechBubbleVaultTec(ctx, x, headTop - 7, d.say, { legend: !!d.legend, elapsed: d._sayElapsed, remain: d.sayTimer });
     } else if (d.status === 'door') {
       ctx.fillStyle = '#facc15'; ctx.font = 'bold 10.5px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(d.legend ? '⭐传说幸存者' : '新幸存者!', x, headTop - 7);
+      ctx.fillText(d.legend ? '传说幸存者' : '新幸存者!', x, headTop - 7);
     }
     ctx.restore();
   }
@@ -5792,15 +6068,6 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       } else {
         drawDweller(d, d.x, d.y, d.id === selectedDwellerId);
       }
-      if (d.downed) {
-        const dh = getDwellerVisualHeight() * getDwellerHeightScale(d);
-        ctx.save();
-        ctx.fillStyle = '#ef4444';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('🚑 昏迷', d.x, d.y - dh - 13);
-        ctx.restore();
-      }
     }
     if (draggingDwellerId) {
       const d = state.dwellers.find(x => x.id === draggingDwellerId);
@@ -5891,13 +6158,24 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   function renderResPopover(kind) {
     const pop = document.getElementById('resPopover');
     if (!pop || !kind || !state) return;
+    pop.classList.toggle('is-materials', kind === 'materials');
+    const rpCloseHtml = `<button type="button" class="insp-close rp-close" id="btnCloseResPopover" aria-label="关闭" title="关闭">×</button>`;
+    const bindRpClose = () => {
+      const bClose = document.getElementById('btnCloseResPopover');
+      if (bClose) bClose.onclick = e => {
+        e.stopPropagation();
+        sfx.click();
+        activeResPopover = null;
+        pop.classList.remove('show', 'is-materials');
+      };
+    };
 
     if (kind === 'supplies') {
       const vaultDs = state.dwellers.filter(d => d.status === 'vault');
       const hurtList = vaultDs.filter(d => d.downed || d.hp < d.maxHp - 5);
       const radList = vaultDs.filter(d => (d.rad || 0) >= 2);
       pop.innerHTML = `
-        <div class="rp-head"><span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('medkit')} 医疗补给与急救</span><span style="color:var(--muted)">全所 ${vaultDs.length} 人</span></div>
+        <div class="rp-head"><span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('medkit')} 医疗补给与急救</span><span class="rp-head-right"><span style="color:var(--muted)">全所 ${vaultDs.length} 人</span>${rpCloseHtml}</span></div>
         <div class="rp-row"><span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('syringe')} 治疗针库存</span><b style="color:#f87171">${state.stim || 0}</b></div>
         <div class="rp-row"><span style="display:inline-flex;align-items:center;gap:5px">${vt.icon('radiation')} 消辐宁库存</span><b style="color:#a3e635">${state.radaway || 0}</b></div>
         <div class="rp-row"><span>需治疗 / 昏迷人员</span><b>${hurtList.length} 人</b></div>
@@ -5907,6 +6185,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           <button class="insp-btn warn" id="btnPopRadAll" ${(!radList.length || (state.radaway || 0) <= 0) ? 'disabled' : ''}>${vt.icon('radiation')} 一键清辐</button>
         </div>
       `;
+      bindRpClose();
       const bHeal = document.getElementById('btnPopHealAll');
       if (bHeal) bHeal.onclick = () => {
         let count = 0;
@@ -5942,7 +6221,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const shedTxt = state.pauseDrain ? '正常（调试暂停耗尽）' : (shedLv === 0 ? '正常运转' : shedLv === 1 ? '低电预警 (断P3)' : shedLv === 2 ? '严重限电 (断P2)' : '全网断电 (仅P0)');
       const shedCol = (state.pauseDrain || shedLv === 0) ? '#4ade80' : (shedLv === 1 ? '#facc15' : '#f87171');
       pop.innerHTML = `
-        <div class="rp-head"><span style="display:inline-flex;align-items:center;gap:5px">${vt.phase(clk.phase)} ${clk.phaseLabel} · 第 ${state.day || 1} 天 ${clk.text}</span><span style="color:var(--pip)">${avgHappy}% 幸福</span></div>
+        <div class="rp-head"><span style="display:inline-flex;align-items:center;gap:5px">${vt.phase(clk.phase)} ${clk.phaseLabel} · 第 ${state.day || 1} 天 ${clk.text}</span><span class="rp-head-right"><span style="color:var(--pip)">${avgHappy}% 幸福</span>${rpCloseHtml}</span></div>
         <div class="rp-row"><span>硬核消耗模式</span><b style="color:${state.pauseDrain ? '#7dd3fc' : '#f59e0b'};display:inline-flex;align-items:center;gap:4px">${state.pauseDrain ? `${vt.icon('snowflake')} 已暂停（默认）` : `${vt.icon('play')} 硬核运行中`}</b></div>
         <div class="rp-row"><span>供电网格状态</span><b style="color:${shedCol}">${shedTxt}</b></div>
         <div class="rp-row"><span>已建房间 / 废土人数</span><b>${state.rooms.length} 间 · ${wasteN} 人</b></div>
@@ -5953,6 +6232,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           <button class="insp-btn" id="btnPopOpenDebug">${vt.icon('flask')} 调试面板</button>
         </div>
       `;
+      bindRpClose();
       const bPg = document.getElementById('btnPopOpenPowerGrid');
       if (bPg) bPg.onclick = () => { pop.classList.remove('show'); activeResPopover = null; openPowerGridModal(); };
       const bSch = document.getElementById('btnPopOpenSchedule');
@@ -5968,7 +6248,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const btc = Number(state.btc || 0);
       const rate = state.btcRate || coreRules.getBtcExchangeRate(state.day || 1);
       pop.innerHTML = `
-        <div class="rp-head"><span>${vt.icon('box')} 材料库存与 BTC 交易</span><span style="color:#fb923c">${btc.toFixed(4)} BTC</span></div>
+        <div class="rp-head"><span>${vt.icon('box')} 材料库存与 BTC 交易</span><span class="rp-head-right"><span id="popBtcBal" style="color:#fb923c">${btc.toFixed(6)} BTC</span>${rpCloseHtml}</span></div>
         <div class="mat-grid">
           <div class="mat-cell"><span>初级食材</span><b>${Math.floor(mat.rawFood)}/${maxM.rawFood}</b></div>
           <div class="mat-cell"><span>9mm 弹药</span><b>${Math.floor(mat.ammo9mm)}/${maxM.ammo9mm}</b></div>
@@ -5988,6 +6268,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             ${PHASE3_CONFIG.btcShopItems.map(it => `<div class="craft-row"><div class="craft-meta"><b>${it.name}</b><span class="craft-cost">${it.desc}</span></div><button class="insp-btn" data-btcshop="${it.id}" ${btc < it.costBtc ? 'disabled' : ''}>${it.costBtc.toFixed(4)} BTC</button></div>`).join('')}
           </div>
         </div>`;
+      bindRpClose();
       const b1 = document.getElementById('btnSellBtc1'); if (b1) b1.onclick = () => exchangeBtcToCaps(0.001);
       const b5 = document.getElementById('btnSellBtc5'); if (b5) b5.onclick = () => exchangeBtcToCaps(0.005);
       pop.querySelectorAll('[data-btcshop]').forEach(btn => btn.onclick = () => buyBtcShopItem(btn.dataset.btcshop));
@@ -6006,7 +6287,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const netColor = b.net > 0.05 ? '#4ade80' : (b.net < -0.05 ? '#f87171' : 'var(--muted)');
     const estMeals = (kind === 'food' && b.drain > 0.1) ? Math.floor(b.stored / (b.drain * 12)) : null;
     pop.innerHTML = `
-      <div class="rp-head"><span>${meta.title}</span><span style="color:${netColor}">${fmt(b.net)}${b.etaHours != null ? ` · 剩 ${b.etaHours.toFixed(1)}h` : ''}</span></div>
+      <div class="rp-head"><span>${meta.title}</span><span class="rp-head-right"><span style="color:${netColor}">${fmt(b.net)}${b.etaHours != null ? ` · 剩 ${b.etaHours.toFixed(1)}h` : ''}</span>${rpCloseHtml}</span></div>
       <div class="rp-row"><span>当前库存 / 上限</span><b>${Math.floor(b.stored)} / ${b.maxVal}</b></div>
       <div class="rp-row"><span>当前产出速率</span><b style="color:#4ade80">+${b.prod.toFixed(1)}/h</b></div>
       <div class="rp-row"><span>预计消耗速率</span><b style="color:#fca5a5">-${b.drain.toFixed(1)}/h</b></div>
@@ -6014,6 +6295,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ${kind === 'power' ? `<div class="insp-btns" style="margin-top:4px"><button class="insp-btn warn" id="btnPopPowerGrid">${vt.icon('bolt')} 打开电网与拉闸总览</button></div>` : ''}
       <div style="font-size:11px;color:var(--muted);border-top:1px solid rgba(148,163,184,0.18);padding-top:5px">${meta.hint}</div>
     `;
+    bindRpClose();
     const bPopPg = document.getElementById('btnPopPowerGrid');
     if (bPopPg) bPopPg.onclick = () => { pop.classList.remove('show'); activeResPopover = null; openPowerGridModal(); };
   }
@@ -6110,6 +6392,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   }
 
   function openPowerGridModal() {
+    closeAllMainModals('powerGridModal');
     renderPowerGridModal();
     document.getElementById('powerGridModal')?.classList.add('show');
   }
@@ -6182,8 +6465,37 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     document.getElementById('txtCaps').textContent = state.caps;
+    const btcVal = Number(state.btc || 0);
     const btcEl = document.getElementById('txtBtc');
-    if (btcEl) btcEl.textContent = Number(state.btc || 0).toFixed(4);
+    if (btcEl) btcEl.textContent = btcVal.toFixed(4);
+    const chipBtcEl = document.getElementById('chipBtc');
+    if (chipBtcEl) chipBtcEl.title = `BTC 精确余额：${btcVal.toFixed(6)} BTC`;
+    const inspBtcEl = document.getElementById('inspBtcBal');
+    if (inspBtcEl) inspBtcEl.textContent = btcVal.toFixed(6);
+    const popBtcEl = document.getElementById('popBtcBal');
+    if (popBtcEl) popBtcEl.textContent = `${btcVal.toFixed(6)} BTC`;
+    const wsStatusEl = document.getElementById('inspWorkshopStatus');
+    const wsMatEl = document.getElementById('inspWorkshopMat');
+    if (wsStatusEl && wsMatEl && selectedRoomId) {
+      const wsRm = getRoomById(selectedRoomId);
+      if (wsRm && wsRm.type === 'workshop') {
+        const wsMat = coreRules.ensureMaterials(state);
+        const wsRec = WORKSHOP_RECIPES.find(x => x.id === (wsRm.craftRecipeId || 'ammo9mm')) || WORKSHOP_RECIPES[0];
+        const wsPct = wsRec && wsRm.craftActive ? Math.min(100, Math.round(((wsRm.craftProgress || 0) / (wsRec.hours * HOUR_DURATION_SEC)) * 100)) : 0;
+        const wsWorkers = getDwellersInRoom(wsRm.id).filter(x => !x.detained && !x.downed).length;
+        const wsInfo = coreRules.getWorkshopMissingCostInfo(wsRec, {
+          roomLevel: wsRm.level || 1,
+          roomWidth: wsRm.width || 1,
+          powered: isRoomPoweredNow(wsRm),
+          workerCount: wsWorkers,
+          materials: wsMat,
+          caps: state.caps,
+          btc: btcVal,
+        });
+        wsStatusEl.textContent = `${wsRec.name} ${wsRm.craftActive ? `${wsPct}%` : `(${wsInfo.shortText})`}`;
+        wsMatEl.textContent = `${wsMat.scrapMetal.toFixed(1)} / ${wsMat.recycledPlastic.toFixed(1)}`;
+      }
+    }
     prevResSnap.caps = prevResSnap.caps === null ? state.caps : triggerDeltaFlash('chipCaps', prevResSnap.caps, state.caps, 1);
     document.getElementById('txtPop').textContent = `${curPop}/${m.pop}`;
     document.getElementById('txtHappy').textContent = `${avgHappy}%`;
@@ -6250,6 +6562,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
     if (activeResPopover) renderResPopover(activeResPopover);
     if (document.getElementById('powerGridModal')?.classList.contains('show')) renderPowerGridModal();
+    if (document.getElementById('backpackModal')?.classList.contains('show')) renderBackpackModal();
+    if (document.getElementById('controlPanelModal')?.classList.contains('show')) renderControlPanelModal();
     renderQuests();
   }
 
@@ -6287,10 +6601,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
   function closeInspector() { selectedRoomId = null; document.getElementById('inspector').classList.remove('show'); }
 
+  let inspectorCrewRoomId = null;
+  let inspectorCrewExpanded = false;
+
   function renderInspector() {
     const panel = document.getElementById('inspector'), body = document.getElementById('inspBody');
     const room = getRoomById(selectedRoomId);
     if (!room) { panel.classList.remove('show'); return; }
+    if (inspectorCrewRoomId !== room.id) {
+      inspectorCrewRoomId = room.id;
+      inspectorCrewExpanded = false;
+    }
     const cfg = ROOM_TYPES[room.type];
     const prio = coreRules.getRoomPriority(room.type);
     const prioCol = prio === 0 ? '#4ade80' : prio === 1 ? '#38bdf8' : prio === 2 ? '#facc15' : '#f87171';
@@ -6300,14 +6621,25 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const waterFull = state.water >= maxR.water - 0.1;
     const pDrain = coreRules.getRoomPowerDrainPerHour(room, activeW, { waterFull });
     const wDrain = coreRules.getRoomWaterDrainPerHour(room, activeW, rPowered);
-    const strataInfo = getStrataForRow(room.row || 1);
     const pStateLbl = room.manualOff ? '已拉闸' : (!rPowered ? '限电断开' : (activeW > 0 ? '满载' : '待机'));
     const canBreaker = room.type !== 'door' && room.type !== 'power';
 
-    document.getElementById('inspTitle').innerHTML = `${vt.room(room.type)} ${cfg.name} ${room.level > 1 ? 'Lv.' + room.level : ''} <span style="font-size:10px;padding:1px 5px;border:1px solid ${prioCol};color:${prioCol};border-radius:3px;margin-left:4px;font-family:var(--font-mono)">P${prio}</span>`;
+    document.getElementById('inspTitle').innerHTML = `${vt.room(room.type)} ${cfg.name} <span class="insp-lvl-badge">Lv.${room.level || 1}</span> <span style="font-size:10px;padding:1px 5px;border:1px solid ${prioCol};color:${prioCol};border-radius:3px;margin-left:2px;font-family:var(--font-mono)">P${prio}</span>`;
     const workers = getDwellersInRoom(room.id), maxW = getRoomMaxWorkers(room);
 
     let html = `<div class="insp-desc">${cfg.desc}</div>`;
+    const renderCrewBlock = (withStat) => {
+      if (maxW <= 0 && !workers.length) return '';
+      const arrow = inspectorCrewExpanded ? '▴' : '▾';
+      const chips = (inspectorCrewExpanded && workers.length)
+        ? `<div class="dweller-chips">${workers.map(d => {
+            const extra = withStat && cfg.stat ? ` (${effStat(d, cfg.stat)})` : (d.detained ? ' [囚]' : '');
+            return `<div class="dw-chip" data-dw="${d.id}">${vt.icon('user')} ${d.name}${extra}</div>`;
+          }).join('')}</div>`
+        : (inspectorCrewExpanded ? `<div style="font-size:10.5px;color:var(--muted);margin-top:5px">当前房间暂无进驻居民</div>` : '');
+      return `<div class="insp-crew-wrap"><button type="button" class="insp-crew-toggle" id="btnInspCrewToggle"><span>${vt.icon('users')} 人员 ${workers.length}/${maxW}</span><span>${arrow}</span></button>${chips}</div>`;
+    };
+
     if (cfg.produces) {
       const upCost = room.level < 3 ? Math.round(cfg.cost * room.width * (room.level === 1 ? 1.4 : 2.3)) : null;
       const isStream = isStreamRoomType(room.type);
@@ -6316,12 +6648,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const liveProdH = getRoomProdPerHourLive(room);
       html += `<div class="insp-stats">
         <div class="insp-stat">${isStream ? '实时产率' : (isDiner ? '烹饪产率' : '单次产出')}<b>${isStream || isDiner ? `${liveProdH.toFixed(1)}/h` : getRoomYield(room)} ${prodIco}</b></div>
-        <div class="insp-stat">人员 / 上限<b>${workers.length} / ${maxW}</b></div>
         <div class="insp-stat">实际耗电 (${pStateLbl})<b>${pDrain.toFixed(1)}/h</b></div>
-        ${wDrain > 0 ? `<div class="insp-stat">工业用水<b>${wDrain.toFixed(1)}/h</b></div>` : `<div class="insp-stat">地层 / 规模<b>${strataInfo.label} · ${room.width}格</b></div>`}
-        ${!isStream ? `<div class="insp-stat">极速风险<b>${Math.round(room.rushRisk)}%</b></div>` : `<div class="insp-stat">运行模式<b>全自动实时流</b></div>`}
+        ${wDrain > 0 ? `<div class="insp-stat">工业用水<b>${wDrain.toFixed(1)}/h</b></div>` : ''}
+        ${!isStream ? `<div class="insp-stat">极速风险<b>${Math.round(room.rushRisk)}%</b></div>` : ''}
       </div>`;
-      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${vt.icon('user')} ${d.name} (${effStat(d, cfg.stat)})</div>`).join('') + `</div>`;
+      html += renderCrewBlock(true);
       if (room.type === 'diner') {
         const mat = coreRules.ensureMaterials(state);
         const ratio = coreRules.getDinerRawFoodRatio(room.level || 1);
@@ -6343,17 +6674,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     } else if (room.type === 'door') {
       const visitors = state.dwellers.filter(d => d.status === 'door');
       html += `<div class="insp-stats"><div class="insp-stat">门口等待<b>${visitors.length} 人</b></div><div class="insp-stat">废土探险<b>${state.dwellers.filter(d=>d.status==='wasteland').length} 人</b></div><div class="insp-stat">实际耗电<b>${pDrain.toFixed(1)}/h</b></div></div>`;
+      html += renderCrewBlock(false);
       if (visitors.length) html += `<div class="insp-btns">` + visitors.map(v => `<button class="insp-btn" data-accept="${v.id}">接收 ${v.name}</button>`).join('') + `</div>`;
       html += `<div class="insp-btns" style="margin-top:6px"><button class="insp-btn warn" id="btnOpenWaste">${vt.icon('compass')} 派遣废土探险</button><button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button></div>`;
     } else {
       const upCost = (room.type !== 'elevator' && room.level < 3) ? Math.round(cfg.cost * room.width * (room.level === 1 ? 1.4 : 2.3)) : null;
       html += `<div class="insp-stats">
-        <div class="insp-stat">规模<b>${room.width} 格 · Lv.${room.level}</b></div>
-        <div class="insp-stat">人员<b>${workers.length} / ${maxW}</b></div>
         <div class="insp-stat">实际耗电 (${pStateLbl})<b>${pDrain.toFixed(1)}/h</b></div>
-        ${wDrain > 0 ? `<div class="insp-stat">工业用水<b>${wDrain.toFixed(1)}/h</b></div>` : `<div class="insp-stat">地层<b>${strataInfo.label}</b></div>`}
+        ${wDrain > 0 ? `<div class="insp-stat">工业用水<b>${wDrain.toFixed(1)}/h</b></div>` : ''}
       </div>`;
-      if (workers.length) html += `<div class="dweller-chips">` + workers.map(d => `<div class="dw-chip" data-dw="${d.id}">${vt.icon('user')} ${d.name}${d.detained ? ' [囚]' : ''}</div>`).join('') + `</div>`;
+      html += renderCrewBlock(false);
       if (room.type === 'radio') {
         const g = state.radioGacha || coreRules.createDefaultRadioGacha();
         const mat = coreRules.ensureMaterials(state);
@@ -6452,16 +6782,34 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const mat = coreRules.ensureMaterials(state);
         const activeRecipe = WORKSHOP_RECIPES.find(x => x.id === (room.craftRecipeId || 'ammo9mm')) || WORKSHOP_RECIPES[0];
         const pct = activeRecipe && room.craftActive ? Math.min(100, Math.round(((room.craftProgress || 0) / (activeRecipe.hours * HOUR_DURATION_SEC)) * 100)) : 0;
+        const activeInfo = coreRules.getWorkshopMissingCostInfo(activeRecipe, {
+          roomLevel: room.level || 1,
+          roomWidth: room.width || 1,
+          powered: rPowered,
+          workerCount: activeW,
+          materials: mat,
+          caps: state.caps,
+          btc: state.btc || 0,
+        });
         html += `<div class="insp-stats" style="margin-bottom:6px">
-          <div class="insp-stat">当前制造<b>${activeRecipe.name} ${room.craftActive ? `${pct}%` : '(待料)'}</b></div>
-          <div class="insp-stat">金属 / 塑料<b>${mat.scrapMetal.toFixed(1)} / ${mat.recycledPlastic.toFixed(1)}</b></div>
+          <div class="insp-stat">当前制造<b id="inspWorkshopStatus">${activeRecipe.name} ${room.craftActive ? `${pct}%` : `(${activeInfo.shortText})`}</b></div>
+          <div class="insp-stat">金属 / 塑料<b id="inspWorkshopMat">${mat.scrapMetal.toFixed(1)} / ${mat.recycledPlastic.toFixed(1)}</b></div>
         </div>
         <div class="insp-btns" style="margin-bottom:4px">
           <button class="insp-btn ${room.mode === 'overdrive' ? 'danger' : ''}" id="btnWorkshopOD">${room.mode === 'overdrive' ? '关闭赶工 (2.6×)' : '全速赶工 (耗电1.6×)'}</button>
         </div>
         <div class="craft-list">
           ${WORKSHOP_RECIPES.map(rec => {
-            const locked = (room.level || 1) < rec.minLevel || (rec.minCells && (room.width || 1) < rec.minCells);
+            const recInfo = coreRules.getWorkshopMissingCostInfo(rec, {
+              roomLevel: room.level || 1,
+              roomWidth: room.width || 1,
+              powered: true,
+              workerCount: 1,
+              materials: mat,
+              caps: state.caps,
+              btc: state.btc || 0,
+            });
+            const locked = recInfo.locked;
             const costStr = [
               rec.cost.scrapMetal ? `${rec.cost.scrapMetal}金` : '',
               rec.cost.recycledPlastic ? `${rec.cost.recycledPlastic}塑` : '',
@@ -6469,7 +6817,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               rec.cost.caps ? `${rec.cost.caps}盖` : '',
               rec.cost.btc ? `${rec.cost.btc}BTC` : '',
             ].filter(Boolean).join('+');
-            return `<div class="craft-row ${activeRecipe.id === rec.id ? 'active' : ''}"><div class="craft-meta"><b>${rec.name}</b><span class="craft-cost">${costStr} · ${rec.hours}h</span></div><button class="insp-btn" data-craft="${rec.id}" ${locked ? 'disabled' : ''}>${locked ? `需Lv.${rec.minLevel}` : (activeRecipe.id === rec.id ? '制造中' : '切换')}</button></div>`;
+            const rowCls = [
+              'craft-row',
+              activeRecipe.id === rec.id ? 'active' : '',
+              !locked && recInfo.canAfford ? 'craft-ready' : (!locked && recInfo.nearReady ? 'craft-near' : ''),
+            ].filter(Boolean).join(' ');
+            const gapHtml = (!locked && !recInfo.canAfford && recInfo.missingParts.length > 0)
+              ? `<span class="craft-gap">(${recInfo.shortText})</span>`
+              : '';
+            return `<div class="${rowCls}"><div class="craft-meta"><b>${rec.name}${gapHtml}</b><span class="craft-cost">${costStr} · ${rec.hours}h</span></div><button class="insp-btn" data-craft="${rec.id}" ${locked ? 'disabled' : ''}>${locked ? (rec.minCells && (room.width || 1) < rec.minCells && (room.level || 1) >= rec.minLevel ? `需${rec.minCells}格` : `需Lv.${rec.minLevel}`) : (activeRecipe.id === rec.id ? (room.craftActive ? '制造中' : '已选中') : '切换')}</button></div>`;
           }).join('')}
         </div>`;
       } else if (room.type === 'datacenter') {
@@ -6488,8 +6844,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const rate = coreRules.getMiningBtcPerHour(room, state.dwellers, { boost: !!room.computeBoost && mat.computeUnit > 0.1, overheat: room.mode === 'overheat' });
         const exRate = state.btcRate || coreRules.getBtcExchangeRate(state.day || 1);
         html += `<div class="insp-stats" style="margin-bottom:6px">
-          <div class="insp-stat">BTC 产出<b>${room.mode === 'overheat' ? '过热45% ' : ''}+${rate.toFixed(4)}/h</b></div>
-          <div class="insp-stat">余额 / 汇率<b>${Number(state.btc || 0).toFixed(4)} · ${exRate}盖</b></div>
+          <div class="insp-stat">BTC 产出<b>${room.mode === 'overheat' ? '过热45% ' : ''}+${rate.toFixed(5)}/h</b></div>
+          <div class="insp-stat">余额 / 汇率<b><span id="inspBtcBal">${Number(state.btc || 0).toFixed(6)}</span> · ${exRate}盖</b></div>
         </div>
         <div class="insp-btns" style="margin-bottom:6px">
           <button class="insp-btn ${room.computeBoost ? 'warn' : ''}" id="btnMineBoost">${room.computeBoost ? '关闭算力协同' : '算力协同 (+35% BTC)'}</button>
@@ -6536,6 +6892,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const bW = document.getElementById('btnOpenWaste'); if (bW) bW.onclick = () => { closeInspector(); openWasteModal(); };
     const bE3D = document.getElementById('btnInspElev3D'); if (bE3D) bE3D.onclick = () => { closeInspector(); openElev3DModal(room.id); };
     body.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => { const v = state.dwellers.find(x => x.id === Number(b.dataset.accept)); if (v) acceptVisitor(v); renderInspector(); });
+    const bCrew = document.getElementById('btnInspCrewToggle');
+    if (bCrew) bCrew.onclick = () => {
+      sfx.click();
+      inspectorCrewExpanded = !inspectorCrewExpanded;
+      renderInspector();
+    };
     body.querySelectorAll('[data-dw]').forEach(c => c.onclick = () => {
       const d = state.dwellers.find(x => x.id === Number(c.dataset.dw));
       if (!d) return;
@@ -6544,6 +6906,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   }
 
   function openDwellerModal() {
+    closeAllMainModals('dwellerModal');
     const list = document.getElementById('dwellerList'); list.innerHTML = '';
     for (const d of state.dwellers) {
       const r = getRoomById(d.roomId);
@@ -6711,7 +7074,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       renderWasteModal();
     });
   }
-  function openWasteModal() { renderWasteModal(); document.getElementById('wasteModal').classList.add('show'); }
+  function openWasteModal() {
+    closeAllMainModals('wasteModal');
+    renderWasteModal();
+    document.getElementById('wasteModal').classList.add('show');
+  }
 
   // ==================== INPUT ====================
   let isRotated = false;
@@ -6911,15 +7278,6 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       openWasteModal();
       return;
     }
-    if (cell.row >= 1 && cell.row <= ROWS && cell.col >= 0 && cell.col < COLS && canBuildAt(cell.row, cell.col, 'power')) {
-      sfx.click();
-      pendingBuildCell = { row: cell.row, col: cell.col };
-      closeInspector();
-      renderBuildGrid();
-      document.getElementById('buildDrawer').classList.add('show');
-      toast('选择要建造在此处的房间', 'info');
-      return;
-    }
     closeInspector();
   }
 
@@ -7089,14 +7447,68 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     sfx.unlock(); sfx.click();
     pendingBuildCell = null;
     const d = document.getElementById('buildDrawer'), show = !d.classList.contains('show');
+    if (show) closeAllMainModals('buildDrawer');
     d.classList.toggle('show', show); closeInspector();
     if (show) renderBuildGrid(); else { buildType = null; updateUI(); }
   });
   document.getElementById('btnCloseBuild').addEventListener('click', () => { buildType = null; pendingBuildCell = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
+
+  (() => {
+    const grid = document.getElementById('buildGrid');
+    if (!grid) return;
+    let activeId = null;
+    let startX = 0;
+    let startScrollLeft = 0;
+    let pointerType = '';
+    let dragged = false;
+    let suppressClickUntil = 0;
+
+    grid.addEventListener('pointerdown', e => {
+      if (e.button && e.button !== 0) return;
+      activeId = e.pointerId;
+      startX = e.clientX;
+      startScrollLeft = grid.scrollLeft;
+      pointerType = e.pointerType || '';
+      dragged = false;
+    });
+    grid.addEventListener('pointermove', e => {
+      if (e.pointerId !== activeId) return;
+      const dx = e.clientX - startX;
+      if (Math.abs(dx) > 8) dragged = true;
+      if (dragged && pointerType !== 'touch') {
+        grid.scrollLeft = startScrollLeft - dx;
+      }
+    });
+    const endDrag = e => {
+      if (e.pointerId !== activeId) return;
+      if (dragged) suppressClickUntil = Date.now() + 260;
+      activeId = null;
+    };
+    grid.addEventListener('pointerup', endDrag);
+    grid.addEventListener('pointercancel', endDrag);
+    grid.addEventListener('click', e => {
+      if (dragged || Date.now() < suppressClickUntil) {
+        dragged = false;
+        suppressClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+  })();
   document.getElementById('btnCloseInsp').addEventListener('click', closeInspector);
-  document.getElementById('btnDwellers').addEventListener('click', () => { sfx.click(); openDwellerModal(); });
+  document.getElementById('btnDwellers').addEventListener('click', () => {
+    sfx.click();
+    const m = document.getElementById('dwellerModal');
+    if (m?.classList.contains('show')) { m.classList.remove('show'); return; }
+    openDwellerModal();
+  });
   document.getElementById('btnCloseDwellers').addEventListener('click', () => document.getElementById('dwellerModal').classList.remove('show'));
-  document.getElementById('btnWaste').addEventListener('click', () => { sfx.click(); openWasteModal(); });
+  document.getElementById('btnWaste').addEventListener('click', () => {
+    sfx.click();
+    const m = document.getElementById('wasteModal');
+    if (m?.classList.contains('show')) { m.classList.remove('show'); return; }
+    openWasteModal();
+  });
   document.getElementById('btnCloseWaste').addEventListener('click', () => document.getElementById('wasteModal').classList.remove('show'));
   document.getElementById('btnCloseDC').addEventListener('click', () => document.getElementById('dwellerCardModal').classList.remove('show'));
   document.getElementById('btnCloseGear').addEventListener('click', () => { document.getElementById('gearModal').classList.remove('show'); if (document.getElementById('dwellerCardModal').classList.contains('show') && gearTargetDwellerId) openDwellerCard(gearTargetDwellerId); });
@@ -7481,6 +7893,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   }
 
   function openMapModal() {
+    closeAllMainModals('mapModal');
     renderMapModal();
     const m = document.getElementById('mapModal');
     if (m) m.classList.add('show');
@@ -7498,7 +7911,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     closeMapModal();
   });
 
-  document.getElementById('btnOpenBox').addEventListener('click', () => { sfx.click(); openLunchboxModal(); });
+  document.getElementById('btnOpenBox').addEventListener('click', () => {
+    sfx.click();
+    const m = document.getElementById('lunchboxModal');
+    if (m?.classList.contains('show')) { m.classList.remove('show'); return; }
+    openLunchboxModal();
+  });
   document.getElementById('btnCloseLB').addEventListener('click', () => document.getElementById('lunchboxModal').classList.remove('show'));
   document.getElementById('btnCollectAll').addEventListener('click', () => { sfx.unlock(); collectAll(); });
   document.getElementById('btnCancelMode').addEventListener('click', () => { buildType = null; pendingBuildCell = null; selectedDwellerId = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
@@ -7547,7 +7965,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   }
 
   function openDebugModal() {
-    document.getElementById('sysMenu')?.classList.remove('show');
+    closeAllMainModals('debugModal');
     renderDebugModal();
     document.getElementById('debugModal')?.classList.add('show');
   }
@@ -7783,8 +8201,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       }
       row.appendChild(dwWrap);
 
-      // Per-group designated Diner & Quarters selectors
+      // Per-group designated Diner, Bathhouse & Quarters selectors
       const diners = state.rooms.filter(r => r.type === 'diner').sort((a, b) => a.row - b.row || a.col - b.col);
+      const bathhouses = state.rooms.filter(r => r.type === 'bathhouse').sort((a, b) => a.row - b.row || a.col - b.col);
       const quarters = state.rooms.filter(r => r.type === 'quarters').sort((a, b) => a.row - b.row || a.col - b.col);
       const prefsBar = document.createElement('div');
       prefsBar.className = 'sched-prefs';
@@ -7826,6 +8245,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         saveGame();
         toast(id ? `已为「${sched.name}」指定专属餐厅` : `「${sched.name}」已恢复自动选择餐厅`);
       }));
+      prefsBar.appendChild(makePrefSelect(`${vt.icon('bath')} 专属浴室`, bathhouses, sched.preferredBathhouseId ?? null, id => {
+        sched.preferredBathhouseId = id;
+        dispatchScheduleForGroup(sched.id);
+        saveGame();
+        toast(id ? `已为「${sched.name}」指定专属浴室` : `「${sched.name}」已恢复自动选择浴室`);
+      }));
       prefsBar.appendChild(makePrefSelect(`${vt.icon('bed')} 专属宿舍`, quarters, sched.preferredQuartersId ?? null, id => {
         sched.preferredQuartersId = id;
         dispatchScheduleForGroup(sched.id);
@@ -7841,8 +8266,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   }
 
   function openScheduleModal() {
+    closeAllMainModals('scheduleModal');
     schedSelectedDwellerId = null;
-    document.getElementById('dwellerModal')?.classList.remove('show');
     renderScheduleModal();
     document.getElementById('scheduleModal')?.classList.add('show');
   }
@@ -7855,11 +8280,355 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     document.getElementById('debugModal')?.classList.remove('show');
   });
   document.getElementById('btnDbgPauseDrain')?.addEventListener('click', () => { sfx.click(); togglePauseDrain(); });
-  document.getElementById('btnSchedule')?.addEventListener('click', () => { sfx.click(); openScheduleModal(); });
+  document.getElementById('btnSchedule')?.addEventListener('click', () => {
+    sfx.click();
+    const m = document.getElementById('scheduleModal');
+    if (m?.classList.contains('show')) { m.classList.remove('show'); return; }
+    openScheduleModal();
+  });
   document.getElementById('btnDwellerToSchedule')?.addEventListener('click', () => { sfx.click(); openScheduleModal(); });
   document.getElementById('btnCloseSchedule')?.addEventListener('click', () => {
     document.getElementById('scheduleModal')?.classList.remove('show');
   });
+  for (const backdropId of [
+    'dwellerModal',
+    'scheduleModal',
+    'wasteModal',
+    'lunchboxModal',
+    'backpackModal',
+    'controlPanelModal',
+    'powerGridModal',
+    'debugModal',
+    'dwellerCardModal',
+    'gearModal',
+    'confirmModal',
+    'difficultyModal',
+    'iosInstallModal',
+  ]) {
+    document.getElementById(backdropId)?.addEventListener('click', e => {
+      if (e.target && e.target.id === backdropId) {
+        document.getElementById(backdropId)?.classList.remove('show');
+      }
+    });
+  }
+
+  // ==================== UI-10: BACKPACK & 24H CONTROL PANEL ====================
+  let bpLastSig = '';
+  let cpLastSig = '';
+  let cpTab = 'overview';
+  let cpSelectedHour = null;
+
+  function openBackpackModal() {
+    closeAllMainModals('backpackModal');
+    bpLastSig = '';
+    renderBackpackModal(true);
+    document.getElementById('backpackModal')?.classList.add('show');
+  }
+
+  function closeBackpackModal() {
+    document.getElementById('backpackModal')?.classList.remove('show');
+  }
+
+  function renderBackpackModal(force = false) {
+    const body = document.getElementById('backpackBody');
+    if (!body || !state) return;
+    const mat = coreRules.ensureMaterials(state);
+    const maxM = coreRules.getMaxMaterials(state);
+    const invW = (state.invWeapons || []).filter(id => id && id !== 'fist');
+    const invO = (state.invOutfits || []).filter(id => id && id !== 'vault');
+    const invP = (state.invPets || []).filter(id => id && id !== 'none');
+    const invOt = (state.invOthers || []).filter(id => id && id !== 'none');
+    const sig = [
+      Math.floor(mat.rawFood * 10), Math.floor(mat.ammo9mm), Math.floor(mat.ammo556),
+      Math.floor(mat.computeUnit * 10), Math.floor(mat.scrapMetal * 10), Math.floor(mat.recycledPlastic * 10),
+      Math.floor((mat.wasteScrap || 0) * 10), maxM.rawFood, maxM.scrapMetal,
+      Math.floor(state.caps || 0), (Number(state.btc || 0)).toFixed(6), state.stim || 0, state.radaway || 0,
+      invW.length, invO.length, invP.length, invOt.length,
+    ].join('|');
+    if (!force && sig === bpLastSig) return;
+    bpLastSig = sig;
+
+    const matDefs = [
+      { key: 'rawFood', label: '初级食材', icon: 'leaf', cur: Math.floor(mat.rawFood), max: maxM.rawFood, unit: '份', rawAct: true, note: '菜园水培产出 · 可加工或生食' },
+      { key: 'ammo9mm', label: '9mm 弹药', icon: 'crosshair', cur: Math.floor(mat.ammo9mm), max: maxM.ammo9mm, unit: '发', note: '手枪 / 霰弹枪消耗弹药' },
+      { key: 'ammo556', label: '5.56mm 弹药', icon: 'crosshair', cur: Math.floor(mat.ammo556), max: maxM.ammo556, unit: '发', note: '步枪 / 精锐武器消耗弹药' },
+      { key: 'computeUnit', label: '算力数据单元', icon: 'cpu', cur: Number(mat.computeUnit.toFixed(1)), max: maxM.computeUnit, unit: 'U', note: '数据中心产出 · 无线电降噪/矿场协同' },
+      { key: 'scrapMetal', label: '再生金属锭', icon: 'hammer', cur: Number(mat.scrapMetal.toFixed(1)), max: maxM.scrapMetal, unit: '', note: '回收站转化 / 车间制造核心原料' },
+      { key: 'recycledPlastic', label: '再生塑料颗粒', icon: 'recycle', cur: Number(mat.recycledPlastic.toFixed(1)), max: maxM.recycledPlastic, unit: '', note: '回收站转化 / 弹药武器制造辅料' },
+      { key: 'wasteScrap', label: '待回收废料', icon: 'trash', cur: Number((mat.wasteScrap || 0).toFixed(1)), max: maxM.wasteScrap, unit: '', note: '由回收站磁选转化为金属与塑料' },
+    ];
+    const hasRecycler = state.rooms.some(r => r.type === 'recycling');
+    const firstDweller = state.dwellers.find(d => d.status === 'vault') || state.dwellers[0] || null;
+
+    body.innerHTML = `
+      <div class="bp-sec-title"><span>核心资源与弹药库存</span><span style="font-size:10px;color:var(--muted);font-weight:600">扩建仓库可提升存储上限</span></div>
+      <div class="bp-mat-grid">
+        ${matDefs.map(m => {
+          const pct = m.max > 0 ? clamp((m.cur / m.max) * 100, 0, 100) : 0;
+          return `<div class="bp-mat-card">
+            <div class="bp-mat-top">
+              <span style="display:inline-flex;align-items:center;gap:5px">${vt.icon(m.icon)} ${m.label}</span>
+              <b>${m.cur}${m.unit} / ${m.max}${m.unit}</b>
+            </div>
+            <div class="bp-prog"><div class="bp-prog-fill" style="width:${pct}%"></div></div>
+            <div class="bp-mat-foot">
+              <span>${m.note}</span>
+              ${m.rawAct ? `<button type="button" class="bp-mini-btn" id="btnBpEatRaw" ${mat.rawFood < 1 ? 'disabled' : ''}>应急生食</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+
+      <div class="bp-sec-title"><span>货币与医疗补给</span></div>
+      <div class="bp-supply-grid">
+        <div class="bp-supply-card">
+          <div class="bp-supply-lbl">${vt.icon('coins', 'ico-amber')} 瓶盖 Caps</div>
+          <div class="bp-supply-val" style="color:var(--amber)">${Math.floor(state.caps || 0)}</div>
+        </div>
+        <div class="bp-supply-card">
+          <div class="bp-supply-lbl">${vt.icon('coinBtc')} BTC 数字资产</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <div class="bp-supply-val" style="color:#fb923c;font-size:12.5px">${Number(state.btc || 0).toFixed(6)}</div>
+            <button type="button" class="bp-mini-btn" id="btnBpBtcTrade">BTC 交易所</button>
+          </div>
+        </div>
+        <div class="bp-supply-card">
+          <div class="bp-supply-lbl">${vt.icon('syringe', 'ico-danger')} 治疗针</div>
+          <div class="bp-supply-val" style="color:#fca5a5">${state.stim || 0}</div>
+        </div>
+        <div class="bp-supply-card">
+          <div class="bp-supply-lbl">${vt.icon('radiation', 'ico-rad')} 消辐宁</div>
+          <div class="bp-supply-val" style="color:#bef264">${state.radaway || 0}</div>
+        </div>
+      </div>
+
+      <div class="bp-sec-title"><span>未装备库存统计</span><span style="font-size:10px;color:var(--muted);font-weight:600">点击快捷前往装备或拆解</span></div>
+      <div class="bp-gear-grid">
+        <button type="button" class="bp-gear-card" data-bp-jump="recycle">
+          <div class="bp-supply-lbl">${vt.icon('sword')} 未装备武器</div>
+          <div class="bp-supply-val">${invW.length} <span style="font-size:10.5px;color:var(--muted);font-weight:600">件</span></div>
+          <div style="font-size:10px;color:#7dd3fc">${hasRecycler ? '前往回收站拆解 / 配装 ›' : '前往居民配装 ›'}</div>
+        </button>
+        <button type="button" class="bp-gear-card" data-bp-jump="recycle">
+          <div class="bp-supply-lbl">${vt.icon('shirt')} 未装备制服</div>
+          <div class="bp-supply-val">${invO.length} <span style="font-size:10.5px;color:var(--muted);font-weight:600">件</span></div>
+          <div style="font-size:10px;color:#7dd3fc">${hasRecycler ? '前往回收站拆解 / 配装 ›' : '前往居民配装 ›'}</div>
+        </button>
+        <button type="button" class="bp-gear-card" data-bp-jump="dwellers">
+          <div class="bp-supply-lbl">${vt.icon('paw')} 未装备宠物</div>
+          <div class="bp-supply-val">${invP.length} <span style="font-size:10.5px;color:var(--muted);font-weight:600">只</span></div>
+          <div style="font-size:10px;color:#7dd3fc">打开居民面板配装 ›</div>
+        </button>
+        <button type="button" class="bp-gear-card" data-bp-jump="dwellers">
+          <div class="bp-supply-lbl">${vt.icon('tag')} 未装备饰品</div>
+          <div class="bp-supply-val">${invOt.length} <span style="font-size:10.5px;color:var(--muted);font-weight:600">件</span></div>
+          <div style="font-size:10px;color:#7dd3fc">打开居民面板配装 ›</div>
+        </button>
+      </div>
+    `;
+
+    document.getElementById('btnBpEatRaw')?.addEventListener('click', () => {
+      eatRawFoodEmergency();
+      renderBackpackModal(true);
+    });
+    document.getElementById('btnBpBtcTrade')?.addEventListener('click', () => {
+      sfx.click();
+      closeBackpackModal();
+      activeResPopover = 'materials';
+      renderResPopover('materials');
+      document.getElementById('resPopover')?.classList.add('show');
+    });
+    body.querySelectorAll('[data-bp-jump]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sfx.click();
+        const target = btn.getAttribute('data-bp-jump');
+        closeBackpackModal();
+        if (target === 'recycle') {
+          const recRoom = state.rooms.find(r => r.type === 'recycling');
+          if (recRoom) {
+            focusRoomInView(recRoom);
+            return;
+          }
+          if (firstDweller) {
+            openDwellerCard(firstDweller.id);
+            return;
+          }
+        }
+        openDwellerModal();
+      });
+    });
+  }
+
+  function openControlPanelModal() {
+    closeAllMainModals('controlPanelModal');
+    const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+    if (cpSelectedHour == null) cpSelectedHour = clk.hour;
+    cpLastSig = '';
+    renderControlPanelModal(true);
+    document.getElementById('controlPanelModal')?.classList.add('show');
+  }
+
+  function closeControlPanelModal() {
+    document.getElementById('controlPanelModal')?.classList.remove('show');
+  }
+
+  function renderControlPanelModal(force = false) {
+    const body = document.getElementById('controlPanelBody');
+    if (!body || !state) return;
+    const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+    const prof = coreRules.computeHourlyResourceProfile(state);
+    const schedSig = (state.schedules || []).map(s => `${s.id}:${(s.hours || []).join('')}`).join(';');
+    const roomSig = state.rooms.map(r => `${r.id}:${r.type}:${r.level}:${r.width}:${r.manualOff ? 1 : 0}:${r.mode || ''}:${r.computeBoost ? 1 : 0}`).join(';');
+    const dwSig = state.dwellers.filter(d => d.status === 'vault').map(d => `${d.id}:${d.roomId}:${d.scheduleId}:${d.downed ? 1 : 0}:${d.detained ? 1 : 0}`).join(';');
+    const sig = `${clk.hour}|${cpTab}|${cpSelectedHour ?? ''}|${state.powerShedLevel || 0}|${state.pauseDrain ? 1 : 0}|${schedSig}|${roomSig}|${dwSig}`;
+    if (!force && sig === cpLastSig) return;
+    cpLastSig = sig;
+
+    const tabs = [
+      { id: 'overview', label: '全部总览', icon: 'bars' },
+      { id: 'power', label: '电力', icon: 'bolt' },
+      { id: 'food', label: '食物', icon: 'utensils' },
+      { id: 'water', label: '水源', icon: 'droplet' },
+      { id: 'tech', label: 'BTC · 算力', icon: 'cpu' },
+    ];
+
+    const maxAbsPower = Math.max(4, ...prof.hours.map(h => Math.abs(h.powerNet)));
+    const maxAbsFood = Math.max(4, ...prof.hours.map(h => Math.abs(h.foodNet)));
+    const maxAbsWater = Math.max(4, ...prof.hours.map(h => Math.abs(h.waterNet)));
+    const maxAbsCompute = Math.max(1, ...prof.hours.map(h => Math.abs(h.computeNet)));
+    const maxBtc = Math.max(0.0001, ...prof.hours.map(h => h.btcRatePerH));
+    const riskSet = new Set(prof.blackoutRiskHours || []);
+
+    const barHtml = (net, maxAbs, clsPos = 'pos') => {
+      const hPx = net === 0 ? 0 : Math.max(3, Math.round((Math.abs(net) / maxAbs) * 60));
+      if (net >= 0) {
+        return { pos: `<div class="cp-bar ${clsPos}" style="height:${hPx}px"></div>`, neg: '' };
+      }
+      return { pos: '', neg: `<div class="cp-bar neg" style="height:${hPx}px"></div>` };
+    };
+
+    const colsHtml = prof.hours.map(hb => {
+      const isNow = hb.hour === clk.hour;
+      const isSel = hb.hour === (cpSelectedHour ?? clk.hour);
+      const isRisk = riskSet.has(hb.hour);
+      let posBars = '';
+      let negBars = '';
+      if (cpTab === 'overview') {
+        const p = barHtml(hb.powerNet, maxAbsPower);
+        const f = barHtml(hb.foodNet, maxAbsFood);
+        const w = barHtml(hb.waterNet, maxAbsWater);
+        posBars = p.pos + f.pos + w.pos;
+        negBars = p.neg + f.neg + w.neg;
+      } else if (cpTab === 'power') {
+        const p = barHtml(hb.powerNet, maxAbsPower);
+        posBars = p.pos; negBars = p.neg;
+      } else if (cpTab === 'food') {
+        const f = barHtml(hb.foodNet, maxAbsFood);
+        posBars = f.pos; negBars = f.neg;
+      } else if (cpTab === 'water') {
+        const w = barHtml(hb.waterNet, maxAbsWater);
+        posBars = w.pos; negBars = w.neg;
+      } else {
+        const c = barHtml(hb.computeNet, maxAbsCompute, 'tech-pos');
+        const bPx = hb.btcRatePerH > 0 ? Math.max(3, Math.round((hb.btcRatePerH / maxBtc) * 60)) : 0;
+        const bPos = bPx > 0 ? `<div class="cp-bar pos" style="height:${bPx}px"></div>` : '';
+        posBars = c.pos + bPos;
+        negBars = c.neg;
+      }
+      const lbl = String(hb.hour).padStart(2, '0');
+      const tip = `${lbl}:00 净电${hb.powerNet >= 0 ? '+' : ''}${hb.powerNet.toFixed(1)} 净粮${hb.foodNet >= 0 ? '+' : ''}${hb.foodNet.toFixed(1)} 净水${hb.waterNet >= 0 ? '+' : ''}${hb.waterNet.toFixed(1)}`;
+      return `<button type="button" class="cp-hour-col${isNow ? ' is-now' : ''}${isSel ? ' is-selected' : ''}${isRisk ? ' is-risk' : ''}" data-cp-hour="${hb.hour}" title="${tip}">
+        <div class="cp-pos-half">${posBars}</div>
+        <div class="cp-neg-half">${negBars}</div>
+        <div class="cp-hour-lbl">${lbl}</div>
+      </button>`;
+    }).join('');
+
+    const selH = clamp(cpSelectedHour ?? clk.hour, 0, 23);
+    const det = prof.hours[selH];
+    const detRisk = riskSet.has(det.hour);
+    const fmtNet = (v, digits = 1) => {
+      const color = v > 0.05 ? '#4ade80' : (v < -0.05 ? '#f87171' : '#cbd5e1');
+      return `<b style="color:${color}">${v >= 0 ? '+' : ''}${v.toFixed(digits)}</b>`;
+    };
+    const gapTxt = prof.worstGap
+      ? `${String(prof.worstGap.hour).padStart(2, '0')}:00 ${prof.worstGap.label} ${prof.worstGap.value.toFixed(1)}`
+      : '全天盈余无缺口';
+
+    body.innerHTML = `
+      <div class="cp-tabs">
+        ${tabs.map(t => `<button type="button" class="cp-tab ${cpTab === t.id ? 'active' : ''}" data-cp-tab="${t.id}">${vt.icon(t.icon)} ${t.label}</button>`).join('')}
+      </div>
+
+      <div class="cp-legend">
+        <div class="cp-legend-items">
+          <span><i class="cp-swatch" style="background:#34d399"></i>净盈余 (产 > 耗)</span>
+          <span><i class="cp-swatch" style="background:#ef4444"></i>净亏空 (耗 > 产)</span>
+          <span><i class="cp-swatch" style="background:rgba(252,211,77,0.5);border:1px solid #fcd34d"></i>当前时刻 (${String(clk.hour).padStart(2, '0')}:00)</span>
+          <span><i class="cp-swatch" style="background:rgba(71,85,105,0.65)"></i>限电/低电风险区</span>
+        </div>
+        <span>点击柱条查看小时明细</span>
+      </div>
+
+      <div class="cp-chart-scroll">
+        <div class="cp-chart">
+          <div class="cp-zero-line"></div>
+          ${colsHtml}
+        </div>
+      </div>
+
+      <div class="cp-detail-box">
+        <div class="cp-detail-head">
+          <span>${String(det.hour).padStart(2, '0')}:00 时段收支估算${detRisk ? ' · 电力缺口预警' : ''}</span>
+          <span style="font-size:10px;color:#cbd5e1;font-weight:600">在岗 ${det.workingCount} · 用餐 ${det.eatingCount} · 沐浴 ${det.bathingCount} · 睡眠 ${det.sleepingCount}</span>
+        </div>
+        <div class="cp-detail-grid">
+          <div class="cp-detail-cell"><span>电力 (${det.powerProd.toFixed(1)} 产 / ${det.powerDrain.toFixed(1)} 耗)</span>${fmtNet(det.powerNet)}</div>
+          <div class="cp-detail-cell"><span>食物 (${det.foodProd.toFixed(1)} 产 / ${det.foodDrain.toFixed(1)} 耗)</span>${fmtNet(det.foodNet)}</div>
+          <div class="cp-detail-cell"><span>水源 (${det.waterProd.toFixed(1)} 产 / ${det.waterDrain.toFixed(1)} 耗)</span>${fmtNet(det.waterNet)}</div>
+          <div class="cp-detail-cell"><span>算力 (${det.computeProd.toFixed(2)} 产 / ${det.computeDrain.toFixed(2)} 耗)</span>${fmtNet(det.computeNet, 2)}</div>
+          <div class="cp-detail-cell"><span>BTC 挖矿产率</span><b style="color:#fb923c">+${det.btcRatePerH.toFixed(5)}/h</b></div>
+        </div>
+      </div>
+
+      <div class="cp-summary">
+        <div class="cp-sum-card"><span>全日净发电</span>${fmtNet(prof.totals.powerNetDay)}</div>
+        <div class="cp-sum-card"><span>全日净产粮</span>${fmtNet(prof.totals.foodNetDay)}</div>
+        <div class="cp-sum-card"><span>全日净产水</span>${fmtNet(prof.totals.waterNetDay)}</div>
+        <div class="cp-sum-card"><span>最大缺口时段</span><b style="color:${prof.worstGap ? '#fca5a5' : '#4ade80'}">${gapTxt}</b></div>
+      </div>
+    `;
+
+    body.querySelectorAll('[data-cp-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sfx.click();
+        cpTab = btn.getAttribute('data-cp-tab') || 'overview';
+        renderControlPanelModal(true);
+      });
+    });
+    body.querySelectorAll('[data-cp-hour]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sfx.click();
+        cpSelectedHour = Number(btn.getAttribute('data-cp-hour'));
+        renderControlPanelModal(true);
+      });
+    });
+  }
+
+  document.getElementById('btnBackpack')?.addEventListener('click', () => {
+    sfx.click();
+    const m = document.getElementById('backpackModal');
+    if (m?.classList.contains('show')) { closeBackpackModal(); return; }
+    openBackpackModal();
+  });
+  document.getElementById('btnCloseBackpack')?.addEventListener('click', closeBackpackModal);
+  document.getElementById('btnControlPanel')?.addEventListener('click', () => {
+    sfx.click();
+    const m = document.getElementById('controlPanelModal');
+    if (m?.classList.contains('show')) { closeControlPanelModal(); return; }
+    openControlPanelModal();
+  });
+  document.getElementById('btnCloseControlPanel')?.addEventListener('click', closeControlPanelModal);
   document.getElementById('btnSchedAddRow')?.addEventListener('click', () => {
     sfx.click();
     state.schedules = ensureSchedules(state.schedules);
@@ -8009,9 +8778,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   let codexTab = 'weapon';
   function ensureCodex() {
     if (!state.codex) {
-      state.codex = { weapon: [], outfit: [], pet: [], other: [], room: [], dweller: [] };
+      state.codex = { weapon: [], outfit: [], pet: [], other: [], room: [], dweller: [], enemy: [] };
     }
-    if (!state.codex.dweller) state.codex.dweller = [];
+    if (!Array.isArray(state.codex.dweller)) state.codex.dweller = [];
+    if (!Array.isArray(state.codex.enemy)) state.codex.enemy = [];
     const add = (cat, id) => {
       if (!id || id === 'none') return;
       if (!state.codex[cat].includes(id)) state.codex[cat].push(id);
@@ -8038,6 +8808,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     return state.codex;
   }
 
+  function unlockEnemyCodexEntry(enemyId) {
+    ensureCodex();
+    return coreRules.unlockEnemyCodex(state, enemyId);
+  }
+
   function getCodexCatalogs() {
     return {
       weapon: { label: '武器', items: WEAPONS },
@@ -8052,7 +8827,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           ...MALE_NAMES.map(n => ({ id: n, name: n, gender: '男', rarity: 'common', isLegend: false })),
           ...FEMALE_NAMES.map(n => ({ id: n, name: n, gender: '女', rarity: 'common', isLegend: false }))
         ]
-      }
+      },
+      enemy: { label: '敌人', items: ENEMY_CODEX }
     };
   }
 
@@ -8062,13 +8838,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     let got = 0, total = 0;
     Object.keys(cats).forEach(k => {
       total += cats[k].items.length;
-      got += cats[k].items.filter(it => cdx[k].includes(it.id)).length;
+      got += cats[k].items.filter(it => (cdx[k] || []).includes(it.id)).length;
     });
     const el = document.getElementById('codexBadge');
     if (el) el.textContent = `${got}/${total}`;
   }
 
   function openCodexModal() {
+    closeAllMainModals('codexModal');
     ensureCodex();
     document.getElementById('codexModal').classList.add('show');
     renderCodexModal();
@@ -8084,7 +8861,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     let totalGot = 0, totalAll = 0;
     Object.keys(cats).forEach(k => {
       totalAll += cats[k].items.length;
-      totalGot += cats[k].items.filter(it => cdx[k].includes(it.id)).length;
+      totalGot += cats[k].items.filter(it => (cdx[k] || []).includes(it.id)).length;
     });
     const pct = totalAll ? Math.round((totalGot / totalAll) * 100) : 0;
     document.getElementById('codexProgFill').style.width = `${pct}%`;
@@ -8093,7 +8870,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const tabsEl = document.getElementById('codexTabs');
     tabsEl.innerHTML = '';
     Object.keys(cats).forEach(k => {
-      const got = cats[k].items.filter(it => cdx[k].includes(it.id)).length;
+      const got = cats[k].items.filter(it => (cdx[k] || []).includes(it.id)).length;
       const btn = document.createElement('button');
       btn.className = 'codex-tab' + (codexTab === k ? ' active' : '');
       btn.textContent = `${cats[k].label} ${got}/${cats[k].items.length}`;
@@ -8105,16 +8882,19 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     grid.innerHTML = '';
     const rarityLabel = { common: '普通', rare: '稀有', legend: '传说' };
     cats[codexTab].items.forEach(item => {
-      const unlocked = cdx[codexTab].includes(item.id);
+      const unlocked = (cdx[codexTab] || []).includes(item.id);
       const card = document.createElement('div');
       card.className = 'cdx-card' + (unlocked ? ` rarity-${item.rarity || 'common'}` : ' locked');
 
       let meta = '';
       let dwellerCur = null;
       if (!unlocked) {
-        meta = codexTab === 'room' ? '在避难所中建造后解锁' : (codexTab === 'dweller' ? (item.isLegend ? '开启午餐盒或传说招募解锁' : '避难所招募或门口接收解锁') : '废土探险或开启午餐盒解锁');
+        if (codexTab === 'room') meta = '在避难所中建造后解锁';
+        else if (codexTab === 'dweller') meta = item.isLegend ? '无线电传说招募或活动解锁' : '无线电招募或门口接收解锁';
+        else if (codexTab === 'enemy') meta = item.unlockHint || '击退灾害或废土遭遇解锁';
+        else meta = '废土探险、车间制造或开启午餐盒解锁';
       } else if (codexTab === 'weapon') {
-        meta = `攻击 ${item.dmg} · ${item.atkType || '物理'}<br>暴击 ${item.crit || 0}% · 暴伤 +${item.cdmg || 0}%`;
+        meta = `攻击 ${item.dmg} · ${item.atkType || '物理'} · ${item.rangeType || '近战'}<br>攻速 ${(item.baseAtkSpeed || 1).toFixed(2)}/s · 暴击 ${item.crit || 0}%`;
       } else if (codexTab === 'outfit') {
         const b = Object.entries(item.bonus || {}).map(([k, v]) => `${k}+${v}`).join(' ');
         meta = `物防 ${item.pdef || 0} · 魔防 ${item.mdef || 0}` + (b ? `<br>${b}` : '');
@@ -8122,6 +8902,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         meta = item.desc || '特殊加成装备';
       } else if (codexTab === 'room') {
         meta = `造价 ${item.cost || 0} 瓶盖 · 耗电 ${item.powerUse || 0}` + (item.stat ? `<br>主属性：${item.stat}` : '');
+      } else if (codexTab === 'enemy') {
+        meta = `<span class="cdx-enemy-badge">${item.category} · 危险 ${item.danger}</span><br>克制：${item.counterTip}<br>${item.desc}`;
       } else if (codexTab === 'dweller') {
         dwellerCur = state.dwellers.find(d => d.name === item.name) || null;
         if (dwellerCur) {
@@ -8137,9 +8919,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         ? vt.icon('question', 'vt-ico-md')
         : (codexTab === 'room'
             ? vt.room(item.id, 'vt-ico-md')
-            : (codexTab === 'dweller'
-                ? vt.icon(item.isLegend ? 'star' : 'user', item.isLegend ? 'vt-ico-md ico-amber' : 'vt-ico-md')
-                : vt.gear(codexTab, item.id, 'vt-ico-md')));
+            : (codexTab === 'enemy'
+                ? vt.icon(item.id === 'fire' ? 'flame' : (item.id === 'ghoul' ? 'radiation' : 'alert'), 'vt-ico-md')
+                : (codexTab === 'dweller'
+                    ? vt.icon(item.isLegend ? 'star' : 'user', item.isLegend ? 'vt-ico-md ico-amber' : 'vt-ico-md')
+                    : vt.gear(codexTab, item.id, 'vt-ico-md'))));
       let avatarHtml = `<span class="cdx-icon">${cdxSvg}</span>`;
       if (unlocked && codexTab === 'dweller') {
         const isDarkItem = item.id === '黑希儿';
@@ -8167,14 +8951,39 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       }
 
       const rKey = item.rarity || 'common';
+      const clickHintHtml = (unlocked && codexTab === 'dweller')
+        ? `<div class="cdx-card-hint">${dwellerCur ? '点击打开居民档案 ›' : '点击查看驻留状态'}</div>`
+        : '';
       card.innerHTML = `
         <div class="cdx-top">
           ${avatarHtml}
           <span>${unlocked ? item.name : '未发现'}</span>
-          <span class="cdx-rarity ${rKey}">${rarityLabel[rKey] || '普通'}</span>
+          <span class="cdx-rarity ${rKey}">${codexTab === 'enemy' ? (item.danger || '威胁') : (rarityLabel[rKey] || '普通')}</span>
         </div>
         <div class="cdx-meta">${meta}</div>
+        ${clickHintHtml}
       `;
+      if (unlocked && codexTab === 'dweller') {
+        card.classList.add('cdx-clickable');
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+        const onOpenFromCodex = () => {
+          sfx.click();
+          if (dwellerCur) {
+            closeCodexModal();
+            openDwellerCard(dwellerCur.id);
+          } else {
+            toast('该角色暂未在避难所内', 'warn');
+          }
+        };
+        card.addEventListener('click', onOpenFromCodex);
+        card.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenFromCodex();
+          }
+        });
+      }
       grid.appendChild(card);
     });
     grid.scrollTop = 0;
@@ -8228,7 +9037,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     rail.addEventListener('pointercancel', stop);
   })();
 
-  document.getElementById('btnCodex').onclick = () => { sfx.click(); openCodexModal(); };
+  document.getElementById('btnCodex').onclick = () => {
+    sfx.click();
+    const m = document.getElementById('codexModal');
+    if (m?.classList.contains('show')) { closeCodexModal(); return; }
+    openCodexModal();
+  };
   const _btnGLB = document.getElementById('btnImportGLB');
   if (_btnGLB) _btnGLB.onclick = () => { sfx.click(); triggerGLBFilePicker(); };
   const _btnCamMode = document.getElementById('btnCamMode');
@@ -8240,6 +9054,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       _btnCamMode.classList.toggle('active', elev3d.orthoMode);
       toast(elev3d.orthoMode ? '已切换：正交 3D 剖面视角（无透视变形）' : '已切换：透视 3D 视角（强化地面与纵深）', 'ok');
     };
+    _btnCamMode.innerHTML = `${vt.icon('video')} ${elev3d.orthoMode ? '正交' : '透视'}`;
     _btnCamMode.classList.toggle('active', elev3d.orthoMode);
   }
   const _btnFPS = document.getElementById('btnFPS');
@@ -8309,7 +9124,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const frame = spineSpriteCache.getFrame(formKey, animSlot, globalT + ((d && d.id) || 0) * 0.37, [activeForm, '03']);
     ctx.save();
     const dh = getDwellerVisualHeight() * 1.18;
-    const bob = Math.abs(Math.sin(d.walkPhase || 0)) * 1.4;
+    const bob = d.isMoving ? Math.abs(Math.sin(d.walkPhase || 0)) * 1.4 : 0;
     const py = y - bob;
 
     ctx.fillStyle = highlight
@@ -8336,22 +9151,18 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     const headTop = py - dh * 0.96;
-    ctx.fillStyle = isDark ? '#fb7185' : (formKey === '04' ? '#bae6fd' : '#93c5fd');
-    ctx.font = 'bold 10.5px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(isDark ? '🩸★' : '🦋★', x, headTop - 3);
-    if (d.hp < 95 || d.rad > 2) {
+    if (d.downed) {
+      drawDwellerDownedLabel(ctx, x, headTop - 10);
+    } else if (d.hp < 95 || d.rad > 2) {
       const bw = 24;
       ctx.fillStyle = '#1f2937'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw, 3.8);
       ctx.fillStyle = '#4ade80'; ctx.fillRect(x - bw * 0.5, headTop - 9, bw * clamp(d.hp / d.maxHp, 0, 1), 3.8);
     }
+    if (d.sleeping && !(d.sayTimer > 0 && d.say)) {
+      drawSleepZzzVector(ctx, x + 7, headTop - 8, globalT, d.id || 0);
+    }
     if (d.sayTimer > 0 && d.say) {
-      ctx.font = 'bold 10px sans-serif';
-      const tw = ctx.measureText(d.say).width + 10;
-      ctx.fillStyle = 'rgba(255,255,255,0.94)';
-      ctx.fillRect(x - tw * 0.5, headTop - 25, tw, 15);
-      ctx.fillStyle = '#111827'; ctx.textAlign = 'center';
-      ctx.fillText(d.say, x, headTop - 14);
+      drawSpeechBubbleVaultTec(ctx, x, headTop - 7, d.say, { legend: true, accentColor: isDark ? '#f87171' : '#60a5fa', elapsed: d._sayElapsed, remain: d.sayTimer });
     }
     ctx.restore();
   }
@@ -8544,6 +9355,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         renderCodexModal();
       }
       return next;
+    },
+    closeAllMainModals(exceptId) {
+      closeAllMainModals(exceptId);
     },
   };
 }

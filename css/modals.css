@@ -140,7 +140,7 @@
   #mapModal .modal-card {
     width: min(94%, 780px);
     height: min(90%, 380px);
-    max-height: 92%;
+    max-height: min(92%, calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
     background: var(--panel-solid);
     background-image: var(--vault-dots); background-size: 24px 24px;
     border: 1px solid var(--panel-border);
@@ -262,7 +262,8 @@
 
   #elev3dModal .modal-card {
     width: min(94vw, 680px);
-    height: min(86vh, 460px);
+    height: min(86dvh, 460px);
+    max-height: min(calc(100% - 16px), calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
     padding: 0;
     overflow: hidden;
     display: flex;
@@ -367,7 +368,7 @@
   #codexModal .modal-card {
     width: min(92%, 660px);
     height: min(88%, 420px);
-    max-height: calc(100% - 16px);
+    max-height: min(calc(100% - 16px), calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -459,6 +460,8 @@
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
     scrollbar-width: none;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
@@ -558,17 +561,24 @@
 
   #wasteModal .modal-card {
     width: min(94%, 640px);
-    max-height: calc(100% - 16px);
+    max-height: min(calc(100% - 16px), calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
     display: flex;
     flex-direction: column;
     overflow: hidden;
     padding: 10px 12px;
+  }
+  #wasteModal .modal-card > .insp-head {
+    top: -10px;
+    margin-top: -10px;
+    padding-top: 10px;
   }
   #wasteBody {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
   }
   .w-tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-shrink: 0; align-items: center; flex-wrap: wrap; }
   .w-tab {
@@ -627,12 +637,17 @@
   /* ONI-style 24h Schedule Modal */
   #scheduleModal .sched-modal-card {
     width: min(96%, 820px);
-    max-height: min(92%, 520px);
+    max-height: min(92%, calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 520px);
     display: flex;
     flex-direction: column;
     gap: 7px;
     overflow: hidden;
     padding: 10px 12px;
+  }
+  #scheduleModal .sched-modal-card > .insp-head {
+    top: -10px;
+    margin-top: -10px;
+    padding-top: 10px;
   }
   .sched-clock-badge {
     display: inline-flex;
@@ -715,6 +730,9 @@
     min-height: 0;
     overflow-y: auto;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -980,10 +998,15 @@
   /* Unified Power Grid & Survival Overview Modal */
   .pg-modal-card {
     width: min(94vw, 620px);
-    max-height: min(88vh, 520px);
+    max-height: min(calc(100% - 16px), calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 520px);
     display: flex;
     flex-direction: column;
     gap: 8px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
   }
   .pg-summary {
     display: grid;
@@ -1019,9 +1042,13 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
+    flex: 1 1 auto;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
     padding-right: 2px;
-    min-height: 120px;
+    min-height: 100px;
   }
   .pg-group-hdr {
     font-size: 10.5px;
@@ -1259,6 +1286,9 @@
     margin-top: 5px;
     max-height: 150px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
   }
   .craft-row, .scrap-row {
     display: flex;
@@ -1276,6 +1306,25 @@
     border-color: rgba(245, 158, 11, 0.75);
     background: rgba(120, 53, 15, 0.24);
   }
+  .craft-row.craft-ready {
+    border-color: rgba(74, 222, 128, 0.65);
+    box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.14);
+  }
+  .craft-row.craft-near {
+    border-color: rgba(250, 204, 21, 0.68);
+    box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.12);
+  }
+  .craft-row.active.craft-ready {
+    border-color: rgba(74, 222, 128, 0.9);
+  }
+  .craft-row.active.craft-near {
+    border-color: rgba(250, 204, 21, 0.9);
+  }
+  .craft-gap {
+    color: #fbbf24;
+    font-size: 9.5px;
+    margin-left: 4px;
+  }
   .craft-meta {
     display: flex;
     flex-direction: column;
@@ -1287,5 +1336,497 @@
     color: #94a3b8;
     font-family: var(--font-mono);
   }
+
+  /* UI-07: Clickable Codex Dweller Cards */
+  .cdx-card.cdx-clickable {
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+  }
+  .cdx-card.cdx-clickable:hover {
+    border-color: var(--amber);
+    background: rgba(30, 41, 59, 0.92);
+    transform: translateY(-1px);
+  }
+  .cdx-card-hint {
+    margin-top: 2px;
+    font-size: 9.5px;
+    color: #7dd3fc;
+    font-weight: 700;
+  }
+  .cdx-enemy-badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #fda4af;
+    background: rgba(127, 29, 29, 0.4);
+    border: 1px solid rgba(248, 113, 113, 0.4);
+  }
+
+  /* UI-08: Combat range & attack speed tags */
+  .dc-range-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1.4;
+  }
+  .dc-range-tag.melee {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+  }
+  .dc-range-tag.ranged {
+    color: #67e8f9;
+    background: rgba(6, 182, 212, 0.16);
+    border: 1px solid rgba(34, 211, 238, 0.55);
+  }
+
+  /* UI-09: Inspector Collapsible Crew Header */
+  .insp-crew-wrap {
+    margin-bottom: 9px;
+  }
+  .insp-crew-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--panel-border);
+    background: var(--panel-inset);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 800;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .insp-crew-toggle:hover {
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+  .insp-crew-wrap .dweller-chips {
+    margin-top: 6px;
+    margin-bottom: 0;
+  }
+  .insp-lvl-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 800;
+    font-family: var(--font-mono);
+    color: #0F172A;
+    background: var(--amber);
+  }
+
+  /* UI-10A: Backpack Modal */
+  #backpackModal .bp-modal-card {
+    width: min(94vw, 680px);
+    max-height: min(92%, calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 10px 12px;
+  }
+  #backpackModal .bp-modal-card > .insp-head {
+    top: -10px;
+    margin-top: -10px;
+    padding-top: 10px;
+  }
+  .bp-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 2px;
+  }
+  .bp-sec-title {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--amber);
+    letter-spacing: 0.4px;
+    border-left: 3px solid var(--amber);
+    padding-left: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .bp-mat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 7px;
+  }
+  .bp-mat-card {
+    background: var(--panel-inset);
+    border: 1px solid var(--panel-border-dim);
+    border-radius: 6px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .bp-mat-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .bp-mat-top b {
+    font-family: var(--font-mono);
+    color: #f8fafc;
+    font-size: 11.5px;
+  }
+  .bp-prog {
+    height: 6px;
+    border-radius: 3px;
+    background: #1e293b;
+    overflow: hidden;
+  }
+  .bp-prog-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #10b981, #fcd34d);
+    transition: width 0.2s ease;
+  }
+  .bp-mat-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .bp-supply-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+    gap: 7px;
+  }
+  .bp-supply-card {
+    background: var(--panel-inset);
+    border: 1px solid var(--panel-border-dim);
+    border-radius: 6px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .bp-supply-lbl {
+    font-size: 10.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .bp-supply-val {
+    font-size: 14px;
+    font-weight: 900;
+    font-family: var(--font-mono);
+    color: var(--text);
+  }
+  .bp-gear-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+    gap: 7px;
+  }
+  .bp-gear-card {
+    background: var(--panel-inset);
+    border: 1px solid var(--panel-border-dim);
+    border-radius: 6px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+    transition: border-color 0.15s ease;
+  }
+  .bp-gear-card:hover {
+    border-color: var(--amber);
+  }
+  .bp-mini-btn {
+    padding: 3px 7px;
+    border-radius: 4px;
+    border: 1px solid rgba(252, 211, 77, 0.55);
+    background: rgba(252, 211, 77, 0.12);
+    color: var(--amber);
+    font-size: 10px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .bp-mini-btn:hover:not(:disabled) {
+    background: var(--amber);
+    color: #0F172A;
+  }
+  .bp-mini-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* UI-10B: 24h Resource Control Panel Modal */
+  #controlPanelModal .cp-modal-card {
+    width: min(96vw, 760px);
+    max-height: min(92%, calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 10px 12px;
+  }
+  #controlPanelModal .cp-modal-card > .insp-head {
+    top: -10px;
+    margin-top: -10px;
+    padding-top: 10px;
+  }
+  .cp-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-right: 2px;
+  }
+  .cp-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .cp-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--panel-border);
+    background: var(--panel-inset);
+    color: var(--muted);
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .cp-tab:hover { border-color: var(--amber); color: var(--amber); }
+  .cp-tab.active { background: var(--amber); border-color: var(--amber); color: #0F172A; }
+  .cp-legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 10.5px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .cp-legend-items {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .cp-swatch {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .cp-chart-scroll {
+    flex: 0 0 auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
+    background: rgba(6, 10, 18, 0.85);
+    border: 1px solid var(--panel-border);
+    border-radius: 7px;
+    padding: 8px 8px 6px;
+  }
+  .cp-chart {
+    position: relative;
+    min-width: 560px;
+    height: 158px;
+    display: grid;
+    grid-template-columns: repeat(24, minmax(18px, 1fr));
+    gap: 3px;
+    align-items: stretch;
+  }
+  .cp-zero-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 66px;
+    height: 1px;
+    background: rgba(148, 163, 184, 0.45);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .cp-hour-col {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    border-radius: 4px;
+    cursor: pointer;
+    padding: 0 1px;
+    transition: background 0.12s ease;
+    border: 1px solid transparent;
+    background: transparent;
+  }
+  .cp-hour-col:hover {
+    background: rgba(252, 211, 77, 0.08);
+  }
+  .cp-hour-col.is-risk {
+    background: rgba(71, 85, 105, 0.24);
+  }
+  .cp-hour-col.is-now {
+    background: rgba(252, 211, 77, 0.12);
+    border-color: rgba(252, 211, 77, 0.65);
+    box-shadow: inset 0 0 0 1px rgba(252, 211, 77, 0.25);
+  }
+  .cp-hour-col.is-selected {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.14);
+  }
+  .cp-pos-half {
+    width: 100%;
+    height: 66px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 1px;
+    padding-bottom: 1px;
+  }
+  .cp-neg-half {
+    width: 100%;
+    height: 66px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1px;
+    padding-top: 1px;
+  }
+  .cp-bar {
+    flex: 1 1 auto;
+    max-width: 13px;
+    border-radius: 2px;
+    min-height: 0;
+    transition: height 0.18s ease;
+  }
+  .cp-bar.pos {
+    background: linear-gradient(180deg, #34d399, #059669);
+    border-radius: 2px 2px 0 0;
+  }
+  .cp-bar.neg {
+    background: linear-gradient(180deg, #f59e0b, #ef4444);
+    border-radius: 0 0 2px 2px;
+  }
+  .cp-bar.tech-pos {
+    background: linear-gradient(180deg, #38bdf8, #0284c7);
+    border-radius: 2px 2px 0 0;
+  }
+  .cp-hour-lbl {
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9.5px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    color: var(--muted);
+  }
+  .cp-hour-col.is-now .cp-hour-lbl {
+    color: var(--amber);
+    font-weight: 900;
+  }
+  .cp-detail-box {
+    flex-shrink: 0;
+    background: var(--panel-inset);
+    border: 1px solid var(--panel-border-dim);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .cp-detail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-weight: 800;
+    color: var(--amber);
+    font-family: var(--font-mono);
+  }
+  .cp-detail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+    gap: 6px;
+  }
+  .cp-detail-cell {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 5px;
+    padding: 5px 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .cp-detail-cell b {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text);
+  }
+  .cp-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .cp-sum-card {
+    background: var(--panel-inset);
+    border: 1px solid var(--panel-border-dim);
+    border-radius: 6px;
+    padding: 6px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .cp-sum-card b {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--text);
+  }
+
 
 

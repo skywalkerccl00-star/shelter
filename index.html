@@ -229,6 +229,8 @@
       <button class="tool-btn" id="btnWaste"><span data-vt-icon="compass"></span> 探索 <span id="wasteBadge" style="color:var(--amber)"></span></button>
       <button class="tool-btn purple" id="btnOpenBox"><span data-vt-icon="gift"></span> 午餐盒 <span id="boxBadge" style="color:var(--amber)"></span></button>
       <button class="tool-btn" id="btnCodex"><span data-vt-icon="book"></span> 图鉴 <span id="codexBadge" style="color:var(--amber);font-size:10.5px"></span></button>
+      <button class="tool-btn" id="btnBackpack"><span data-vt-icon="box"></span> 背包</button>
+      <button class="tool-btn" id="btnControlPanel"><span data-vt-icon="activity"></span> 控制面板</button>
       <button class="tool-btn" id="btnViewMenu" title="视角与 3D 工具"><span data-vt-icon="sliders"></span> 视角 ▴</button>
     </div>
     <div class="tool-group dock-right">
@@ -237,7 +239,7 @@
       <span id="doorAlert" class="door-alert-inline" style="display:none"></span>
     </div>
     <div id="viewMenu" class="view-menu" aria-label="视角与系统工具">
-      <button class="tool-btn" id="btnCamMode" title="切换正交 3D 剖面 / 透视 3D 视角"><span data-vt-icon="video"></span> 正交</button>
+      <button class="tool-btn" id="btnCamMode" title="切换正交 3D 剖面 / 透视 3D 视角"><span data-vt-icon="video"></span> 透视</button>
       <button class="tool-btn" id="btnFPS" title="以第一人称视角走入 3D 房间"><span data-vt-icon="eye"></span> 第一人称</button>
       <button class="tool-btn" id="btnImportGLB" title="导入本地 .glb 3D 角色模型"><span data-vt-icon="cube"></span> 3D角色</button>
       <button class="tool-btn" id="btnQualityTier" title="切换渲染画质分级"><span data-vt-icon="gauge"></span> 画质: 自动</button>
@@ -346,7 +348,7 @@
       </div>
       <div class="sched-scroll" id="schedBody"></div>
       <div class="sched-foot" id="schedFoot">
-        <span>先选上方画笔再点击/拖动 0–23 点分配行动 · 可为每组指定专属餐厅与宿舍 · 点击居民名片可切换作息组</span>
+        <span>先选上方画笔再点击/拖动 0–23 点分配行动 · 可为每组指定专属餐厅、浴室与宿舍 · 点击居民名片可切换作息组</span>
       </div>
     </div>
   </div>
@@ -447,6 +449,28 @@
           <div class="diff-desc">开启实时电/水收支流、餐厅用餐扣粮与 1h 宽限、P0–P3 分级拉闸及仓储每日损耗。</div>
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Backpack Modal (UI-10A) -->
+  <div class="modal-backdrop" id="backpackModal">
+    <div class="modal-card bp-modal-card">
+      <div class="insp-head">
+        <div class="insp-title"><span data-vt-icon="box"></span> 避难所背包 · 物资与库存</div>
+        <button class="insp-close" id="btnCloseBackpack">×</button>
+      </div>
+      <div class="bp-body" id="backpackBody"></div>
+    </div>
+  </div>
+
+  <!-- 24h Resource Control Panel Modal (UI-10B) -->
+  <div class="modal-backdrop" id="controlPanelModal">
+    <div class="modal-card cp-modal-card">
+      <div class="insp-head">
+        <div class="insp-title"><span data-vt-icon="activity"></span> 控制面板 · 24h 资源波动监控</div>
+        <button class="insp-close" id="btnCloseControlPanel">×</button>
+      </div>
+      <div class="cp-body" id="controlPanelBody"></div>
     </div>
   </div>
 

@@ -74,6 +74,7 @@ const saveManager = mountSaveManagerUI(saveRepo, bus, {
 
 document.getElementById('btnSaveMgr')?.addEventListener('click', () => {
   bus.emit('sfx', { name: 'click' });
+  runtime.closeAllMainModals?.('saveModal');
   saveManager.open();
 });
 

@@ -841,18 +841,26 @@ export function createWorld3D(THREE, ctx) {
       metalness: 0.2,
     });
 
+    const groundClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const undergroundOccMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+    });
     elev3d.surfTex = {
       roadMat: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.78, metalness: 0.08 }),
       sandMat: new THREE.MeshStandardMaterial({ color: 0x6b563a, roughness: 0.95, metalness: 0.02 }),
-      mesaNearMat: new THREE.MeshStandardMaterial({ color: 0x4f3f2b, roughness: 0.92, metalness: 0.02 }),
-      mesaMidMat: new THREE.MeshStandardMaterial({ color: 0x45392a, roughness: 0.94, metalness: 0.02 }),
-      mesaFarMat: new THREE.MeshStandardMaterial({ color: 0x363b38, roughness: 0.96, metalness: 0.02 }),
+      mesaNearMat: new THREE.MeshStandardMaterial({ color: 0x4f3f2b, roughness: 0.92, metalness: 0.02, clippingPlanes: [groundClipPlane] }),
+      mesaMidMat: new THREE.MeshStandardMaterial({ color: 0x45392a, roughness: 0.94, metalness: 0.02, clippingPlanes: [groundClipPlane] }),
+      mesaFarMat: new THREE.MeshStandardMaterial({ color: 0x363b38, roughness: 0.96, metalness: 0.02, clippingPlanes: [groundClipPlane] }),
       boardMat,
       postMat: new THREE.MeshStandardMaterial({ color: 0x2c2926, roughness: 0.65, metalness: 0.5 }),
-      rockMat: new THREE.MeshStandardMaterial({ color: 0x564734, roughness: 0.94, metalness: 0.03 }),
+      rockMat: new THREE.MeshStandardMaterial({ color: 0x564734, roughness: 0.94, metalness: 0.03, clippingPlanes: [groundClipPlane] }),
       streetLampMat,
       lampPoolMat,
+      undergroundOccMat,
     };
+    elev3d.groundClipPlane = groundClipPlane;
     elev3d.surfaceLights = {
       streetLampMat,
       lampPoolMat,
@@ -968,7 +976,7 @@ export function createWorld3D(THREE, ctx) {
         let hNorm = n1 * 0.46 + n2 * 0.30 + n3 * 0.14 + n4 * 0.10;
         if (sharp) hNorm = Math.pow(hNorm, 1.38); // crisper jagged mountain peaks
         const h = (minH + hNorm * (maxH - minH)) * Math.pow(env, 0.72);
-        pos.setY(i, h - 0.35);
+        pos.setY(i, Math.max(0, h));
       }
       geo.computeVertexNormals();
       const mesh = new THREE.Mesh(geo, mat);
@@ -983,6 +991,15 @@ export function createWorld3D(THREE, ctx) {
     g.add(makeMountainRidge3D(280, 14, 104, 6, -24.5, st.mesaMidMat, 4.7, 0.9, 6.2, true));
     // Far sweeping atmospheric mountain silhouette
     g.add(makeMountainRidge3D(320, 16, 104, 6, -33.5, st.mesaFarMat, 8.9, 1.4, 8.4, true));
+
+    // Depth-only underground curtain behind vault rooms (in front of distant hills) so perspective rays
+    // looking down below horizon never reveal surface mountains through #bgCanvas strata
+    const undergroundCurtain = new THREE.Mesh(new THREE.PlaneGeometry(460, 140), st.undergroundOccMat);
+    undergroundCurtain.position.set(0, -70.0, -3.8);
+    undergroundCurtain.renderOrder = -10;
+    undergroundCurtain.matrixAutoUpdate = false;
+    undergroundCurtain.updateMatrix();
+    g.add(undergroundCurtain);
 
     return g;
   }
@@ -1457,12 +1474,21 @@ export function createWorld3D(THREE, ctx) {
         continue;
       }
 
-      const floorPad = (wantCustom || wantYuuka) ? 0.12 : 0.14;
+      const floorPad = (wantCustom || wantYuuka) ? 0.12 : 0.116;
       const yFloor = typeof d.worldRow === 'number'
         ? (roomCellBounds3D(Math.max(0, Math.min(8, rmRowFloat))).yBot + floorPad)
         : (rm ? (roomCellBounds3D(rm.row).yBot + floorPad) : (-(d.row || 0) * elev3d.UNIT_H - elev3d.UNIT_H * 0.5 + floorPad));
       const inElevWait = Boolean(d.travelState && d.travelState.phase === 'inElev');
-      const bob = (!isVisible || d.downed || inElevWait || wantYuuka) ? 0 : Math.abs(Math.sin(d.walkPhase || 0)) * (wantCustom ? 0.035 : 0.055);
+      const isMovingNow = !d.downed && !d.sleeping && !inElevWait && (
+        typeof d.isMoving === 'boolean'
+          ? d.isMoving
+          : Math.abs((d.targetX || d.x) - d.x) > 1.5
+      );
+      entry._bobBlend = (entry._bobBlend || 0) + ((isMovingNow ? 1 : 0) - (entry._bobBlend || 0)) * Math.min(1, animDt * 12);
+      const bobAmp = wantCustom ? 0.025 : 0.029;
+      const bob = (!isVisible || d.downed || inElevWait || wantYuuka || entry._bobBlend < 0.005)
+        ? 0
+        : Math.abs(Math.sin(d.walkPhase || 0)) * bobAmp * entry._bobBlend;
       // Split residents into two distinct depth lanes; traveling / roaming residents align to DOOR_CENTER_Z_GAME
       const isBackLane = !wantCustom && !wantYuuka && ((d.id || 0) % 2 === 1);
       const laneOffset = (((d.id || 0) >> 1) % 3 - 1) * 0.12;
@@ -1485,7 +1511,6 @@ export function createWorld3D(THREE, ctx) {
 
       const targetRoll = (d.downed && !wantYuuka) ? Math.PI * 0.48 : 0;
       entry.obj.rotation.z += (targetRoll - entry.obj.rotation.z) * 0.22;
-      const isMovingNow = !d.downed && !inElevWait && Math.abs((d.targetX || d.x) - d.x) > 1.5;
       const targetYaw = d.downed
         ? entry.obj.rotation.y
         : (isMovingNow
@@ -1510,13 +1535,15 @@ export function createWorld3D(THREE, ctx) {
       } else if (wantCustom && entry.obj.userData && entry.obj.userData.customMixer) {
         entry.obj.userData.customMixer.update(animDt);
       } else if (!wantCustom && entry.obj.userData.legLPivot) {
-        const swing = d.downed ? 0 : (isMovingNow ? Math.sin(d.walkPhase || 0) * 0.55 : Math.sin(nowT * 1.8 + d.id) * 0.04);
+        const targetSwing = d.downed ? 0 : (isMovingNow ? Math.sin(d.walkPhase || 0) * 0.52 : 0);
+        entry._swingVal = (entry._swingVal || 0) + (targetSwing - (entry._swingVal || 0)) * Math.min(1, animDt * 14);
+        const swing = Math.abs(entry._swingVal) < 0.004 && !isMovingNow ? 0 : entry._swingVal;
         entry.obj.userData.legLPivot.rotation.x = swing;
         entry.obj.userData.legRPivot.rotation.x = -swing;
         entry.obj.userData.armLPivot.rotation.x = -swing * 0.7;
         entry.obj.userData.armRPivot.rotation.x = swing * 0.7;
         if (entry.obj.userData.headGroup && !d.downed) {
-          entry.obj.userData.headGroup.rotation.z = Math.sin(nowT * 1.4 + d.id * 1.7) * 0.035;
+          entry.obj.userData.headGroup.rotation.z = Math.sin(nowT * 1.4 + d.id * 1.7) * 0.025;
         }
       }
     }

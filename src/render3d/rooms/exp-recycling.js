@@ -598,29 +598,6 @@ export function createRecycling3D(THREE, ctx) {
         return strip;
       }
 
-      function addPartitionMarker(parent, xCenter) {
-        const lineMat = new THREE.LineDashedMaterial({ color: 0xa855f7, dashSize: 0.18, gapSize: 0.14 });
-        const pts = [
-          new THREE.Vector3(xCenter, 0.02, 0.02),
-          new THREE.Vector3(xCenter, SPEC.clearH, 0.02),
-          new THREE.Vector3(xCenter, SPEC.clearH, SPEC.depth - 0.02),
-          new THREE.Vector3(xCenter, 0.02, SPEC.depth - 0.02)
-        ];
-        const geo = new THREE.BufferGeometry().setFromPoints(pts);
-        const line = new THREE.Line(geo, lineMat);
-        line.computeLineDistances();
-        parent.add(line);
-
-        const stripMat = new THREE.MeshBasicMaterial({
-          color: 0x9333ea, transparent: true, opacity: 0.34,
-          polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
-        });
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(SPEC.wallThick, 0.006, SPEC.depth), stripMat);
-        strip.position.set(xCenter, 0.005, SPEC.depth / 2);
-        strip.renderOrder = 1;
-        parent.add(strip);
-      }
-
       function buildRefHuman() {
         const g = new THREE.Group();
         const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
@@ -736,7 +713,6 @@ export function createRecycling3D(THREE, ctx) {
           root.add(shredder, baler, bins, pallet, light, buildHazardStrip(3.6, 2.0, 1.32));
         } else if (cfg.cells === 2) {
           // 2格（净宽 8.25m，粉碎压块车间）
-          addPartitionMarker(root, 4.125);
           root.add(buildOverheadDuct(cfg.innerW, 2.52, 0.90));
           root.add(buildHazardStrip(3.4, 4.125, 1.90, Math.PI / 2));
 
@@ -767,8 +743,6 @@ export function createRecycling3D(THREE, ctx) {
           });
         } else {
           // 3格（净宽 12.75m，全自动再生资源工厂）
-          addPartitionMarker(root, 4.125);
-          addPartitionMarker(root, 8.625);
           root.add(buildOverheadDuct(cfg.innerW, 2.52, 0.85));
           root.add(buildHazardStrip(3.4, 4.125, 1.90, Math.PI / 2));
           root.add(buildHazardStrip(3.4, 8.625, 1.90, Math.PI / 2));

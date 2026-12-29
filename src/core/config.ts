@@ -1,4 +1,5 @@
 import type {
+  EnemyCodexConfig,
   OtherConfig,
   OutfitConfig,
   OutpostConfig,
@@ -328,14 +329,22 @@ export const ROOM_TYPES: Record<string, RoomTypeConfig> = {
 };
 
 export const WEAPONS: WeaponConfig[] = [
-  { id:'ellen_shears', name:'巨型剪刀刃', dmg:22, atkType:'物理', crit:22, cdmg:65, icon:'✂️', rarity:'legend' },
-  { id:'seele_scythe', name:'蓝蝴蝶镰刀', dmg:24, atkType:'量子', crit:24, cdmg:70, icon:'🦋', rarity:'legend' },
-  { id:'fist',    name:'徒手',       dmg:3,  atkType:'物理', crit:0,  cdmg:0,  icon:'👊', rarity:'common' },
-  { id:'pistol',  name:'10mm手枪',   dmg:6,  atkType:'物理', crit:5,  cdmg:10, icon:'🔫', rarity:'common' },
-  { id:'shotgun', name:'霰弹枪',     dmg:10, atkType:'物理', crit:8,  cdmg:25, icon:'💥', rarity:'rare' },
-  { id:'laser',   name:'激光步枪',   dmg:14, atkType:'能量', crit:12, cdmg:20, icon:'🔦', rarity:'rare' },
-  { id:'plasma',  name:'等离子炮',   dmg:20, atkType:'能量', crit:16, cdmg:40, icon:'⚡', rarity:'legend' },
-  { id:'hammer',  name:'动力重锤',   dmg:17, atkType:'物理', crit:10, cdmg:45, icon:'🔨', rarity:'legend' },
+  { id:'ellen_shears', name:'巨型剪刀刃', dmg:22, atkType:'物理', rangeType:'近战', baseAtkSpeed:0.95, crit:22, cdmg:65, icon:'✂️', rarity:'legend' },
+  { id:'seele_scythe', name:'蓝蝴蝶镰刀', dmg:24, atkType:'量子', rangeType:'近战', baseAtkSpeed:1.05, crit:24, cdmg:70, icon:'🦋', rarity:'legend' },
+  { id:'fist',    name:'徒手',       dmg:3,  atkType:'物理', rangeType:'近战', baseAtkSpeed:1.20, crit:0,  cdmg:0,  icon:'👊', rarity:'common' },
+  { id:'pistol',  name:'10mm手枪',   dmg:6,  atkType:'物理', rangeType:'远程', baseAtkSpeed:1.15, crit:5,  cdmg:10, icon:'🔫', rarity:'common' },
+  { id:'shotgun', name:'霰弹枪',     dmg:10, atkType:'物理', rangeType:'远程', baseAtkSpeed:0.70, crit:8,  cdmg:25, icon:'💥', rarity:'rare' },
+  { id:'laser',   name:'激光步枪',   dmg:14, atkType:'能量', rangeType:'远程', baseAtkSpeed:1.35, crit:12, cdmg:20, icon:'🔦', rarity:'rare' },
+  { id:'plasma',  name:'等离子炮',   dmg:20, atkType:'能量', rangeType:'远程', baseAtkSpeed:0.85, crit:16, cdmg:40, icon:'⚡', rarity:'legend' },
+  { id:'hammer',  name:'动力重锤',   dmg:17, atkType:'物理', rangeType:'近战', baseAtkSpeed:0.65, crit:10, cdmg:45, icon:'🔨', rarity:'legend' },
+];
+
+export const ENEMY_CODEX: EnemyCodexConfig[] = [
+  { id: 'raider', name: '废土掠夺者', category: '入侵者', counterHint: '量子 1.35× / 能量 1.25×', unlockHint: '击退掠夺者解锁', rarity: 'common', danger: '中等' },
+  { id: 'raider_elite', name: '精英掠夺者', category: '精英入侵', counterHint: '量子 1.35× / 能量 1.25×', unlockHint: '击退精英掠夺者解锁', rarity: 'legend', danger: '极高' },
+  { id: 'roach', name: '辐射巨蟑', category: '变异生物', counterHint: '量子 1.25× / 物理 1.20×', unlockHint: '消灭虫灾解锁', rarity: 'common', danger: '较低' },
+  { id: 'fire', name: '电气火灾', category: '房间灾害', counterHint: '量子 1.30× / 能量 1.15×', unlockHint: '扑灭火灾解锁', rarity: 'rare', danger: '较高' },
+  { id: 'ghoul', name: '发光尸鬼', category: '废土怪物', counterHint: '能量 / 量子高伤', unlockHint: '废土探索遭遇解锁', rarity: 'rare', danger: '高' },
 ];
 
 export const OUTFITS: OutfitConfig[] = [

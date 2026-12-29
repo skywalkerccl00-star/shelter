@@ -306,10 +306,6 @@ export function createBathhouse3D(THREE, ctx) {
           map: drainTex, roughness: 0.40, metalness: 0.75,
           polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
         }),
-        purpleFloor: new THREE.MeshBasicMaterial({
-          color: 0x9333ea, transparent: true, opacity: 0.34,
-          polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3
-        }),
         soapBlue: new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 }),
         soapPink: new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.35 }),
         leaf: new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.72 })
@@ -639,29 +635,6 @@ export function createBathhouse3D(THREE, ctx) {
         return g;
       }
 
-      // 隔墙 0.25m 紫色虚线与地面分界带
-      function buildPartitionMarker(xCenter) {
-        const g = new THREE.Group();
-        const strip = new THREE.Mesh(new THREE.PlaneGeometry(SPEC.wallThick, SPEC.depth), mats.purpleFloor);
-        strip.rotation.x = -Math.PI / 2;
-        strip.position.set(xCenter, SPEC.dividerY, SPEC.depth / 2);
-        strip.renderOrder = 1;
-        g.add(strip);
-
-        const lineGeo = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, 0.02, 0.02),
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, 0.02, SPEC.depth),
-          new THREE.Vector3(xCenter - SPEC.wallThick / 2, SPEC.clearH, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, SPEC.clearH, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, 0.02, SPEC.depth),
-          new THREE.Vector3(xCenter + SPEC.wallThick / 2, 0.02, 0.02)
-        ]);
-        const line = new THREE.Line(lineGeo, new THREE.LineDashedMaterial({ color: 0xa855f7, dashSize: 0.18, gapSize: 0.12 }));
-        line.computeLineDistances();
-        g.add(line);
-        return g;
-      }
-
       function buildRefHuman() {
         const g = new THREE.Group();
         const bodyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65, metalness: 0.1 });
@@ -766,7 +739,6 @@ export function createBathhouse3D(THREE, ctx) {
           /* refHuman omitted in Vault 42 */
         } else if (cfg.cells === 2) {
           // ■ 2格（综合洗浴澡堂）
-          root.add(buildPartitionMarker(4.125));
 
           // 中线防滑木踏板过渡带（Y=0.012, renderOrder=2）
           const deck = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.014, 2.15), mats.wood);
@@ -808,8 +780,6 @@ export function createBathhouse3D(THREE, ctx) {
           /* refHuman omitted in Vault 42 */
         } else {
           // ■ 3格（大型公共汤泉浴池）
-          root.add(buildPartitionMarker(4.125));
-          root.add(buildPartitionMarker(8.625));
 
           const temp = buildTempControlPanel();
           temp.position.set(0.025, 1.48, 1.25);
