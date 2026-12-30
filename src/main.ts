@@ -99,3 +99,5 @@ mountQualityAndPwaUI(
     runtime.setCharacterStyle(style);
   },
 );
+
+(window as unknown as { __vault42MarkBooted?: () => void }).__vault42MarkBooted?.();

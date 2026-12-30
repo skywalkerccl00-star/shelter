@@ -28,8 +28,15 @@ export class PwaService {
         onOfflineReady: () => {
           this.bus.emit('toast', { text: '离线资源已就绪，断网也可游玩', kind: 'info' });
         },
-        onRegisteredSW: () => {
-          // silently active
+        onRegisteredSW: (_swUrl, registration) => {
+          if (!registration) return;
+          let lastCheck = Date.now();
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible') return;
+            if (Date.now() - lastCheck < 30_000) return;
+            lastCheck = Date.now();
+            void registration.update().catch(() => {});
+          });
         },
       });
     } catch {

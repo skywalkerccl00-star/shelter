@@ -70,7 +70,8 @@
   @keyframes vt-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   .vt-gear-spin { animation: vt-spin 12s linear infinite; }
 
-  #app { display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; transition: transform 0.2s ease; }
+  #app { visibility: visible; display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; transition: transform 0.2s ease; }
+  #v42-boot-screen { display: none !important; }
   /* Anchor rotated portrait-to-landscape shell at physical (0,0) so iOS standalone PWA never leaves a bottom blank strip */
   #app.force-landscape {
     position: fixed;
