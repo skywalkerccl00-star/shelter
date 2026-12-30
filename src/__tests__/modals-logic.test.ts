@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyControlPanelSimulation,
+  classifyWasteLogEntry,
   computeControlPanelKpis,
+  computeExpeditionProgress,
   computeFormationBonus,
   computeSquadStats,
   evaluateMaterialStatus,
   evaluateSquadZoneReadiness,
   filterAndSortDwellers,
+  formatClockDuration,
   getWastelandZone,
   groupExpeditionSquads,
   pickSmartAssignDwellers,
@@ -86,14 +89,101 @@ describe('modals-logic', () => {
     expect(stats.totalAtk).toBe(86);
 
     const grouped = groupExpeditionSquads([
-      { id: 1, name: '艾莲', hp: 90, maxHp: 100, waste: { squadId: 'sq_1', squadName: '先锋 1 队', isSquadLeader: true, dist: 1.8, caps: 40, carryStim: 2, carryRad: 1, logs: ['发现瓶盖'] } },
-      { id: 2, name: '优香', hp: 95, maxHp: 100, waste: { squadId: 'sq_1', squadName: '先锋 1 队', dist: 1.7, caps: 25, carryStim: 0, carryRad: 0, logs: ['侦查顺利'] } },
-      { id: 9, name: '旧档独行者', hp: 70, maxHp: 100, waste: { dist: 0.9, caps: 10, carryStim: 1, carryRad: 0, logs: ['行进中'] } },
+      {
+        id: 1,
+        name: '艾莲',
+        hp: 90,
+        maxHp: 100,
+        waste: {
+          squadId: 'sq_1',
+          squadName: '先锋 1 队',
+          isSquadLeader: true,
+          dist: 1.8,
+          time: 30,
+          caps: 40,
+          stim: 1,
+          scrapMetal: 2,
+          carryStim: 2,
+          carryRad: 1,
+          lootItems: [{ kind: 'weapon', id: 'laser', name: '激光步枪', rarity: 'rare', count: 1 }],
+          timeline: [
+            { t: 25, dist: 1.5, actor: '艾莲', kind: 'combat', text: '击退野生发光尸鬼' },
+            { t: 0, dist: 0, actor: '艾莲', kind: 'start', text: '开赴避难所外围' },
+          ],
+          logs: ['发现瓶盖'],
+        },
+      },
+      {
+        id: 2,
+        name: '优香',
+        hp: 95,
+        maxHp: 100,
+        waste: {
+          squadId: 'sq_1',
+          squadName: '先锋 1 队',
+          dist: 1.7,
+          time: 28,
+          caps: 25,
+          radaway: 1,
+          recycledPlastic: 1,
+          carryStim: 0,
+          carryRad: 0,
+          lootItems: [
+            { kind: 'weapon', id: 'laser', name: '激光步枪', rarity: 'rare', count: 1 },
+            { kind: 'pet', id: 'dog', name: '废土牧羊犬', rarity: 'common', count: 1 },
+          ],
+          timeline: [{ t: 12, dist: 0.7, actor: '优香', kind: 'loot', text: '搜刮旧加油站' }],
+          logs: ['侦查顺利'],
+        },
+      },
+      { id: 9, name: '旧档独行者', hp: 70, maxHp: 100, waste: { dist: 0.9, caps: 10, carryStim: 1, carryRad: 0, gear: ['10mm手枪'], logs: ['行进中'] } },
     ]);
     expect(grouped).toHaveLength(2);
     expect(grouped[0].caps).toBe(65);
+    expect(grouped[0].stim).toBe(1);
+    expect(grouped[0].radaway).toBe(1);
+    expect(grouped[0].scrapMetal).toBe(2);
+    expect(grouped[0].recycledPlastic).toBe(1);
     expect(grouped[0].members).toHaveLength(2);
+    expect(grouped[0].lootItems).toHaveLength(2);
+    expect(grouped[0].lootItems.find((i) => i.id === 'laser')?.count).toBe(2);
+    expect(grouped[0].timeline.map((t) => t.t)).toEqual([0, 12, 25]);
     expect(grouped[1].name).toContain('旧档独行者');
+    expect(grouped[1].lootItems[0].name).toBe('10mm手枪');
+  });
+
+  it('computes expedition progress, ETA, and log classification accurately', () => {
+    expect(formatClockDuration(65)).toBe('01:05');
+    expect(formatClockDuration(3661)).toBe('1:01:01');
+
+    const activeProg = computeExpeditionProgress({
+      dist: 3.0,
+      time: 50,
+      returning: false,
+      returnTime: 0,
+      avgAgility: 5,
+      eventTimer: 7.2,
+    });
+    expect(activeProg.progressPct).toBe(50);
+    expect(activeProg.phaseLabel).toBe('探索中');
+    expect(activeProg.remainingSec).toBe(50);
+    expect(activeProg.remainingLabel).toBe('预计剩余 00:50');
+    expect(activeProg.nextEventSec).toBe(8);
+
+    const returningProg = computeExpeditionProgress({
+      dist: 4.2,
+      time: 70,
+      returning: true,
+      returnTime: 8.3,
+      avgAgility: 5,
+    });
+    expect(returningProg.phaseLabel).toBe('返程中');
+    expect(returningProg.remainingLabel).toBe('返程剩余 00:09');
+
+    expect(classifyWasteLogEntry('[1.2km] 击退野生发光尸鬼 (+40瓶盖)').kind).toBe('combat');
+    expect(classifyWasteLogEntry('[抉择] 遭遇【掠夺者哨卡】，等待指令…').kind).toBe('choice');
+    expect(classifyWasteLogEntry('[现场补给] 为 艾莲 注射治疗针').kind).toBe('supply');
+    expect(classifyWasteLogEntry('[0.8km] 误入辐射风暴').kind).toBe('hazard');
   });
 
   it('evaluates wasteland zone readiness accurately and filters/sorts dwellers', () => {

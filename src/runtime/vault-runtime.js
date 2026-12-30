@@ -15,6 +15,14 @@ import {
   planRouteBetweenRooms,
 } from "../render3d/door-logic";
 import {
+  getDoorWorldSpan2D,
+  isPointInDoorZone2D,
+  getDoorVisitorSlot2D,
+  getDoorAcceptSpawnX2D,
+  getWastelandWalkPath2D,
+  createInitialRooms,
+} from "../core/layout-coords";
+import {
   DAY_DURATION_SEC,
   HOUR_DURATION_SEC,
   MEAL_GRACE_SEC,
@@ -60,6 +68,9 @@ import {
   computeSquadStats,
   recommendSquadIds,
   groupExpeditionSquads,
+  formatClockDuration,
+  computeExpeditionProgress,
+  classifyWasteLogEntry,
   WASTELAND_ZONES,
   getWastelandZone,
   evaluateSquadZoneReadiness,
@@ -478,19 +489,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
   function createInitialState() {
     nextId = 1;
-    const rooms = [
-      { id:nextId++, type:'door',     row:0, col:0, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:16, rushCool:0 },
-      { id:nextId++, type:'elevator', row:0, col:1, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
-      { id:nextId++, type:'elevator', row:1, col:1, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
-      { id:nextId++, type:'power',    row:1, col:2, width:2, level:1, progress:5, ready:false, incident:null, rushRisk:18, rushCool:0 },
-      { id:nextId++, type:'water',    row:1, col:4, width:1, level:1, progress:4, ready:false, incident:null, rushRisk:20, rushCool:0 },
-      { id:nextId++, type:'diner',    row:1, col:5, width:1, level:1, progress:6, ready:false, incident:null, rushRisk:20, rushCool:0 },
-      { id:nextId++, type:'farm',     row:1, col:6, width:1, level:1, progress:4, ready:false, incident:null, rushRisk:0, rushCool:0, mode:'growing', wilted:false, droughtSec:0 },
-      { id:nextId++, type:'elevator', row:2, col:1, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
-      { id:nextId++, type:'quarters', row:2, col:2, width:2, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 },
-      { id:nextId++, type:'medbay',   row:2, col:4, width:1, level:1, progress:7, ready:false, incident:null, rushRisk:22, rushCool:0 },
-      { id:nextId++, type:'radio',    row:2, col:5, width:1, level:1, progress:0, ready:false, incident:null, rushRisk:0, rushCool:0 }
-    ];
+    const init = createInitialRooms(nextId);
+    const rooms = init.rooms;
+    nextId = init.nextId;
     const powerR = rooms.find(r => r.type === 'power');
     const waterR = rooms.find(r => r.type === 'water');
     const dinerR = rooms.find(r => r.type === 'diner');
@@ -520,7 +521,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     state = {
-      power: 88, food: 78, water: 78, caps: 480, btc: 0, btcRate: coreRules.getBtcExchangeRate(1), btcRateDay: 1, stim: 4, radaway: 3,
+      power: 185, food: 115, water: 115, caps: 480, btc: 0, btcRate: coreRules.getBtcExchangeRate(1), btcRateDay: 1, stim: 4, radaway: 3,
       lunchboxes: 1,
       invWeapons: ['pistol'],
       invOutfits: ['eng'],
@@ -1598,7 +1599,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       || state.rooms.find(r => r.type === 'quarters') || state.rooms.find(r => r.type === 'power');
     d.status = 'vault';
     d.roomId = state.rooms.find(r => r.type === 'door')?.id ?? (target ? target.id : null);
-    d.x = layout.x0 + 0.5 * layout.cellW;
+    d.x = getDoorAcceptSpawnX2D(state.rooms, layout);
     d.y = layout.groundY - 6;
     if (target) startDwellerTravel(d, target.id);
     d.say = '太好了！这里好安全！';
@@ -1633,17 +1634,55 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     renderInspector(); updateUI(); saveGame();
   }
 
+  function pushWasteTimeline(d, kind, text, explicitActor) {
+    if (!d?.waste) return;
+    d.waste.logs = d.waste.logs || [];
+    d.waste.logs.unshift(text);
+    if (d.waste.logs.length > 36) d.waste.logs.pop();
+    d.waste.timeline = d.waste.timeline || [];
+    d.waste.timeline.push({
+      t: Math.round((d.waste.time || 0) * 10) / 10,
+      dist: Math.round((d.waste.dist || 0) * 100) / 100,
+      actor: explicitActor || d.name,
+      kind,
+      text,
+    });
+    if (d.waste.timeline.length > 48) d.waste.timeline.shift();
+  }
+
+  function recordWasteLootItem(d, kind, itemObj) {
+    if (!d?.waste || !itemObj) return;
+    d.waste.gear = d.waste.gear || [];
+    d.waste.gear.push(itemObj.name);
+    d.waste.lootItems = d.waste.lootItems || [];
+    const existing = d.waste.lootItems.find(x => x.kind === kind && x.id === itemObj.id);
+    if (existing) {
+      existing.count = (existing.count || 1) + 1;
+    } else {
+      d.waste.lootItems.push({
+        kind,
+        id: itemObj.id,
+        name: itemObj.name,
+        rarity: itemObj.rarity || 'common',
+        count: 1,
+      });
+    }
+  }
+
   function sendToWasteland(d, carryStim = 0, carryRad = 0) {
     const cS = Math.min(state.stim || 0, Math.max(0, carryStim));
     const cR = Math.min(state.radaway || 0, Math.max(0, carryRad));
     state.stim -= cS;
     state.radaway = (state.radaway || 0) - cR;
     d.status = 'wasteland'; d.roomId = null; doorOpenAnim = 1;
+    const initLog = `${d.name} 推开大门踏入废土（携带治疗针 ${cS} / 消辐宁 ${cR}）`;
     d.waste = {
       time: 0, dist: 0, eventTimer: 4, caps: 0, stim: 0, radaway: 0,
-      carryStim: cS, carryRad: cR, gear: [],
+      scrapMetal: 0, recycledPlastic: 0,
+      carryStim: cS, carryRad: cR, gear: [], lootItems: [],
       returning: false, returnTime: 0,
-      logs: [`${d.name} 推开大门踏入废土（携带治疗针 ${cS} / 消辐宁 ${cR}）`]
+      logs: [initLog],
+      timeline: [{ t: 0, dist: 0, actor: d.name, kind: 'start', text: initLog }],
     };
     sfx.build();
     progressQuest('waste', 1);
@@ -1674,13 +1713,18 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     valid.forEach((d, idx) => {
       const isLeader = idx === 0;
+      const initText = isLeader
+        ? `${squadName}（${names}）开赴【${zone.name}·${zone.riskLabel}】· ${formBonus.label}（${formBonus.summary}）`
+        : `随 ${squadName} 前往【${zone.name}】执行战术外勤任务`;
       d.status = 'wasteland';
       d.roomId = null;
       d.waste = {
         time: 0, dist: 0, eventTimer: 4 + idx * 1.2, caps: 0, stim: 0, radaway: 0,
+        scrapMetal: 0, recycledPlastic: 0,
         carryStim: isLeader ? cS : 0,
         carryRad: isLeader ? cR : 0,
         gear: [],
+        lootItems: [],
         returning: false, returnTime: 0,
         squadId,
         squadName,
@@ -1690,11 +1734,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         squadMelee: meleeN,
         squadRanged: rangedN,
         isSquadLeader: isLeader,
-        logs: [isLeader
-          ? `${squadName}（${names}）开赴【${zone.name}·${zone.riskLabel}】· ${formBonus.label}（${formBonus.summary}）`
-          : `随 ${squadName} 前往【${zone.name}】执行战术外勤任务`],
+        logs: isLeader ? [initText] : [],
+        timeline: isLeader ? [{ t: 0, dist: 0, actor: d.name, kind: 'start', text: initText }] : [],
       };
     });
+    activeWasteSquadKey = squadId;
+    selectedWasteLootKey = null;
     doorOpenAnim = 1;
     sfx.build();
     progressQuest('waste', 1);
@@ -1707,7 +1752,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (!d.waste || d.waste.returning) return;
     d.waste.returning = true;
     d.waste.returnTime = Math.max(4, Math.min(10, Math.round(d.waste.time * 0.2)));
-    d.waste.logs.unshift(`收到召回信号，返程预计 ${d.waste.returnTime} 秒。`);
+    pushWasteTimeline(d, 'recall', `收到召回信号，返程预计 ${d.waste.returnTime} 秒。`);
     sfx.click(); renderWasteModal();
   }
 
@@ -1717,7 +1762,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       if (d.waste && !d.waste.returning) {
         d.waste.returning = true;
         d.waste.returnTime = Math.max(4, Math.min(10, Math.round(d.waste.time * 0.2)));
-        d.waste.logs.unshift(`收到总控台召回信号，全队返程预计 ${d.waste.returnTime} 秒。`);
+        pushWasteTimeline(d, 'recall', `收到总控台召回信号，全队返程预计 ${d.waste.returnTime} 秒。`);
         any = true;
       }
     }
@@ -2239,7 +2284,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     </svg>`;
   }
 
-  let dcCombatExpanded = false;
+  let dcCardTab = 'special';
   let dcSpecialHelpOpen = false;
   let lastDcDwellerId = null;
 
@@ -2296,7 +2341,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const modal = document.getElementById('dwellerCardModal');
     const isSameOpen = modal && modal.classList.contains('show') && lastDcDwellerId === d.id;
     if (!isSameOpen) {
-      dcCombatExpanded = false;
+      dcCardTab = 'special';
       dcSpecialHelpOpen = false;
       lastDcDwellerId = d.id;
     }
@@ -2353,13 +2398,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
 
     const body = document.getElementById('dcBody');
+    const estDps = (cs.atk * cs.atkSpeed * (1 + (cs.critRate / 100) * ((cs.critDmg - 100) / 100))).toFixed(1);
+    const isCombatTab = dcCardTab === 'combat';
     body.innerHTML = `
       <div class="dc-split-row">
-        <div class="dc-left-card">
+        <div class="dc-left-col">
           <div class="dc-portrait-stage${d.legend ? ' is-legend' : ''}" style="border-color:${d.legend ? '#facc15' : (d.gender === 'M' ? '#60a5fa' : '#f472b6')}">
             ${renderDwellerFullBodySVG(d)}
           </div>
-          <div class="dc-meta">
+          <div class="dc-meta-card">
             <div class="dc-info-top">
               <div class="dc-name-row">
                 <span class="dc-name">${d.name}</span>
@@ -2373,31 +2420,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               <div class="dc-xp-bar" title="升级经验进度">
                 <div class="dc-xp-fill" style="width:${xpPct}%"></div>
               </div>
-              <div class="dc-stat-line dc-stat-hp">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · RAD ${Math.round(d.rad)}%` : ''}</div>
-              <div class="dc-stat-line dc-stat-exp">EXP ${Math.round(d.xp)}/${d.level * 50}</div>
+              <div class="dc-stat-row">
+                <span class="dc-stat-line dc-stat-hp">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · RAD ${Math.round(d.rad)}%` : ''}</span>
+                <span class="dc-stat-line dc-stat-exp">EXP ${Math.round(d.xp)}/${d.level * 50}</span>
+              </div>
               <div class="dc-stat-line dc-stat-drain">预计日耗: 粮 ${dayFood.toFixed(0)} · 水 ${dayWater.toFixed(0)}${d.missedMeals ? ` · 错餐 ${d.missedMeals}` : ''}</div>
               ${statusTagsHtml}
-            </div>
-
-            <div class="dc-combat-wrap">
-              <button type="button" class="dc-combat-toggle${dcCombatExpanded ? ' open' : ''}" id="dcCombatToggle" aria-expanded="${dcCombatExpanded ? 'true' : 'false'}" aria-controls="dcCombatGrid">
-                <span class="dc-combat-ico">${vt.icon('sword')}</span>
-                <span class="dc-combat-txt">
-                  <span class="dc-combat-title">战斗属性</span>
-                  <span class="dc-combat-summary">攻 ${cs.atk} · ${cs.rangeType} · ${cs.atkSpeed.toFixed(2)}次/秒</span>
-                </span>
-                <span class="dc-combat-caret" aria-hidden="true">▸</span>
-              </button>
-              <div class="dc-combat-grid${dcCombatExpanded ? '' : ' collapsed'}" id="dcCombatGrid">
-                <div class="dc-cbox"><span>${vt.icon('sword')} 攻击</span><b style="color:var(--amber)">${cs.atk}</b></div>
-                <div class="dc-cbox"><span>${vt.icon('sparkles')} 属性</span><b style="color:${tColor}">${cs.atkType}</b></div>
-                <div class="dc-cbox"><span>${vt.icon('crosshair')} 方式</span><b class="dc-range-tag ${rCls}">${cs.rangeType}</b></div>
-                <div class="dc-cbox"><span>${vt.icon('bolt')} 攻速</span><b style="color:#6ee7b7">${cs.atkSpeed.toFixed(2)}次/s</b></div>
-                <div class="dc-cbox"><span>${vt.icon('shield')} 物防</span><b style="color:#86efac">${cs.pdef}</b></div>
-                <div class="dc-cbox"><span>${vt.icon('gem')} 魔防</span><b style="color:#93c5fd">${cs.mdef}</b></div>
-                <div class="dc-cbox"><span>${vt.icon('target')} 暴击</span><b style="color:#f472b6">${cs.critRate}%</b></div>
-                <div class="dc-cbox"><span>${vt.icon('flame')} 暴伤</span><b style="color:#fb923c">${cs.critDmg}%</b></div>
-              </div>
             </div>
           </div>
         </div>
@@ -2405,26 +2433,64 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         <div class="dc-right-col">
           <div class="dc-special-card">
             <div class="dc-sp-head">
-              <div class="dc-sp-heading">${vt.icon('star', 'ico-amber')}<span>SPECIAL 属性</span></div>
-              <button type="button" class="dc-sp-help-btn${dcSpecialHelpOpen ? ' active' : ''}" id="dcSpHelpBtn" aria-expanded="${dcSpecialHelpOpen ? 'true' : 'false'}" aria-label="SPECIAL 属性说明">?</button>
-            </div>
-            ${dcSpecialHelpOpen ? `<div class="dc-sp-help-box">${SPECIAL_KEYS.map(k => `<div><b>${k}</b>${SPECIAL_DESC[k]}</div>`).join('')}</div>` : ''}
-            <div class="dc-sp-content">
-              <div class="dc-radar-wrap">${renderSpecialRadarSvg(radar)}</div>
-              <div class="dc-sp-bars">
-                ${radar.points.map(p => `
-                  <div class="dc-sp-bar-row" title="${p.label}（${p.key}）：基础 ${p.base} / 含装备 ${p.eff}">
-                    <span class="dc-sp-bar-lbl">${p.label}</span>
-                    <div class="dc-sp-bar-track"><div class="dc-sp-bar-fill${p.boosted ? ' boosted' : ''}" style="width:${(p.eff / radar.maxStat) * 100}%"></div></div>
-                    <span class="dc-sp-bar-val${p.boosted ? ' boosted' : ''}">${p.eff}</span>
-                  </div>
-                `).join('')}
+              <div class="dc-sp-heading">${isCombatTab ? `${vt.icon('sword', 'ico-amber')}<span>战斗属性</span>` : `${vt.icon('star', 'ico-amber')}<span>SPECIAL 属性</span>`}</div>
+              <div class="dc-sp-controls" role="tablist" aria-label="属性面板切换">
+                <button type="button" class="dc-sp-help-btn dc-sp-tab-btn${!isCombatTab ? ' active' : ''}" id="dcTabSpecialBtn" role="tab" aria-selected="${!isCombatTab ? 'true' : 'false'}" title="切换到 SPECIAL 属性">SPECIAL</button>
+                <button type="button" class="dc-sp-help-btn dc-sp-tab-btn${isCombatTab ? ' active' : ''}" id="dcTabCombatBtn" role="tab" aria-selected="${isCombatTab ? 'true' : 'false'}" title="切换到战斗属性">战斗属性</button>
+                <button type="button" class="dc-sp-help-btn${dcSpecialHelpOpen ? ' active' : ''}" id="dcSpHelpBtn" aria-expanded="${dcSpecialHelpOpen ? 'true' : 'false'}" aria-label="${isCombatTab ? '战斗属性说明' : 'SPECIAL 属性说明'}">?</button>
               </div>
             </div>
-            <div class="dc-sp-foot">
-              <span>总属性 <b>${radar.totalEff}</b>/70</span>
-              ${radar.totalBonus > 0 ? `<span>·</span><span class="dc-sp-bonus">装备加成 +${radar.totalBonus}</span>` : ''}
-            </div>
+            ${dcSpecialHelpOpen ? (isCombatTab
+              ? `<div class="dc-sp-help-box"><div><b>攻击</b>基础 + 武器 + 力量/武器加成</div><div><b>防御</b>物防抗实体伤，魔防抗能量伤</div><div><b>攻速</b>受敏捷与武器类型共同影响</div><div><b>暴击</b>受幸运影响，暴伤倍率结算</div></div>`
+              : `<div class="dc-sp-help-box">${SPECIAL_KEYS.map(k => `<div><b>${k}</b>${SPECIAL_DESC[k]}</div>`).join('')}</div>`) : ''}
+            ${isCombatTab ? `
+              <div class="dc-combat-panel">
+                <div class="dc-combat-hero">
+                  <div class="dc-ch-box atk">
+                    <span class="dc-ch-lbl">${vt.icon('sword')} 攻击</span>
+                    <b class="dc-ch-val">${cs.atk}</b>
+                  </div>
+                  <div class="dc-ch-box def">
+                    <span class="dc-ch-lbl">${vt.icon('shield')} 防御 (物/魔)</span>
+                    <b class="dc-ch-val">${cs.pdef}<span class="dc-ch-sep">/</span>${cs.mdef}</b>
+                  </div>
+                  <div class="dc-ch-box hp">
+                    <span class="dc-ch-lbl">${vt.icon('medkit')} 生命</span>
+                    <b class="dc-ch-val">${Math.round(d.hp)}<span class="dc-ch-sep">/</span>${d.maxHp}</b>
+                  </div>
+                </div>
+                <div class="dc-combat-panel-grid">
+                  <div class="dc-cbox"><span>${vt.icon('sparkles')} 攻击属性</span><b style="color:${tColor}">${cs.atkType}</b></div>
+                  <div class="dc-cbox"><span>${vt.icon('crosshair')} 攻击方式</span><b class="dc-range-tag ${rCls}">${cs.rangeType}</b></div>
+                  <div class="dc-cbox"><span>${vt.icon('bolt')} 攻击速度</span><b style="color:#6ee7b7">${cs.atkSpeed.toFixed(2)}次/s</b></div>
+                  <div class="dc-cbox"><span>${vt.icon('target')} 暴击率</span><b style="color:#f472b6">${cs.critRate}%</b></div>
+                  <div class="dc-cbox"><span>${vt.icon('flame')} 暴击伤害</span><b style="color:#fb923c">${cs.critDmg}%</b></div>
+                  <div class="dc-cbox"><span>${vt.icon('radiation')} 辐射占比</span><b style="color:${(d.rad || 0) > 0 ? '#f87171' : '#a3e635'}">${Math.round(d.rad || 0)}%</b></div>
+                </div>
+              </div>
+              <div class="dc-sp-foot">
+                <span>预计 DPS <b>${estDps}</b></span>
+                <span>·</span>
+                <span class="dc-sp-bonus">${w.name}</span>
+              </div>
+            ` : `
+              <div class="dc-sp-content">
+                <div class="dc-radar-wrap">${renderSpecialRadarSvg(radar)}</div>
+                <div class="dc-sp-bars">
+                  ${radar.points.map(p => `
+                    <div class="dc-sp-bar-row" title="${p.label}（${p.key}）：基础 ${p.base} / 含装备 ${p.eff}">
+                      <span class="dc-sp-bar-lbl">${p.label}</span>
+                      <div class="dc-sp-bar-track"><div class="dc-sp-bar-fill${p.boosted ? ' boosted' : ''}" style="width:${(p.eff / radar.maxStat) * 100}%"></div></div>
+                      <span class="dc-sp-bar-val${p.boosted ? ' boosted' : ''}">${p.eff}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="dc-sp-foot">
+                <span>总属性 <b>${radar.totalEff}</b>/70</span>
+                ${radar.totalBonus > 0 ? `<span>·</span><span class="dc-sp-bonus">装备加成 +${radar.totalBonus}</span>` : ''}
+              </div>
+            `}
           </div>
 
           <div class="dc-gear-row">
@@ -2478,15 +2544,22 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       </div>
     `;
 
-    const combatToggle = document.getElementById('dcCombatToggle');
-    const combatGrid = document.getElementById('dcCombatGrid');
-    if (combatToggle && combatGrid) {
-      combatToggle.onclick = () => {
+    const tabSpBtn = document.getElementById('dcTabSpecialBtn');
+    const tabCbBtn = document.getElementById('dcTabCombatBtn');
+    if (tabSpBtn) {
+      tabSpBtn.onclick = () => {
+        if (dcCardTab === 'special') return;
         sfx.click();
-        dcCombatExpanded = !dcCombatExpanded;
-        combatToggle.classList.toggle('open', dcCombatExpanded);
-        combatToggle.setAttribute('aria-expanded', dcCombatExpanded ? 'true' : 'false');
-        combatGrid.classList.toggle('collapsed', !dcCombatExpanded);
+        dcCardTab = 'special';
+        openDwellerCard(d.id);
+      };
+    }
+    if (tabCbBtn) {
+      tabCbBtn.onclick = () => {
+        if (dcCardTab === 'combat') return;
+        sfx.click();
+        dcCardTab = 'combat';
+        openDwellerCard(d.id);
       };
     }
 
@@ -3758,9 +3831,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             if (Math.random() < 0.28) { gotRad = 1; d.waste.radaway = (d.waste.radaway || 0) + 1; }
             if (Math.random() < 0.35 + zone.scrapBonus) {
               wMat.scrapMetal = Math.min(wMaxM.scrapMetal, wMat.scrapMetal + 1);
+              d.waste.scrapMetal = (d.waste.scrapMetal || 0) + 1;
             }
             if (Math.random() < 0.30 + zone.scrapBonus) {
               wMat.recycledPlastic = Math.min(wMaxM.recycledPlastic, wMat.recycledPlastic + 1);
+              d.waste.recycledPlastic = (d.waste.recycledPlastic || 0) + 1;
             }
             let supplyTxt = '';
             if (ev.food) {
@@ -3785,23 +3860,23 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
                 const pt = pick(PETS.filter(x => x.id !== 'none'));
                 if (!state.invPets) state.invPets = [];
                 state.invPets.push(pt.id);
-                d.waste.gear.push(pt.name);
+                recordWasteLootItem(d, 'pet', pt);
                 dropTxt = ` +${pt.name}`;
               } else if (rRoll < 0.50) {
                 const w = pick(WEAPONS.filter(x => x.id !== 'fist' && x.id !== 'ellen_shears' && x.id !== 'seele_scythe' && x.id !== 'dark_seele_claw' && x.id !== 'logic_reason'));
                 state.invWeapons.push(w.id);
-                d.waste.gear.push(w.name);
+                recordWasteLootItem(d, 'weapon', w);
                 dropTxt = ` +${w.name}`;
               } else if (rRoll < 0.80) {
                 const o = pick(OUTFITS.slice(1));
                 state.invOutfits.push(o.id);
-                d.waste.gear.push(o.name);
+                recordWasteLootItem(d, 'outfit', o);
                 dropTxt = ` +${o.name}`;
               } else {
                 const ot = pick(OTHERS.filter(x => x.id !== 'none'));
                 if (!state.invOthers) state.invOthers = [];
                 state.invOthers.push(ot.id);
-                d.waste.gear.push(ot.name);
+                recordWasteLootItem(d, 'other', ot);
                 dropTxt = ` +${ot.name}`;
               }
             }
@@ -3814,14 +3889,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             if (d.rad >= 35 && (d.waste.carryRad || 0) > 0) {
               d.waste.carryRad--; d.rad = 0; autoTxt += ' · 自动清除辐射';
             }
-            d.waste.logs.unshift(`[${d.waste.dist.toFixed(1)}km] ${ev.txt} (+${c}瓶盖${supplyTxt}${ev.stim ? ` +${ev.stim}治疗针` : ''}${gotRad ? ' +1消辐宁' : ''}${dropTxt}${dmg ? ` -${dmg}HP` : ''} +${radGain}辐射${autoTxt})`);
-            if (d.waste.logs.length > 30) d.waste.logs.pop();
+            const evKind = (ev.txt.includes('尸鬼') || ev.txt.includes('掠夺者'))
+              ? 'combat'
+              : (ev.txt.includes('辐射风暴') ? 'hazard' : (dropTxt || ev.stim || gotRad ? 'loot' : 'info'));
+            const evLine = `[${d.waste.dist.toFixed(1)}km] ${ev.txt} (+${c}瓶盖${supplyTxt}${ev.stim ? ` +${ev.stim}治疗针` : ''}${gotRad ? ' +1消辐宁' : ''}${dropTxt}${dmg ? ` -${dmg}HP` : ''} +${radGain}辐射${autoTxt})`;
+            pushWasteTimeline(d, evKind, evLine);
             const isChoiceHost = !d.waste.squadId || Boolean(d.waste.isSquadLeader);
             if (isChoiceHost && !d.waste.pendingChoice && Math.random() < 0.38) {
               const ch = rollWastelandChoice();
               d.waste.pendingChoice = ch;
               toast(`外勤遇险【${ch.title}】！请打开「探索」做出抉择`, 'warn');
-              d.waste.logs.unshift(`[抉择] 遭遇【${ch.title}】，等待指令…`);
+              pushWasteTimeline(d, 'choice', `[抉择] 遭遇【${ch.title}】，等待指令…`);
             }
             if (ev.txt && ev.txt.includes('尸鬼') && typeof unlockEnemyCodexEntry === 'function') unlockEnemyCodexEntry('ghoul');
             if (typeof ensureCodex === 'function') ensureCodex();
@@ -4321,18 +4399,31 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     ctx.lineTo(w * 3.5, layout.groundY);
     ctx.closePath(); ctx.fill();
 
-    // Extended surface road & yellow dashed lane markings
-    const roadGrad = ctx.createLinearGradient(0, layout.groundY - 12, 0, layout.groundY);
-    roadGrad.addColorStop(0, '#6e5e44'); roadGrad.addColorStop(1, '#3f3526');
-    ctx.fillStyle = roadGrad; ctx.fillRect(-w * 2.5, layout.groundY - 12, w * 6, 12);
+    // Extended surface road shifted inward behind the forecourt + yellow dashed lane markings
+    const roadGrad = ctx.createLinearGradient(0, layout.groundY - 26, 0, layout.groundY - 12);
+    roadGrad.addColorStop(0, '#5a4e3a'); roadGrad.addColorStop(1, '#36332e');
+    ctx.fillStyle = roadGrad; ctx.fillRect(-w * 2.5, layout.groundY - 26, w * 6, 14);
     ctx.fillStyle = '#eab308';
-    for (let x = -w * 2; x < w * 3; x += 56) ctx.fillRect(x, layout.groundY - 7, 24, 2.5);
+    for (let x = -w * 2; x < w * 3; x += 56) ctx.fillRect(x, layout.groundY - 20, 24, 2.5);
 
-    // Classic VAULT-TEC wasteland billboard on right side of surface
-    const signX = layout.x0 + layout.cellW * 5.2, signY = layout.groundY - 58;
+    // Open concrete forecourt apron right outside Vault Door (reserved defense / loading / parking bays)
+    const doorSpan = getDoorWorldSpan2D(state?.rooms, layout);
+    const plazaStartX = Math.max(layout.x0, doorSpan.xMax);
+    const plazaW = Math.max(layout.cellW * 5, layout.x0 + COLS * layout.cellW - plazaStartX);
+    ctx.fillStyle = '#474a4d';
+    ctx.fillRect(plazaStartX, layout.groundY - 12, plazaW, 12);
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(plazaStartX + 6, layout.groundY - 10, layout.cellW * 1.4, 2);
+    ctx.fillStyle = 'rgba(250,204,21,0.5)';
+    ctx.fillRect(plazaStartX + layout.cellW * 2.0, layout.groundY - 10, layout.cellW * 1.6, 2);
+    ctx.fillStyle = 'rgba(226,232,240,0.45)';
+    ctx.fillRect(plazaStartX + layout.cellW * 4.0, layout.groundY - 10, layout.cellW * 1.6, 2);
+
+    // Classic VAULT-TEC wasteland billboard on right side of surface behind highway
+    const signX = layout.x0 + layout.cellW * 5.8, signY = layout.groundY - 64;
     ctx.fillStyle = '#292524';
-    ctx.fillRect(signX - 18, signY + 14, 4, 34);
-    ctx.fillRect(signX + 18, signY + 14, 4, 34);
+    ctx.fillRect(signX - 18, signY + 14, 4, 38);
+    ctx.fillRect(signX + 18, signY + 14, 4, 38);
     ctx.fillStyle = '#14261c'; ctx.fillRect(signX - 30, signY - 6, 60, 22);
     ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.6; ctx.strokeRect(signX - 30, signY - 6, 60, 22);
     ctx.fillStyle = '#facc15'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center';
@@ -6341,28 +6432,25 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     }
     ctx.globalAlpha = 1;
 
-    // Surface explorers: walk LEFT out of the Vault Door and gradually fade into the far horizon!
+    // Surface explorers & newcomers synced with the expanded Vault Door + open forecourt plaza
+    const wastePath = getWastelandWalkPath2D(state.rooms, layout);
     let wasteIdx = 0;
     let doorIdx = 0;
     for (let i = 0; i < state.dwellers.length; i++) {
       const d = state.dwellers[i];
       if (d.status === 'wasteland') {
         const wt = d.waste ? (d.waste.time || 0) : 0;
-        const startX = layout.x0 + layout.cellW * 0.28;
-        const endX = Math.min(-24, layout.x0 - layout.cellW * 1.65);
         let prog, facing;
         if (d.waste && d.waste.returning) {
-          // Returning: fade back in from the far left and walk right into the Vault Door
           const rt = Math.max(0, d.waste.returnTime || 0);
           prog = clamp(rt / 6.0, 0, 1);
-          facing = 1;
+          facing = wastePath.returnDir;
         } else {
-          // Departing: walk left from door over ~8.5s and fade out at the horizon
           prog = clamp(wt / 8.5, 0, 1);
-          facing = -1;
-          if (prog >= 1) { wasteIdx++; continue; } // Already disappeared into the wasteland!
+          facing = wastePath.departDir;
+          if (prog >= 1) { wasteIdx++; continue; }
         }
-        const ex = startX + (endX - startX) * prog;
+        const ex = wastePath.startX + (wastePath.endX - wastePath.startX) * prog;
         const alpha = prog < 0.62 ? 1 : clamp(1 - (prog - 0.62) / 0.38, 0, 1);
         d.dir = facing;
         d.walkPhase = globalT * 6.5 + wasteIdx * 1.7;
@@ -6372,8 +6460,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         ctx.restore();
         wasteIdx++;
       } else if (d.status === 'door') {
-        d.x = Math.max(18, layout.x0 - 24 - doorIdx * 24);
-        d.y = layout.groundY - 4;
+        const slot = getDoorVisitorSlot2D(state.rooms, layout, doorIdx);
+        d.x = slot.x;
+        d.y = slot.y;
+        d.dir = slot.dir;
         drawDweller(d, d.x, d.y, false);
         doorIdx++;
       }
@@ -7387,13 +7477,227 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   let wasteSharedStim = 1;
   let wasteSharedRad = 1;
   let wasteZoneId = 'outskirts';
+  let activeWasteSquadKey = null;
+  let selectedWasteLootKey = null;
+
+  const RARITY_LABELS = { common: '普通', rare: '稀有', legend: '传说' };
+  const RARITY_ORDER = { legend: 0, rare: 1, common: 2 };
+
+  function renderWasteMemberAvatar(m) {
+    const portraitUrl = typeof captureDwellerPortrait === 'function' ? captureDwellerPortrait(m) : null;
+    if (portraitUrl) {
+      return `<img class="w-mem-avatar-img" src="${portraitUrl}" alt="${m.name}" />`;
+    }
+    return `<div class="w-mem-avatar-svg">${renderDwellerFullBodySVG(m)}</div>`;
+  }
+
+  function buildWasteLootCatalog(sq) {
+    const cards = [];
+    for (const entry of sq.lootItems || []) {
+      const qty = Math.max(1, entry.count || 1);
+      let kind = entry.kind;
+      let def = null;
+      if (kind === 'weapon' && entry.id) def = WEAPONS.find(w => w.id === entry.id) || null;
+      else if (kind === 'outfit' && entry.id) def = OUTFITS.find(o => o.id === entry.id) || null;
+      else if (kind === 'pet' && entry.id) def = PETS.find(p => p.id === entry.id) || null;
+      else if (kind === 'other' && entry.id) def = OTHERS.find(o => o.id === entry.id) || null;
+
+      if (!def && entry.name) {
+        const w = WEAPONS.find(x => x.name === entry.name);
+        const o = !w ? OUTFITS.find(x => x.name === entry.name) : null;
+        const p = !w && !o ? PETS.find(x => x.name === entry.name) : null;
+        const ot = !w && !o && !p ? OTHERS.find(x => x.name === entry.name) : null;
+        if (w) { kind = 'weapon'; def = w; }
+        else if (o) { kind = 'outfit'; def = o; }
+        else if (p) { kind = 'pet'; def = p; }
+        else if (ot) { kind = 'other'; def = ot; }
+      }
+
+      const rarity = def?.rarity || entry.rarity || 'common';
+      if (kind === 'weapon' && def) {
+        cards.push({
+          key: `weapon:${def.id}`,
+          kind: 'weapon',
+          categoryLabel: '武器',
+          rarity,
+          name: def.name,
+          count: qty,
+          iconHtml: vt.gear('weapon', def.id, 'vt-ico-md'),
+          quickStat: `伤害 ${def.dmg} · ${def.rangeType}`,
+          details: [
+            ['攻击伤害', `+${def.dmg}`],
+            ['攻击方式', `${def.atkType} · ${def.rangeType}`],
+            ['攻击速度', `${(def.baseAtkSpeed || 1).toFixed(2)} 次/s`],
+            ['暴击 / 暴伤', `${def.crit || 0}% / +${def.cdmg || 0}%`],
+          ],
+          desc: `废土缴获武器，已自动存入避难所军械库，归队后可为居民配装。`,
+        });
+      } else if (kind === 'outfit' && def) {
+        const spTxt = Object.entries(def.bonus || {}).map(([k, v]) => `${k}+${v}`).join(' ') || '无额外属性';
+        cards.push({
+          key: `outfit:${def.id}`,
+          kind: 'outfit',
+          categoryLabel: '装备',
+          rarity,
+          name: def.name,
+          count: qty,
+          iconHtml: vt.gear('outfit', def.id, 'vt-ico-md'),
+          quickStat: `物防+${def.pdef} 魔防+${def.mdef}`,
+          details: [
+            ['物理防御', `+${def.pdef}`],
+            ['能量/魔法防御', `+${def.mdef}`],
+            ['SPECIAL 加成', spTxt],
+          ],
+          desc: `防具服装，已收录进避难所仓库，可穿戴提升防御与岗位效率。`,
+        });
+      } else if (kind === 'pet' && def) {
+        cards.push({
+          key: `pet:${def.id}`,
+          kind: 'pet',
+          categoryLabel: '宠物',
+          rarity,
+          name: def.name,
+          count: qty,
+          iconHtml: vt.gear('pet', def.id, 'vt-ico-md'),
+          quickStat: def.desc || '随行伙伴',
+          details: [
+            ['伙伴增益', def.desc || '伴随加成'],
+            ['战斗伤害', def.dmg ? `+${def.dmg}` : '—'],
+            ['生命上限', def.hp ? `+${def.hp}` : '—'],
+            ['产出 / 幸福', `${def.prod ? `+${Math.round(def.prod * 100)}%` : '—'} / ${def.happy ? `+${def.happy}%` : '—'}`],
+          ],
+          desc: `废土收服的伴生宠物，已送入避难所仓库，归队即可携带随行。`,
+        });
+      } else if (kind === 'other' && def) {
+        cards.push({
+          key: `other:${def.id}`,
+          kind: 'other',
+          categoryLabel: '饰品',
+          rarity,
+          name: def.name,
+          count: qty,
+          iconHtml: vt.gear('other', def.id, 'vt-ico-md'),
+          quickStat: def.desc || '战术饰品',
+          details: [
+            ['饰品效果', def.desc || '战前遗物'],
+            ['伤害 / 生命', `${def.dmg ? `+${def.dmg}` : '—'} / ${def.hp ? `+${def.hp}` : '—'}`],
+            ['生产 / 幸福', `${def.prod ? `+${Math.round(def.prod * 100)}%` : '—'} / ${def.happy ? `+${def.happy}%` : '—'}`],
+          ],
+          desc: `罕见战前遗物与功能饰品，已入库可供全员配置。`,
+        });
+      } else {
+        cards.push({
+          key: `gear:${entry.name}`,
+          kind: 'other',
+          categoryLabel: '战利品',
+          rarity,
+          name: entry.name,
+          count: qty,
+          iconHtml: vt.icon('box', 'vt-ico-md'),
+          quickStat: '废土拾获物品',
+          details: [['类别', '废土缴获物资'], ['数量', `×${qty}`]],
+          desc: `小队在废土搜刮获得的物资装备，已入库保存。`,
+        });
+      }
+    }
+
+    cards.sort((a, b) => (RARITY_ORDER[a.rarity] ?? 9) - (RARITY_ORDER[b.rarity] ?? 9));
+
+    if ((sq.caps || 0) > 0) {
+      cards.push({
+        key: 'supply:caps',
+        kind: 'supply',
+        categoryLabel: '货币',
+        rarity: 'rare',
+        name: '瓶盖',
+        count: sq.caps,
+        iconHtml: vt.icon('coins', 'vt-ico-md'),
+        quickStat: `+${sq.caps} 枚`,
+        details: [['累计收获', `${sq.caps} 瓶盖`], ['结算方式', '小队返回避难所时统一入账']],
+        desc: `废土通行硬通货，可用于扩建房间、无线电招募与黑市交易。`,
+      });
+    }
+    if ((sq.stim || 0) > 0) {
+      cards.push({
+        key: 'supply:stim',
+        kind: 'supply',
+        categoryLabel: '医疗',
+        rarity: 'rare',
+        name: '治疗针',
+        count: sq.stim,
+        iconHtml: vt.icon('syringe', 'vt-ico-md'),
+        quickStat: `+${sq.stim} 支`,
+        details: [['搜索获得', `${sq.stim} 支`], ['结算方式', '归队后汇入避难所医疗库存']],
+        desc: `即时恢复居民全部生命值的战地急救药剂。`,
+      });
+    }
+    if ((sq.radaway || 0) > 0) {
+      cards.push({
+        key: 'supply:radaway',
+        kind: 'supply',
+        categoryLabel: '医疗',
+        rarity: 'rare',
+        name: '消辐宁',
+        count: sq.radaway,
+        iconHtml: vt.icon('radiation', 'vt-ico-md'),
+        quickStat: `+${sq.radaway} 袋`,
+        details: [['搜索获得', `${sq.radaway} 袋`], ['结算方式', '归队后汇入避难所医疗库存']],
+        desc: `清除体内累积核辐射损伤的净血药剂。`,
+      });
+    }
+    if ((sq.scrapMetal || 0) > 0) {
+      cards.push({
+        key: 'supply:scrapMetal',
+        kind: 'supply',
+        categoryLabel: '材料',
+        rarity: 'common',
+        name: '废铁',
+        count: sq.scrapMetal,
+        iconHtml: vt.icon('wrench', 'vt-ico-md'),
+        quickStat: `+${sq.scrapMetal} 份`,
+        details: [['本次回收', `${sq.scrapMetal} 份`], ['结算状态', '已实时入库']],
+        desc: `工坊制造武器与维护电力设施的核心基础金属原料。`,
+      });
+    }
+    if ((sq.recycledPlastic || 0) > 0) {
+      cards.push({
+        key: 'supply:recycledPlastic',
+        kind: 'supply',
+        categoryLabel: '材料',
+        rarity: 'common',
+        name: '回收塑料',
+        count: sq.recycledPlastic,
+        iconHtml: vt.icon('cube', 'vt-ico-md'),
+        quickStat: `+${sq.recycledPlastic} 份`,
+        details: [['本次回收', `${sq.recycledPlastic} 份`], ['结算状态', '已实时入库']],
+        desc: `工坊制作防护服装、滤芯与轻量配件的重要工业聚合物。`,
+      });
+    }
+    return cards;
+  }
 
   function renderWasteModal() {
     const body = document.getElementById('wasteBody');
+    const modalCard = document.querySelector('#wasteModal .modal-card');
     if (!body || !state) return;
+
+    const prevMembersEl = body.querySelector('.w-members-scroll');
+    const prevEventsEl = body.querySelector('.w-events-scroll');
+    const prevLootEl = body.querySelector('.w-loot-scroll');
+    const prevMembersScroll = prevMembersEl ? prevMembersEl.scrollTop : 0;
+    const prevEventsScroll = prevEventsEl ? prevEventsEl.scrollTop : 0;
+    const prevEventsAtBottom = prevEventsEl
+      ? (prevEventsEl.scrollHeight - prevEventsEl.clientHeight - prevEventsEl.scrollTop) <= 28
+      : true;
+    const prevLootScroll = prevLootEl ? prevLootEl.scrollTop : 0;
+
     const explorers = state.dwellers.filter(d => d.status === 'wasteland');
     const squads = groupExpeditionSquads(explorers);
     const allPool = state.dwellers.filter(d => d.status === 'vault' || d.status === 'wasteland');
+    const isActiveShell = wasteTab === 'active' && squads.length > 0;
+
+    body.classList.toggle('is-active', isActiveShell);
+    if (modalCard) modalCard.classList.toggle('is-active-view', isActiveShell);
 
     // Prune invalid selections (left vault, detained, downed)
     wasteSquadIds = wasteSquadIds.filter(id => {
@@ -7416,10 +7720,26 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     });
     const st = computeSquadStats(squadCandidates);
 
+    let activeSq = null;
+    if (squads.length) {
+      activeSq = squads.find(s => s.key === activeWasteSquadKey) || squads[0];
+      activeWasteSquadKey = activeSq.key;
+    } else {
+      activeWasteSquadKey = null;
+      selectedWasteLootKey = null;
+    }
+
+    const squadSwitcherHtml = (wasteTab === 'active' && squads.length > 1)
+      ? `<div class="w-sq-switcher" role="tablist" aria-label="切换外勤小队">
+          ${squads.map(s => `<button type="button" class="w-sq-pill${s.key === activeSq.key ? ' active' : ''}" data-wsq-select="${s.key}">${s.name} · ${s.dist.toFixed(1)}km</button>`).join('')}
+        </div>`
+      : '';
+
     let html = `
       <div class="w-tabs">
         <button type="button" class="w-tab ${wasteTab === 'dispatch' ? 'active' : ''}" data-wtab="dispatch">组建队伍 (3–5人)</button>
         <button type="button" class="w-tab ${wasteTab === 'active' ? 'active' : ''}" data-wtab="active">探索中 (${squads.length})</button>
+        ${squadSwitcherHtml}
         <div class="w-stock-bar">
           <span style="display:inline-flex;align-items:center;gap:3px">库存 ${vt.icon('syringe', 'ico-danger')}<b style="color:#f87171">${state.stim || 0}</b></span>
           <span style="display:inline-flex;align-items:center;gap:3px">${vt.icon('radiation', 'ico-rad')}<b style="color:#a3e635">${state.radaway || 0}</b></span>
@@ -7427,24 +7747,63 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       </div>`;
 
     if (wasteTab === 'active') {
-      if (!squads.length) {
+      if (!activeSq) {
         html += `<div class="insp-desc" style="padding:18px;text-align:center;color:var(--muted)">目前没有外勤小队在废土探索，请切换到「组建队伍 (3–5人)」出发！</div>`;
-      }
-      for (const sq of squads) {
-        const avgHpPct = sq.members.length
-          ? clamp((sq.members.reduce((sum, m) => sum + (m.hp / Math.max(1, m.maxHp)), 0) / sq.members.length) * 100, 0, 100)
-          : 0;
-        const avgRadPct = sq.members.length
-          ? clamp(sq.members.reduce((sum, m) => sum + (m.rad || 0), 0) / sq.members.length, 0, 75)
-          : 0;
-        const distPct = clamp((sq.dist / 6) * 100, 4, 100);
-        const memberChips = sq.members.map(m => {
-          const hp = Math.round(m.hp);
-          return `<span class="w-member-chip">${m.legend ? vt.icon('star', 'ico-amber') : ''}${m.name} <b style="color:#34d399">${hp}/${m.maxHp}</b></span>`;
-        }).join('');
-        const gearHtml = sq.gear.slice(0, 6).map(g => `<span class="w-pill w-gear-tag">${g}</span>`).join('');
+      } else {
+        const sq = activeSq;
         const sqMelee = sq.members.filter(m => getCombatStats(m).rangeType === '近战').length;
         const sqForm = computeFormationBonus(sqMelee, sq.members.length - sqMelee);
+        const sqTotalAtk = sq.members.reduce((sum, m) => sum + getCombatStats(m).atk, 0);
+        const avgAgility = sq.members.length
+          ? sq.members.reduce((sum, m) => sum + effStat(m, 'A'), 0) / sq.members.length
+          : 3;
+        const prog = computeExpeditionProgress({
+          dist: sq.dist,
+          time: sq.time,
+          returning: sq.returning,
+          returnTime: sq.returnTime,
+          avgAgility,
+          eventTimer: sq.leader.waste?.eventTimer || 0,
+          targetKm: 6,
+        });
+
+        const membersHtml = sq.members.map(m => {
+          const cs = getCombatStats(m);
+          const hp = Math.round(m.hp);
+          const hpPct = clamp((m.hp / Math.max(1, m.maxHp)) * 100, 0, 100);
+          const radPct = clamp(m.rad || 0, 0, 75);
+          const radVal = Math.round(m.rad || 0);
+          let statusLabel = '状态良好';
+          let statusCls = 'ok';
+          if (m.waste?.returning) { statusLabel = '返程中'; statusCls = 'ret'; }
+          else if (m.waste?.pendingChoice) { statusLabel = '待抉择'; statusCls = 'warn'; }
+          else if (hpPct < 40) { statusLabel = '生命危急'; statusCls = 'danger'; }
+          else if (radVal >= 35) { statusLabel = `辐射 ${radVal}%`; statusCls = 'rad'; }
+          else if (hpPct < 80) { statusLabel = '轻伤推进'; statusCls = 'warn'; }
+
+          return `<button type="button" class="w-mem-card" data-wm-member="${m.id}" title="点击查看 ${m.name} 个人详细属性">
+            <div class="w-mem-avatar${m.legend ? ' is-legend' : ''}">${renderWasteMemberAvatar(m)}</div>
+            <div class="w-mem-info">
+              <div class="w-mem-top">
+                <span class="w-mem-name">${m.legend ? vt.icon('star', 'ico-amber') : ''}${m.name}</span>
+                <span class="w-mem-lv">Lv.${m.level}</span>
+                <span class="w-mem-range ${cs.rangeType === '近战' ? 'melee' : 'ranged'}">${cs.rangeType}</span>
+                <span class="w-mem-status ${statusCls}">${statusLabel}</span>
+              </div>
+              <div class="w-mem-metrics">
+                <span class="w-mem-hp-txt">HP <b>${hp}/${m.maxHp}</b></span>
+                <span class="w-mem-atk-txt">攻击 <b style="color:var(--amber)">${cs.atk}</b></span>
+                ${radVal > 0 ? `<span class="w-mem-rad-txt">辐射 <b>${radVal}%</b></span>` : ''}
+              </div>
+              <div class="w-mem-hpbar">
+                <div class="w-hp-fill" style="width:${hpPct}%"></div>
+                ${radPct > 0 ? `<div class="w-rad-fill" style="width:${radPct}%"></div>` : ''}
+              </div>
+            </div>
+            <span class="w-mem-chevron" aria-hidden="true">›</span>
+          </button>`;
+        }).join('');
+
         const pending = sq.leader.waste?.pendingChoice || null;
         const choiceHtml = pending
           ? `<div class="w-choice-box">
@@ -7455,36 +7814,120 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
               </div>
             </div>`
           : '';
-        html += `<div class="w-card">
-          <div class="w-card-head">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">
-              <b style="font-size:13.5px;color:#f8fafc">${sq.name}</b>
-              <span class="w-pill" style="color:var(--amber);border-color:rgba(252,211,77,0.4)">${sq.members.length}人小队</span>
-              <span class="w-pill" style="color:#6ee7b7;border-color:rgba(52,211,153,0.35)">${sqForm.label} · ${sqForm.summary}</span>
-              <span style="font-size:11px;color:#94a3b8;display:inline-flex;align-items:center;gap:3px">${vt.icon('pin')} ${sq.zone} · ${sq.dist.toFixed(1)} km · ${Math.round(sq.time)}s</span>
+
+        const timelineList = sq.timeline && sq.timeline.length
+          ? sq.timeline
+          : [{ t: sq.time || 0, dist: sq.dist || 0, kind: 'info', text: '小队正在警戒推进中…' }];
+
+        const eventsHtml = timelineList.map((entry, idx) => {
+          const cls = classifyWasteLogEntry(entry.text, entry.kind);
+          const isLatest = idx === timelineList.length - 1;
+          const timeStamp = formatClockDuration(entry.t || 0);
+          const distStamp = `${Number(entry.dist ?? sq.dist ?? 0).toFixed(1)}km`;
+          return `<div class="w-ev-row kind-${cls.kind}${isLatest ? ' is-latest' : ''}">
+            <div class="w-ev-meta">
+              <span class="w-ev-time">${timeStamp}</span>
+              <span class="w-ev-dist">${distStamp}</span>
+              <span class="w-ev-badge ${cls.kind}">${cls.badge}</span>
             </div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap">
-              <button type="button" class="insp-btn" style="padding:3px 8px;font-size:10.5px" data-sq-stim="${sq.key}" ${(sq.carryStim <= 0 && (state.stim || 0) <= 0) || sq.members.every(m => m.hp >= m.maxHp) ? 'disabled' : ''}>${vt.icon('syringe')} ${sq.carryStim}</button>
-              <button type="button" class="insp-btn" style="padding:3px 8px;font-size:10.5px;border-color:#a3e635;color:#bef264" data-sq-rad="${sq.key}" ${(sq.carryRad <= 0 && (state.radaway || 0) <= 0) || sq.members.every(m => (m.rad || 0) <= 0) ? 'disabled' : ''}>${vt.icon('radiation')} ${sq.carryRad}</button>
-              <button type="button" class="insp-btn warn" style="padding:3px 9px;font-size:10.5px" data-sq-recall="${sq.key}" ${sq.returning ? 'disabled' : ''}>${sq.returning ? `返程 ${Math.ceil(sq.returnTime)}s` : '召回小队'}</button>
+            <div class="w-ev-text">${cls.text}</div>
+          </div>`;
+        }).join('');
+
+        const lootCards = buildWasteLootCatalog(sq);
+        const selectedLoot = lootCards.find(c => c.key === selectedWasteLootKey) || null;
+        if (selectedWasteLootKey && !selectedLoot) selectedWasteLootKey = null;
+
+        const gearCount = (sq.lootItems || []).reduce((sum, x) => sum + (x.count || 1), 0);
+        const lootGridHtml = lootCards.length
+          ? lootCards.map(item => `
+              <button type="button" class="w-loot-card rarity-${item.rarity}${selectedLoot?.key === item.key ? ' selected' : ''}" data-wloot-key="${item.key}" title="点击查看 ${item.name} 详情">
+                <div class="w-loot-top">
+                  <span class="w-loot-ico">${item.iconHtml}</span>
+                  <div class="w-loot-titles">
+                    <span class="w-loot-name">${item.name}</span>
+                    <span class="w-loot-cat">${item.categoryLabel} · <b class="rarity-${item.rarity}">${RARITY_LABELS[item.rarity] || '普通'}</b></span>
+                  </div>
+                  ${item.count > 1 || item.kind === 'supply' ? `<span class="w-loot-qty">×${item.count}</span>` : ''}
+                </div>
+                <div class="w-loot-stat">${item.quickStat}</div>
+              </button>`).join('')
+          : `<div class="w-empty-sub">小队正在搜寻废土物资与战利品…</div>`;
+
+        const lootDetailHtml = selectedLoot
+          ? `<div class="w-loot-detail rarity-${selectedLoot.rarity}">
+              <div class="w-loot-detail-head">
+                <span class="w-loot-detail-ico">${selectedLoot.iconHtml}</span>
+                <div class="w-loot-detail-title">
+                  <b>${selectedLoot.name}</b>
+                  <span>${selectedLoot.categoryLabel} · <em class="rarity-${selectedLoot.rarity}">${RARITY_LABELS[selectedLoot.rarity] || '普通'}</em>${selectedLoot.count > 1 ? ` · ×${selectedLoot.count}` : ''}</span>
+                </div>
+                <button type="button" class="w-loot-detail-close" data-wloot-close aria-label="关闭物品详情">×</button>
+              </div>
+              <div class="w-loot-detail-stats">
+                ${selectedLoot.details.map(([k, v]) => `<div class="w-ld-stat"><span>${k}</span><b>${v}</b></div>`).join('')}
+              </div>
+              <div class="w-loot-detail-desc">${selectedLoot.desc}</div>
+            </div>`
+          : '';
+
+        html += `
+          <div class="w-active-shell">
+            <section class="w-pane w-left-pane" aria-label="小队进度">
+              <div class="w-pane-head">
+                <div class="w-pane-title">${vt.icon('users', 'ico-amber')} <span>小队进度</span> <em class="w-sq-sub">${sq.name} (${sq.members.length}人)</em></div>
+                <span class="w-phase-tag ${sq.returning ? 'ret' : 'out'}">${prog.phaseLabel}</span>
+              </div>
+              <div class="w-members-scroll">${membersHtml}</div>
+              <div class="w-squad-footer">
+                <div class="w-sq-detail-row">
+                  <span class="w-sq-chip">${vt.icon('pin')} ${sq.zone}</span>
+                  <span class="w-sq-chip ok">${sqForm.label} · ${sqForm.summary}</span>
+                  <span class="w-sq-chip">总攻 ${sqTotalAtk}</span>
+                </div>
+                <div class="w-prog-block">
+                  <div class="w-prog-top">
+                    <span>探索推进 <b>${Math.round(prog.progressPct)}%</b> (${prog.distKm.toFixed(1)} / ${prog.targetKm.toFixed(1)} km)</span>
+                    <span class="w-prog-elapsed">已用时 ${prog.elapsedLabel}</span>
+                  </div>
+                  <div class="w-prog-bar" title="探索进度 ${Math.round(prog.progressPct)}%">
+                    <div class="w-prog-fill${sq.returning ? ' ret' : ''}" style="width:${prog.progressPct}%"></div>
+                  </div>
+                  <div class="w-prog-bottom">
+                    <b class="w-prog-rem">${prog.remainingLabel}</b>
+                    <span>${!sq.returning ? `下次事件 ${prog.nextEventSec}s · 瓶盖 +${sq.caps}` : `携带瓶盖 +${sq.caps}`}</span>
+                  </div>
+                </div>
+                <div class="w-sq-actions">
+                  <button type="button" class="insp-btn w-sq-act-btn" data-sq-stim="${sq.key}" ${(sq.carryStim <= 0 && (state.stim || 0) <= 0) || sq.members.every(m => m.hp >= m.maxHp) ? 'disabled' : ''}>${vt.icon('syringe')} 治疗 (${sq.carryStim})</button>
+                  <button type="button" class="insp-btn w-sq-act-btn" style="border-color:rgba(163,230,53,0.65);color:#bef264" data-sq-rad="${sq.key}" ${(sq.carryRad <= 0 && (state.radaway || 0) <= 0) || sq.members.every(m => (m.rad || 0) <= 0) ? 'disabled' : ''}>${vt.icon('radiation')} 消辐 (${sq.carryRad})</button>
+                  <button type="button" class="insp-btn warn w-sq-act-btn recall" data-sq-recall="${sq.key}" ${sq.returning ? 'disabled' : ''}>${sq.returning ? `返程 ${Math.ceil(sq.returnTime)}s` : '召回小队'}</button>
+                </div>
+              </div>
+            </section>
+
+            <div class="w-right-col">
+              <section class="w-pane w-events-pane" aria-label="事件记录">
+                <div class="w-pane-head">
+                  <div class="w-pane-title">${vt.icon('clock', 'ico-amber')} <span>事件记录</span></div>
+                  <span class="w-pane-meta">按时间顺序 · ${timelineList.length} 条</span>
+                </div>
+                ${choiceHtml}
+                <div class="w-events-scroll">${eventsHtml}</div>
+              </section>
+
+              <section class="w-pane w-loot-pane" aria-label="获得的物品">
+                <div class="w-pane-head">
+                  <div class="w-pane-title">${vt.icon('box', 'ico-amber')} <span>获得的物品</span></div>
+                  <span class="w-pane-meta">${gearCount} 件装备 · 点击卡片查看详情</span>
+                </div>
+                <div class="w-loot-scroll">
+                  <div class="w-loot-grid">${lootGridHtml}</div>
+                </div>
+                ${lootDetailHtml}
+              </section>
             </div>
-          </div>
-          <div class="w-squad-members">${memberChips}</div>
-          <div class="w-bar" title="探索推进 ${sq.dist.toFixed(1)} km · 团队平均 HP ${Math.round(avgHpPct)}%">
-            <div class="w-hp-fill" style="width:${distPct}%"></div>
-            ${avgRadPct > 0 ? `<div class="w-rad-fill" style="width:${avgRadPct}%"></div>` : ''}
-          </div>
-          <div class="w-pills">
-            <span class="w-pill">推进进度 ${Math.round(distPct)}%</span>
-            <span class="w-pill">平均 HP ${Math.round(avgHpPct)}%</span>
-            <span class="w-pill">${vt.icon('coins')} +${sq.caps} 瓶盖</span>
-            <span class="w-pill">${vt.icon('syringe')} 共享 ${sq.carryStim}</span>
-            <span class="w-pill">${vt.icon('radiation')} 共享 ${sq.carryRad}</span>
-            ${gearHtml}
-          </div>
-          ${choiceHtml}
-          <div class="w-log">${(sq.logs.length ? sq.logs : ['小队正在警戒推进中…']).join('<br>')}</div>
-        </div>`;
+          </div>`;
       }
     } else {
       const slotsHtml = Array.from({ length: 5 }, (_, idx) => {
@@ -7586,9 +8029,42 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     body.innerHTML = html;
 
+    const nextMembersEl = body.querySelector('.w-members-scroll');
+    const nextEventsEl = body.querySelector('.w-events-scroll');
+    const nextLootEl = body.querySelector('.w-loot-scroll');
+    if (nextMembersEl) nextMembersEl.scrollTop = prevMembersScroll;
+    if (nextEventsEl) {
+      nextEventsEl.scrollTop = prevEventsAtBottom ? nextEventsEl.scrollHeight : prevEventsScroll;
+    }
+    if (nextLootEl) nextLootEl.scrollTop = prevLootScroll;
+
     body.querySelectorAll('[data-wtab]').forEach(b => b.onclick = () => {
       sfx.click(); wasteTab = b.dataset.wtab; renderWasteModal();
     });
+    body.querySelectorAll('[data-wsq-select]').forEach(b => b.onclick = () => {
+      sfx.click();
+      activeWasteSquadKey = b.dataset.wsqSelect;
+      selectedWasteLootKey = null;
+      renderWasteModal();
+    });
+    body.querySelectorAll('[data-wm-member]').forEach(b => b.onclick = () => {
+      const mId = Number(b.dataset.wmMember);
+      if (!mId) return;
+      sfx.click();
+      openDwellerCard(mId);
+    });
+    body.querySelectorAll('[data-wloot-key]').forEach(b => b.onclick = () => {
+      sfx.click();
+      const key = b.dataset.wlootKey;
+      selectedWasteLootKey = selectedWasteLootKey === key ? null : key;
+      renderWasteModal();
+    });
+    body.querySelector('[data-wloot-close]')?.addEventListener('click', () => {
+      sfx.click();
+      selectedWasteLootKey = null;
+      renderWasteModal();
+    });
+
     body.querySelectorAll('[data-wremove]').forEach(b => b.onclick = () => {
       sfx.click();
       const id = Number(b.dataset.wremove);
@@ -7672,7 +8148,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       else if ((state.stim || 0) > 0) state.stim--;
       else return;
       target.hp = target.maxHp; sfx.collect();
-      sq.leader.waste.logs.unshift(`[现场补给] 为 ${target.name} 注射治疗针`);
+      pushWasteTimeline(sq.leader, 'supply', `[现场补给] 为 ${target.name} 注射治疗针`);
       updateUI(); renderWasteModal(); saveGame();
     });
     body.querySelectorAll('[data-sq-rad]').forEach(b => b.onclick = () => {
@@ -7685,7 +8161,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       else if ((state.radaway || 0) > 0) state.radaway--;
       else return;
       target.rad = 0; sfx.collect();
-      sq.leader.waste.logs.unshift(`[现场补给] 为 ${target.name} 使用消辐宁`);
+      pushWasteTimeline(sq.leader, 'supply', `[现场补给] 为 ${target.name} 使用消辐宁`);
       updateUI(); renderWasteModal(); saveGame();
     });
     body.querySelectorAll('[data-sq-choice]').forEach(b => b.onclick = () => {
@@ -7711,14 +8187,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       if (out.dropGear) {
         const w = pick(WEAPONS.filter(x => x.id !== 'fist' && x.id !== 'ellen_shears' && x.id !== 'seele_scythe' && x.id !== 'dark_seele_claw' && x.id !== 'logic_reason'));
         state.invWeapons.push(w.id);
-        sq.leader.waste.gear = sq.leader.waste.gear || [];
-        sq.leader.waste.gear.push(w.name);
+        recordWasteLootItem(sq.leader, 'weapon', w);
         gearName = ` +${w.name}`;
       }
       sq.leader.waste.pendingChoice = null;
       const summary = `+${out.caps}瓶盖${out.stim ? ` +${out.stim}针` : ''}${out.radaway ? ` +${out.radaway}消辐` : ''}${gearName}${out.dmg ? ` -${out.dmg}HP/人` : ''}${out.rad ? ` +${out.rad}辐射/人` : ''}`;
-      sq.leader.waste.logs.unshift(`[${pending.title}·${out.label}] ${out.resultText}（${summary}）`);
-      if (sq.leader.waste.logs.length > 30) sq.leader.waste.logs.pop();
+      pushWasteTimeline(sq.leader, 'choice', `[${pending.title}·${out.label}] ${out.resultText}（${summary}）`);
       sfx.collect();
       toast(`${sq.name}【${pending.title}】：${summary}`, out.tone === 'warn' ? 'warn' : 'ok');
       updateUI();
@@ -7891,7 +8365,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const moved = Math.hypot(pos.x - dragStartPos.x, pos.y - dragStartPos.y);
     const wpos = screenToWorld(pos.x, pos.y);
     const cell = screenToCell(wpos.x, wpos.y);
-    const isDoorZone = wpos.y < layout.groundY && wpos.x >= layout.x0 && wpos.x <= layout.x0 + layout.cellW;
+    const isDoorZone = isPointInDoorZone2D(wpos.x, wpos.y, layout, state.rooms);
     const clickedRoom = isDoorZone ? state.rooms.find(r => r.type === 'door') : getRoomAt(cell.row, cell.col);
 
     if (draggingDwellerId && moved > 12) {
@@ -8162,7 +8636,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     openWasteModal();
   });
   document.getElementById('btnCloseWaste').addEventListener('click', () => document.getElementById('wasteModal').classList.remove('show'));
-  document.getElementById('btnCloseDC').addEventListener('click', () => document.getElementById('dwellerCardModal').classList.remove('show'));
+  document.getElementById('btnCloseDC').addEventListener('click', () => {
+    document.getElementById('dwellerCardModal').classList.remove('show');
+    if (document.getElementById('wasteModal')?.classList.contains('show')) renderWasteModal();
+  });
   document.getElementById('btnCloseGear').addEventListener('click', () => { document.getElementById('gearModal').classList.remove('show'); if (document.getElementById('dwellerCardModal').classList.contains('show') && gearTargetDwellerId) openDwellerCard(gearTargetDwellerId); });
 
   const _btnViewMenu = document.getElementById('btnViewMenu');

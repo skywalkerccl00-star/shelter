@@ -14,6 +14,7 @@ import {
   buildAirlockSideWall3D,
 } from './room-adapter';
 import { DOOR_CENTER_Z_GAME, doorKeyFor } from '../door-logic';
+import { SURFACE_LAYOUT } from '../../core/layout-coords';
 
 export function createWorld3D(THREE, ctx) {
   const { elev3d, COLS, ROOM_TYPES, getState, getRoomById, getOutfit, getLayout, getSelectedDwellerId, getGlobalT, getCharacterStyle, getShowOutlines, isFpsOpen, roomCellBounds3D, getDwellerHeightScale, hasAdjacentRoom, disposeObject3D, onRefreshModalButtons, toast, sfx } = ctx;
@@ -789,22 +790,95 @@ export function createWorld3D(THREE, ctx) {
     for (let x = 14; x < 512; x += 64) {
       rctx.fillRect(x, 61, 34, 5.5);
     }
-    const roadTex = new THREE.CanvasTexture(rc);
-    roadTex.wrapS = THREE.RepeatWrapping; roadTex.wrapT = THREE.ClampToEdgeWrapping;
-    roadTex.repeat.set(20, 1);
+    const roadTex = makeCanvasTex(THREE, 512, 128, (rctx) => {
+      const ag = rctx.createLinearGradient(0, 0, 0, 128);
+      ag.addColorStop(0.00, '#6e5b42'); // far desert shoulder
+      ag.addColorStop(0.16, '#4f4638');
+      ag.addColorStop(0.24, '#363432'); // asphalt edge
+      ag.addColorStop(0.50, '#44413c'); // road center
+      ag.addColorStop(0.78, '#33312e');
+      ag.addColorStop(0.86, '#4c4335');
+      ag.addColorStop(1.00, '#5a4b36'); // near forecourt shoulder
+      rctx.fillStyle = ag; rctx.fillRect(0, 0, 512, 128);
+      for (let i = 0; i < 650; i++) {
+        const gx = (i * 73) % 512, gy = 26 + ((i * 37) % 74);
+        rctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.09)';
+        rctx.fillRect(gx, gy, 2, 1.5);
+      }
+      rctx.fillStyle = 'rgba(226,232,240,0.30)';
+      rctx.fillRect(0, 29, 512, 2.5);
+      rctx.fillRect(0, 96, 512, 2.5);
+      rctx.fillStyle = '#eab308';
+      for (let x = 14; x < 512; x += 64) {
+        rctx.fillRect(x, 61, 34, 5.5);
+      }
+    }, { repeatX: 20, repeatY: 1 });
     roadTex.anisotropy = 4;
 
+    // Brushed reinforced concrete forecourt apron texture (expansion joints + subtle weathering)
+    const plazaTex = makeCanvasTex(THREE, 256, 256, (pctx, w, h) => {
+      pctx.fillStyle = '#474a4d';
+      pctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 420; i++) {
+        const x = (i * 61) % w, y = (i * 97) % h;
+        pctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)';
+        pctx.fillRect(x, y, 2, 2);
+      }
+      pctx.strokeStyle = 'rgba(15,23,42,0.45)';
+      pctx.lineWidth = 2;
+      for (let xy = 0; xy <= w; xy += 64) {
+        pctx.beginPath(); pctx.moveTo(xy, 0); pctx.lineTo(xy, h); pctx.stroke();
+        pctx.beginPath(); pctx.moveTo(0, xy); pctx.lineTo(w, xy); pctx.stroke();
+      }
+    }, { repeatX: 6, repeatY: 2 });
+
+    // Loading bay yellow/black caution border + stenciled pad
+    const loadPadTex = makeCanvasTex(THREE, 256, 128, (lctx, w, h) => {
+      lctx.fillStyle = '#3c4045';
+      lctx.fillRect(0, 0, w, h);
+      lctx.strokeStyle = '#eab308';
+      lctx.lineWidth = 6;
+      lctx.strokeRect(5, 5, w - 10, h - 10);
+      lctx.fillStyle = '#18181b';
+      for (let x = -20; x < w + 20; x += 28) {
+        lctx.fillRect(x, 2, 12, 7);
+        lctx.fillRect(x, h - 9, 12, 7);
+      }
+      lctx.fillStyle = 'rgba(250,204,21,0.72)';
+      lctx.font = 'bold 20px sans-serif';
+      lctx.textAlign = 'center';
+      lctx.textBaseline = 'middle';
+      lctx.fillText('CARGO BAY', w * 0.5, h * 0.5);
+    });
+
+    // Vehicle parking pad texture (two marked stalls P1 / P2 + arrow markings)
+    const parkPadTex = makeCanvasTex(THREE, 256, 128, (kctx, w, h) => {
+      kctx.fillStyle = '#34373b';
+      kctx.fillRect(0, 0, w, h);
+      kctx.strokeStyle = 'rgba(226,232,240,0.75)';
+      kctx.lineWidth = 4;
+      kctx.strokeRect(8, 10, w - 16, h - 20);
+      kctx.beginPath();
+      kctx.moveTo(w * 0.5, 10);
+      kctx.lineTo(w * 0.5, h - 10);
+      kctx.stroke();
+      kctx.fillStyle = 'rgba(250,204,21,0.82)';
+      kctx.font = 'bold 22px sans-serif';
+      kctx.textAlign = 'center';
+      kctx.textBaseline = 'middle';
+      kctx.fillText('P1', w * 0.25, h * 0.52);
+      kctx.fillText('P2', w * 0.75, h * 0.52);
+    });
+
     // 3D VAULT-TEC billboard canvas texture
-    const bc = document.createElement('canvas');
-    bc.width = 256; bc.height = 96;
-    const bctx = bc.getContext('2d');
-    bctx.fillStyle = '#14261c'; bctx.fillRect(0, 0, 256, 96);
-    bctx.strokeStyle = '#facc15'; bctx.lineWidth = 6; bctx.strokeRect(5, 5, 246, 86);
-    bctx.fillStyle = '#facc15'; bctx.font = 'bold 34px sans-serif'; bctx.textAlign = 'center'; bctx.textBaseline = 'middle';
-    bctx.fillText('VAULT-TEC', 128, 42);
-    bctx.fillStyle = '#94a3b8'; bctx.font = 'bold 14px sans-serif';
-    bctx.fillText('SECTOR 42 · WELCOME HOME', 128, 72);
-    const boardTex = new THREE.CanvasTexture(bc);
+    const boardTex = makeCanvasTex(THREE, 256, 96, (bctx) => {
+      bctx.fillStyle = '#14261c'; bctx.fillRect(0, 0, 256, 96);
+      bctx.strokeStyle = '#facc15'; bctx.lineWidth = 6; bctx.strokeRect(5, 5, 246, 86);
+      bctx.fillStyle = '#facc15'; bctx.font = 'bold 34px sans-serif'; bctx.textAlign = 'center'; bctx.textBaseline = 'middle';
+      bctx.fillText('VAULT-TEC', 128, 42);
+      bctx.fillStyle = '#94a3b8'; bctx.font = 'bold 14px sans-serif';
+      bctx.fillText('SECTOR 42 · WELCOME HOME', 128, 72);
+    });
 
     const streetLampMat = new THREE.MeshStandardMaterial({
       color: 0xfef3c7,
@@ -849,6 +923,13 @@ export function createWorld3D(THREE, ctx) {
     });
     elev3d.surfTex = {
       roadMat: new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.78, metalness: 0.08 }),
+      plazaMat: new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.86, metalness: 0.06 }),
+      loadPadMat: new THREE.MeshStandardMaterial({ map: loadPadTex, roughness: 0.82, metalness: 0.08 }),
+      parkPadMat: new THREE.MeshStandardMaterial({ map: parkPadTex, roughness: 0.80, metalness: 0.08 }),
+      barrierMat: new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.88, metalness: 0.08 }),
+      sandbagMat: new THREE.MeshStandardMaterial({ color: 0x8b7355, roughness: 0.94, metalness: 0.02 }),
+      crateMat: new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.58, metalness: 0.35 }),
+      palletMat: new THREE.MeshStandardMaterial({ color: 0x7c5836, roughness: 0.86, metalness: 0.05 }),
       sandMat: new THREE.MeshStandardMaterial({ color: 0x6b563a, roughness: 0.95, metalness: 0.02 }),
       mesaNearMat: new THREE.MeshStandardMaterial({ color: 0x4f3f2b, roughness: 0.92, metalness: 0.02, clippingPlanes: [groundClipPlane] }),
       mesaMidMat: new THREE.MeshStandardMaterial({ color: 0x45392a, roughness: 0.94, metalness: 0.02, clippingPlanes: [groundClipPlane] }),
@@ -871,35 +952,199 @@ export function createWorld3D(THREE, ctx) {
 
   function buildSurfaceWorld3D() {
     const st = getSurfaceTextures3D();
+    const am = getSharedAdapterMats(THREE, elev3d);
     const g = new THREE.Group();
     const zFront = elev3d.UNIT_D * 0.5;
+    const SL = SURFACE_LAYOUT;
 
-    // 1. Real 3D receding asphalt highway road along y = 0 stretching left & right to the horizon!
-    const roadDepth = 7.4;
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(360, roadDepth), st.roadMat);
+    // 1. Shifted 3D asphalt highway positioned inward (-Z) cleanly behind the Vault Door & forecourt zone
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(360, SL.highwayDepth), st.roadMat);
     road.rotation.x = -Math.PI / 2;
-    road.position.set(0, 0.01, zFront - roadDepth * 0.5);
+    road.position.set(0, 0.01, SL.highwayCenterZ);
     road.receiveShadow = true;
     g.add(road);
 
-    // 2. Vast sandy desert ground extending deep behind the highway (pushed far back!)
+    // 1b. Open reinforced-concrete forecourt plaza (大门前空地): wraps beside/behind Vault Door without intersecting row-0 interiors
+    const addPlazaRect = (xMin, xMax, zMin, zMax, y = 0.008) => {
+      const w = xMax - xMin;
+      const d = zMax - zMin;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), st.plazaMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set((xMin + xMax) * 0.5, y, (zMin + zMax) * 0.5);
+      m.receiveShadow = true;
+      g.add(m);
+    };
+    // Open wide forecourt yard to the right of the 3-cell Vault Door (cols 4..9)
+    addPlazaRect(SL.plazaRightMinX, SL.plazaRightMaxX, SL.plazaMinZ, SL.plazaMaxZ);
+    // Rear service apron connecting behind the Vault Door & Elevator toward the shifted highway
+    addPlazaRect(SL.plazaRearMinX, SL.plazaRearMaxX, SL.plazaMinZ, SL.plazaRearMaxZ);
+    // Left flank shoulder alongside the col-0 Elevator
+    addPlazaRect(SL.plazaLeftMinX, SL.plazaLeftMaxX, SL.plazaMinZ, SL.plazaMaxZ);
+
+    // 1c. Forecourt Zone 1 — 防御区 (Defense Perimeter flanking Vault Door approach)
+    const defGrp = new THREE.Group();
+    const defZ = SL.defenseZone;
+    const curbGeo = new THREE.BoxGeometry(defZ.xMax - defZ.xMin, 0.04, 0.14);
+    const curbFront = new THREE.Mesh(curbGeo, am.hazardMat);
+    curbFront.position.set(defZ.centerX, 0.02, defZ.zMax - 0.15);
+    defGrp.add(curbFront);
+    const buildJerseyBarrier = (bx, bz, rotY = 0) => {
+      const jb = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.24, 0.44), st.barrierMat);
+      base.position.y = 0.12;
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.46, 0.26), st.barrierMat);
+      upper.position.y = 0.46;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.53, 0.08, 0.28), am.hazardMat);
+      stripe.position.y = 0.56;
+      jb.add(base, upper, stripe);
+      jb.position.set(bx, 0.01, bz);
+      jb.rotation.y = rotY;
+      return jb;
+    };
+    defGrp.add(buildJerseyBarrier(-3.10, -0.35, 0.18));
+    defGrp.add(buildJerseyBarrier(-1.10, -0.55, 0));
+    defGrp.add(buildJerseyBarrier(0.95, -0.35, -0.18));
+    // Sandbag revetment + security beacon post
+    const sbGeo = new THREE.BoxGeometry(0.46, 0.14, 0.24);
+    for (let row = 0; row < 3; row++) {
+      for (let i = 0; i < 4; i++) {
+        const sb = new THREE.Mesh(sbGeo, st.sandbagMat);
+        sb.position.set(-2.35 + i * 0.48 + (row % 2) * 0.12, 0.07 + row * 0.13, -1.75);
+        defGrp.add(sb);
+      }
+    }
+    const sentryPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.35, 8), st.postMat);
+    sentryPost.position.set(-3.75, 1.18, -2.15);
+    const sentryHead = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.22), st.crateMat);
+    sentryHead.position.set(-3.65, 2.32, -2.10);
+    const sentryLens = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.10, 0.05), st.streetLampMat);
+    sentryLens.position.set(-3.65, 2.30, -1.98);
+    // Compact security checkpoint awning / turret pedestal
+    const boothBase = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 0.95), st.barrierMat);
+    boothBase.position.set(-0.85, 0.53, -3.20);
+    const boothPostL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.05, 0.09), st.postMat);
+    boothPostL.position.set(-1.32, 1.03, -3.60);
+    const boothPostR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.05, 0.09), st.postMat);
+    boothPostR.position.set(-0.38, 1.03, -3.60);
+    const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.12, 1.35), am.hazardMat);
+    boothRoof.position.set(-0.85, 2.08, -3.15);
+    defGrp.add(sentryPost, sentryHead, sentryLens, boothBase, boothPostL, boothPostR, boothRoof);
+    g.add(defGrp);
+
+    // 1d. Forecourt Zone 2 — 物资装卸区 (Supply Loading Bay)
+    const loadGrp = new THREE.Group();
+    const loadZ = SL.loadingZone;
+    const loadPad = new THREE.Mesh(new THREE.PlaneGeometry(loadZ.xMax - loadZ.xMin, loadZ.zMax - loadZ.zMin), st.loadPadMat);
+    loadPad.rotation.x = -Math.PI / 2;
+    loadPad.position.set(loadZ.centerX, 0.015, loadZ.centerZ);
+    loadGrp.add(loadPad);
+    // Steel cargo gantry frame + overhead hoist trolley straddling the loading bay
+    const legGeo = new THREE.BoxGeometry(0.14, 2.45, 0.14);
+    const gantryL = new THREE.Mesh(legGeo, am.hazardMat);
+    gantryL.position.set(loadZ.centerX - 2.2, 1.225, -3.45);
+    const gantryR = new THREE.Mesh(legGeo, am.hazardMat);
+    gantryR.position.set(loadZ.centerX + 2.2, 1.225, -3.45);
+    const gantryBeam = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.18, 0.22), st.postMat);
+    gantryBeam.position.set(loadZ.centerX, 2.45, -3.45);
+    const hoistTrolley = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.34), am.hazardMat);
+    hoistTrolley.position.set(loadZ.centerX - 0.65, 2.28, -3.45);
+    const hoistCable = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.72, 6), st.postMat);
+    hoistCable.position.set(loadZ.centerX - 0.65, 1.84, -3.45);
+    loadGrp.add(gantryL, gantryR, gantryBeam, hoistTrolley, hoistCable);
+    // Cargo pallets & Vault-Tec supply crates
+    const addSupplyStack = (sx, sz, hUnits = 2) => {
+      const pallet = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.10, 0.95), st.palletMat);
+      pallet.position.set(sx, 0.06, sz);
+      loadGrp.add(pallet);
+      for (let k = 0; k < hUnits; k++) {
+        const crate = new THREE.Mesh(new THREE.BoxGeometry(0.76 - k * 0.12, 0.48, 0.66 - k * 0.08), k % 2 === 0 ? st.crateMat : am.hazardMat);
+        crate.position.set(sx + (k % 2 ? 0.06 : -0.04), 0.35 + k * 0.48, sz);
+        loadGrp.add(crate);
+      }
+    };
+    addSupplyStack(loadZ.centerX - 1.55, -2.15, 2);
+    addSupplyStack(loadZ.centerX + 1.45, -2.35, 2);
+    g.add(loadGrp);
+
+    // 1e. Forecourt Zone 3 — 车辆停靠区 (Vehicle Parking Bay + Carport Canopy + Highway Connector Driveway)
+    const parkGrp = new THREE.Group();
+    const parkZ = SL.vehicleZone;
+    const parkPad = new THREE.Mesh(new THREE.PlaneGeometry(parkZ.xMax - parkZ.xMin, parkZ.zMax - parkZ.zMin), st.parkPadMat);
+    parkPad.rotation.x = -Math.PI / 2;
+    parkPad.position.set(parkZ.centerX, 0.015, parkZ.centerZ);
+    parkGrp.add(parkPad);
+    // Asphalt connector apron tying vehicle bays straight onto the shifted highway
+    const driveApron = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 1.4), st.barrierMat);
+    driveApron.rotation.x = -Math.PI / 2;
+    driveApron.position.set(parkZ.centerX, 0.014, SL.plazaMinZ + 0.3);
+    parkGrp.add(driveApron);
+    // Cantilevered steel carport canopy + parking beacon sign along rear edge of P1/P2 bays
+    [-2.4, 2.4].forEach(dx => {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.15, 0.14), st.postMat);
+      col.position.set(parkZ.centerX + dx, 1.075, -3.55);
+      parkGrp.add(col);
+    });
+    const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.10, 2.45), st.crateMat);
+    canopyRoof.position.set(parkZ.centerX, 2.18, -2.65);
+    canopyRoof.rotation.x = 0.06;
+    const canopyTrim = new THREE.Mesh(new THREE.BoxGeometry(6.64, 0.07, 0.08), am.hazardMat);
+    canopyTrim.position.set(parkZ.centerX, 2.10, -1.45);
+    const pSignPost = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.85, 6), st.postMat);
+    pSignPost.position.set(parkZ.xMin + 0.45, 0.925, -0.55);
+    const pSignBoard = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.06), am.hazardMat);
+    pSignBoard.position.set(parkZ.xMin + 0.45, 1.72, -0.55);
+    parkGrp.add(canopyRoof, canopyTrim, pSignPost, pSignBoard);
+    // Concrete wheel-stop bumpers at front of each parking stall
+    const stopGeo = new THREE.BoxGeometry(1.85, 0.14, 0.20);
+    [parkZ.centerX - 2.65, parkZ.centerX + 2.65].forEach(wx => {
+      const stop = new THREE.Mesh(stopGeo, am.hazardMat);
+      stop.position.set(wx, 0.08, -0.45);
+      parkGrp.add(stop);
+    });
+    g.add(parkGrp);
+
+    // 1f. Highway near-edge steel guardrail separating the forecourt from the shifted highway (with driveway gap at parking bay)
+    const railPostGeo = new THREE.BoxGeometry(0.07, 0.56, 0.07);
+    const addGuardrailSegment = (x1, x2) => {
+      const len = x2 - x1;
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, 0.05), st.barrierMat);
+      beam.position.set((x1 + x2) * 0.5, 0.42, SL.highwayMaxZ + 0.08);
+      g.add(beam);
+      for (let rx = x1 + 0.5; rx <= x2 - 0.5; rx += 3.2) {
+        const rp = new THREE.Mesh(railPostGeo, st.postMat);
+        rp.position.set(rx, 0.28, SL.highwayMaxZ + 0.08);
+        g.add(rp);
+      }
+    };
+    addGuardrailSegment(-34, 12.8);
+    addGuardrailSegment(20.0, 34);
+
+    // 2. Vast sandy desert ground extending deep behind the shifted highway
     const sandDepth = 30;
     const sand = new THREE.Mesh(new THREE.PlaneGeometry(420, sandDepth), st.sandMat);
     sand.rotation.x = -Math.PI / 2;
-    sand.position.set(0, -0.02, zFront - roadDepth - sandDepth * 0.5);
+    sand.position.set(0, -0.02, SL.highwayMinZ - sandDepth * 0.5);
     g.add(sand);
+    // Sandy outer apron on far left/right sides of the forecourt
+    const outerSandL = new THREE.Mesh(new THREE.PlaneGeometry(180, 7.2), st.sandMat);
+    outerSandL.rotation.x = -Math.PI / 2;
+    outerSandL.position.set(SL.plazaLeftMinX - 90, -0.02, (SL.plazaMinZ + SL.plazaMaxZ) * 0.5);
+    const outerSandR = new THREE.Mesh(new THREE.PlaneGeometry(180, 7.2), st.sandMat);
+    outerSandR.rotation.x = -Math.PI / 2;
+    outerSandR.position.set(SL.plazaRightMaxX + 90, -0.02, (SL.plazaMinZ + SL.plazaMaxZ) * 0.5);
+    g.add(outerSandL, outerSandR);
 
-    // 3. Real 3D VAULT-TEC billboard standing across the highway at z = -7.2
-    const bbX = (5.4 - COLS * 0.5) * elev3d.UNIT_W;
-    const bbZ = -7.2;
-    const postGeo = new THREE.BoxGeometry(0.24, 3.0, 0.24);
-    const p1 = new THREE.Mesh(postGeo, st.postMat); p1.position.set(bbX - 1.6, 1.5, bbZ);
-    const p2 = new THREE.Mesh(postGeo, st.postMat); p2.position.set(bbX + 1.6, 1.5, bbZ);
-    const board = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.95, 0.22), st.boardMat);
-    board.position.set(bbX, 2.75, bbZ + 0.12);
+    // 3. Real 3D VAULT-TEC billboard standing across the shifted highway
+    const bbX = SL.billboardX;
+    const bbZ = SL.billboardZ;
+    const postGeo = new THREE.BoxGeometry(0.24, 3.8, 0.24);
+    const p1 = new THREE.Mesh(postGeo, st.postMat); p1.position.set(bbX - 1.6, 1.9, bbZ);
+    const p2 = new THREE.Mesh(postGeo, st.postMat); p2.position.set(bbX + 1.6, 1.9, bbZ);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.05, 0.22), st.boardMat);
+    board.position.set(bbX, 3.25, bbZ + 0.12);
     g.add(p1, p2, board);
 
-    // 4. Roadside 3D utility poles + night-reactive sodium streetlights along far edge of highway
+    // 4. Roadside 3D utility poles + night-reactive sodium streetlights along far edge of shifted highway
     const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 3.6, 6);
     const armGeo = new THREE.BoxGeometry(1.1, 0.08, 0.08);
     const lampArmGeo = new THREE.BoxGeometry(0.08, 0.08, 0.9);
@@ -907,37 +1152,37 @@ export function createWorld3D(THREE, ctx) {
     const lampPoolGeo = new THREE.PlaneGeometry(3.4, 3.4);
     [-68, -56, -44, -32, -20, -8, 4, 16, 28, 40, 52, 64].forEach((px, idx) => {
       const pole = new THREE.Mesh(poleGeo, st.postMat);
-      pole.position.set(px, 1.8, -5.8);
+      pole.position.set(px, 1.8, SL.poleZ);
       const arm = new THREE.Mesh(armGeo, st.postMat);
-      arm.position.set(px, 3.35, -5.8);
+      arm.position.set(px, 3.35, SL.poleZ);
       g.add(pole, arm);
 
       if (idx % 2 === 0) {
         const lampArm = new THREE.Mesh(lampArmGeo, st.postMat);
-        lampArm.position.set(px, 3.18, -5.35);
+        lampArm.position.set(px, 3.18, SL.poleZ + 0.45);
         const bulb = new THREE.Mesh(lampBulbGeo, st.streetLampMat);
-        bulb.position.set(px, 3.12, -4.95);
+        bulb.position.set(px, 3.12, SL.lampBulbZ);
         const pool = new THREE.Mesh(lampPoolGeo, st.lampPoolMat);
         pool.rotation.x = -Math.PI / 2;
-        pool.position.set(px, 0.02, -4.75);
+        pool.position.set(px, 0.02, SL.lampPoolZ);
         g.add(lampArm, bulb, pool);
       }
     });
 
-    // 4a. Weathered wasteland perimeter wire fence & desert boulders for midground depth
+    // 4a. Weathered wasteland perimeter wire fence & desert boulders behind the shifted highway
     const fencePostGeo = new THREE.CylinderGeometry(0.035, 0.04, 1.05, 5);
     const fenceRailGeo = new THREE.BoxGeometry(11.6, 0.035, 0.035);
     [-50, -38, -26, 2, 14, 26, 38].forEach(fx => {
       const fp = new THREE.Mesh(fencePostGeo, st.postMat);
-      fp.position.set(fx, 0.52, -6.35);
+      fp.position.set(fx, 0.52, SL.fenceZ);
       const railTop = new THREE.Mesh(fenceRailGeo, st.postMat);
-      railTop.position.set(fx + 5.8, 0.88, -6.35);
+      railTop.position.set(fx + 5.8, 0.88, SL.fenceZ);
       const railMid = new THREE.Mesh(fenceRailGeo, st.postMat);
-      railMid.position.set(fx + 5.8, 0.52, -6.35);
+      railMid.position.set(fx + 5.8, 0.52, SL.fenceZ);
       g.add(fp, railTop, railMid);
     });
     const rockGeo = new THREE.DodecahedronGeometry(0.55, 0);
-    [[-34, -9.2, 1.1], [-18, -11.5, 0.8], [-2, -10.0, 1.3], [14, -12.4, 0.9], [30, -9.8, 1.2], [44, -11.0, 0.85]].forEach(([rx, rz, rs], ri) => {
+    [[-34, -13.2, 1.1], [-18, -14.8, 0.8], [-2, -13.8, 1.3], [14, -15.2, 0.9], [30, -13.6, 1.2], [44, -14.5, 0.85]].forEach(([rx, rz, rs], ri) => {
       const rock = new THREE.Mesh(rockGeo, st.rockMat);
       rock.position.set(rx, rs * 0.25, rz);
       rock.scale.set(rs * 1.35, rs * 0.65, rs);
@@ -945,11 +1190,11 @@ export function createWorld3D(THREE, ctx) {
       g.add(rock);
     });
 
-    // 4b. Foreground shoulder bollards along zFront - 0.35 (outside Vault Door col 0 span) for parallax framing
+    // 4b. Foreground shoulder bollards positioned cleanly clear of Elevator (col 0), Vault Door (cols 1..3), and Forecourt Plaza (cols 4..9)
     const bollardGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.72, 6);
     const capGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.08, 6);
     const capMat = elev3d.mats?.amber || st.postMat;
-    [-28, -22.5, -17.2, -5.8, 2.4, 10.2, 18.0, 26.0].forEach(bx => {
+    SL.bollardXPositions.forEach(bx => {
       const post = new THREE.Mesh(bollardGeo, st.postMat);
       post.position.set(bx, 0.36, zFront - 0.35);
       const cap = new THREE.Mesh(capGeo, capMat);
@@ -957,7 +1202,7 @@ export function createWorld3D(THREE, ctx) {
       g.add(post, cap);
     });
 
-    // 5. Real organic undulating 3D mountain ridges (layered harmonic noise, zero flat ruler tops!)
+    // 5. Real organic undulating 3D mountain ridges pushed behind the shifted highway
     function makeMountainRidge3D(width, depth, segsX, segsZ, zPos, mat, seed, minH, maxH, sharp) {
       const geo = new THREE.PlaneGeometry(width, depth, segsX, segsZ);
       geo.rotateX(-Math.PI / 2);
@@ -965,16 +1210,14 @@ export function createWorld3D(THREE, ctx) {
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
         const z = pos.getZ(i);
-        // Smooth bell profile from front edge (0) to ridge crest (1) to back edge (0)
         const zn = (z + depth * 0.5) / depth;
         const env = Math.sin(zn * Math.PI);
-        // Multi-octave organic waveform for varied peaks, saddles & valleys
         const n1 = Math.sin(x * 0.055 + seed) * 0.5 + 0.5;
         const n2 = Math.sin(x * 0.135 + seed * 2.1 + z * 0.08) * 0.5 + 0.5;
         const n3 = Math.sin(x * 0.27 + seed * 3.7 - z * 0.14) * 0.5 + 0.5;
         const n4 = Math.abs(Math.sin(x * 0.028 + seed * 0.7));
         let hNorm = n1 * 0.46 + n2 * 0.30 + n3 * 0.14 + n4 * 0.10;
-        if (sharp) hNorm = Math.pow(hNorm, 1.38); // crisper jagged mountain peaks
+        if (sharp) hNorm = Math.pow(hNorm, 1.38);
         const h = (minH + hNorm * (maxH - minH)) * Math.pow(env, 0.72);
         pos.setY(i, Math.max(0, h));
       }
@@ -985,15 +1228,11 @@ export function createWorld3D(THREE, ctx) {
       return mesh;
     }
 
-    // Near rolling desert dunes / foothills
-    g.add(makeMountainRidge3D(260, 12, 96, 6, -16.5, st.mesaNearMat, 1.2, 0.4, 3.8, false));
-    // Mid dramatic jagged canyon range
-    g.add(makeMountainRidge3D(280, 14, 104, 6, -24.5, st.mesaMidMat, 4.7, 0.9, 6.2, true));
-    // Far sweeping atmospheric mountain silhouette
-    g.add(makeMountainRidge3D(320, 16, 104, 6, -33.5, st.mesaFarMat, 8.9, 1.4, 8.4, true));
+    g.add(makeMountainRidge3D(260, 12, 96, 6, -19.5, st.mesaNearMat, 1.2, 0.4, 3.8, false));
+    g.add(makeMountainRidge3D(280, 14, 104, 6, -27.5, st.mesaMidMat, 4.7, 0.9, 6.2, true));
+    g.add(makeMountainRidge3D(320, 16, 104, 6, -36.5, st.mesaFarMat, 8.9, 1.4, 8.4, true));
 
-    // Depth-only underground curtain behind vault rooms (in front of distant hills) so perspective rays
-    // looking down below horizon never reveal surface mountains through #bgCanvas strata
+    // Depth-only underground curtain behind vault rooms (in front of distant hills)
     const undergroundCurtain = new THREE.Mesh(new THREE.PlaneGeometry(460, 140), st.undergroundOccMat);
     undergroundCurtain.position.set(0, -70.0, -3.8);
     undergroundCurtain.renderOrder = -10;

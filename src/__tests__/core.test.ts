@@ -6,6 +6,7 @@ import {
   LEGACY_SAVE_KEY,
   OFFLINE_MAX_SEC,
   PRE_MIGRATION_KEY,
+  ROOM_TYPES,
   ROWS,
   SAVE_KEY,
   SCHEMA_VERSION,
@@ -13,6 +14,16 @@ import {
   WORKSHOP_RECIPES,
   getStrataForRow,
 } from '../core/config';
+import {
+  SURFACE_LAYOUT,
+  createInitialRooms,
+  getDoorAcceptSpawnX2D,
+  getDoorRoom,
+  getDoorVisitorSlot2D,
+  getDoorWorldSpan2D,
+  getWastelandWalkPath2D,
+  isPointInDoorZone2D,
+} from '../core/layout-coords';
 import { EventBus } from '../core/event-bus';
 import { FixedTimestepLoop } from '../core/fixed-loop';
 import { createSeededRng } from '../core/rng';
@@ -1206,6 +1217,126 @@ describe('UI-07 / UI-08 / UI-10 Core Extensions', () => {
     expect(profile.worstGap).not.toBeNull();
   });
 });
+
+describe('Vault Spatial Layout Redesign (Shifted Elevator, 3-Cell Door, Forecourt & All 19 Rooms)', () => {
+  it('places initial elevator at col 0 across G and B1-B4, expands door to 3 cells, and includes at least 1 cell of every ROOM_TYPES key with zero overlaps', () => {
+    const { rooms, nextId } = createInitialRooms(1);
+    expect(nextId).toBe(rooms.length + 1);
+
+    const door = getDoorRoom(rooms);
+    expect(door).not.toBeNull();
+    expect(door!.row).toBe(0);
+    expect(door!.col).toBe(1);
+    expect(door!.width).toBe(3);
+
+    const elevators = rooms.filter(r => r.type === 'elevator');
+    expect(elevators.map(e => e.row).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4]);
+    for (const elev of elevators) {
+      expect(elev.col).toBe(0);
+      expect(elev.width).toBe(1);
+    }
+
+    // Preserves B1-B4 core rooms
+    expect(rooms.some(r => r.row === 1 && r.type === 'power')).toBe(true);
+    expect(rooms.some(r => r.row === 1 && r.type === 'water')).toBe(true);
+    expect(rooms.some(r => r.row === 1 && r.type === 'diner')).toBe(true);
+    expect(rooms.some(r => r.row === 2 && r.type === 'quarters')).toBe(true);
+    expect(rooms.some(r => r.row === 2 && r.type === 'medbay')).toBe(true);
+    expect(rooms.some(r => r.row === 2 && r.type === 'radio')).toBe(true);
+    expect(rooms.some(r => r.row === 3)).toBe(true);
+    expect(rooms.some(r => r.row === 4)).toBe(true);
+
+    // Every ROOM_TYPES entry has at least 1 cell
+    const cellCounts: Record<string, number> = {};
+    const occupied = new Set<string>();
+    for (const r of rooms) {
+      expect(r.col).toBeGreaterThanOrEqual(0);
+      expect(r.col + r.width).toBeLessThanOrEqual(COLS);
+      cellCounts[r.type] = (cellCounts[r.type] || 0) + r.width;
+      for (let c = r.col; c < r.col + r.width; c++) {
+        const key = `${r.row},${c}`;
+        expect(occupied.has(key)).toBe(false);
+        occupied.add(key);
+      }
+    }
+    for (const typeKey of Object.keys(ROOM_TYPES)) {
+      expect(cellCounts[typeKey] || 0).toBeGreaterThanOrEqual(1);
+    }
+
+    // Every room in the initial save is reachable from the Vault Door via the shifted col-0 elevator
+    for (const target of rooms) {
+      if (target.id === door!.id) continue;
+      const route = planRouteBetweenRooms(rooms, door!, target);
+      if (target.row === 0) {
+        expect(route.kind).toBe('same-floor');
+      } else {
+        expect(route.kind).toBe('elevator');
+        expect(route.elevatorCol).toBe(0);
+      }
+    }
+  });
+
+  it('keeps shifted highway behind the Vault Door zone, frames open forecourt bays cleanly, and keeps bollards clear of entrance and plaza', () => {
+    // Highway sits cleanly inward (-Z) without intersecting rooms [-2.80, +1.20] or forecourt
+    expect(SURFACE_LAYOUT.highwayMaxZ).toBeLessThan(SURFACE_LAYOUT.roomBackZ);
+    expect(SURFACE_LAYOUT.highwayMaxZ).toBeLessThanOrEqual(SURFACE_LAYOUT.plazaMinZ);
+    expect(SURFACE_LAYOUT.plazaRearMaxZ).toBeLessThan(SURFACE_LAYOUT.roomBackZ);
+
+    // Right forecourt starts at exact right edge of cols 1..3 door (x = -4.5m)
+    expect(SURFACE_LAYOUT.plazaRightMinX).toBeCloseTo(-4.5, 4);
+
+    // Defense, loading, and vehicle parking bays lie sequentially inside open forecourt cols 4..9
+    const { defenseZone, loadingZone, vehicleZone } = SURFACE_LAYOUT;
+    expect(defenseZone.xMin).toBeGreaterThan(SURFACE_LAYOUT.plazaRightMinX);
+    expect(defenseZone.xMax).toBeLessThan(loadingZone.xMin);
+    expect(loadingZone.xMax).toBeLessThan(vehicleZone.xMin);
+    expect(vehicleZone.xMax).toBeLessThanOrEqual(SURFACE_LAYOUT.plazaRightMaxX);
+
+    // No bollard obstructs elevator (col 0: [-22.5,-18]), door (cols 1..3: [-18,-4.5]), or forecourt (cols 4..9: [-4.5,22.5])
+    for (const bx of SURFACE_LAYOUT.bollardXPositions) {
+      expect(bx < -22.5 || bx > 22.5).toBe(true);
+    }
+  });
+
+  it('synchronizes 2D door click zones, visitor wait slots, and wasteland walk paths for both new and legacy layouts', () => {
+    const { rooms } = createInitialRooms(1);
+    const layout = { x0: 100, y0: 150, cellW: 100, cellH: 70, groundY: 150 };
+    const span = getDoorWorldSpan2D(rooms, layout);
+    // Door spans col 1..4 => x in [200, 500], center 350
+    expect(span.xMin).toBe(200);
+    expect(span.xMax).toBe(500);
+    expect(span.xCenter).toBe(350);
+
+    // Clicking row-0 col-0 elevator must NOT trigger door zone, while clicking any of cols 1..3 MUST
+    expect(isPointInDoorZone2D(150, 120, layout, rooms)).toBe(false);
+    expect(isPointInDoorZone2D(250, 120, layout, rooms)).toBe(true);
+    expect(isPointInDoorZone2D(450, 120, layout, rooms)).toBe(true);
+    expect(isPointInDoorZone2D(550, 120, layout, rooms)).toBe(false);
+
+    // Visitor waits right outside the 3-cell Vault Door on the open forecourt, facing left
+    const slot0 = getDoorVisitorSlot2D(rooms, layout, 0);
+    expect(slot0.x).toBeGreaterThan(span.xMax);
+    expect(slot0.dir).toBe(-1);
+    expect(getDoorAcceptSpawnX2D(rooms, layout)).toBe(350);
+
+    // Wasteland departure walks rightward from Vault Door across open forecourt
+    const walk = getWastelandWalkPath2D(rooms, layout);
+    expect(walk.endX).toBeGreaterThan(walk.startX);
+    expect(walk.departDir).toBe(1);
+
+    // Legacy layout backward compatibility (col 0 door, width 1)
+    const legacyRooms = [
+      { id: 1, type: 'door', row: 0, col: 0, width: 1 },
+      { id: 2, type: 'elevator', row: 0, col: 1, width: 1 },
+    ];
+    expect(isPointInDoorZone2D(150, 120, layout, legacyRooms)).toBe(true);
+    expect(isPointInDoorZone2D(250, 120, layout, legacyRooms)).toBe(false);
+    const legacySlot = getDoorVisitorSlot2D(legacyRooms, layout, 0);
+    expect(legacySlot.x).toBeLessThan(layout.x0);
+    expect(legacySlot.dir).toBe(1);
+  });
+});
+
 
 
 

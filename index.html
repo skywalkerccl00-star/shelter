@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-<style>html,body{background:#0B0F19;color:#e2e8f0;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}#app{visibility:hidden}#v42-boot-screen{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;background:#0B0F19;color:#e2e8f0;box-sizing:border-box}.v42-boot-card{max-width:340px;width:100%;padding:20px 18px;border:1px solid rgba(252,211,77,.35);border-radius:10px;background:#0f172a;text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.55)}.v42-boot-title{color:#fcd34d;font-size:15px;font-weight:700;letter-spacing:.08em;margin:0 0 8px}.v42-boot-msg{color:#94a3b8;font-size:12.5px;line-height:1.55;margin:0}.v42-boot-actions{display:none;gap:8px;margin-top:14px;justify-content:center;flex-wrap:wrap}.v42-boot-btn{appearance:none;border:1px solid rgba(252,211,77,.55);background:rgba(252,211,77,.14);color:#fde68a;border-radius:7px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer}.v42-boot-btn.sec{border-color:rgba(148,163,184,.35);background:rgba(30,41,59,.7);color:#cbd5e1}</style>
+<style>html,body{background:#0B0F19;color:#e2e8f0;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}#app{visibility:hidden}#v42-boot-screen{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;background:#0B0F19;color:#e2e8f0;box-sizing:border-box}.v42-boot-card{max-width:360px;width:100%;padding:20px 18px;border:1px solid rgba(252,211,77,.35);border-radius:10px;background:#0f172a;text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.55)}.v42-boot-title{color:#fcd34d;font-size:15px;font-weight:700;letter-spacing:.08em;margin:0 0 8px}.v42-boot-msg{color:#94a3b8;font-size:12.5px;line-height:1.55;margin:0}.v42-boot-diag{display:none;margin-top:10px;padding:8px 10px;border:1px solid rgba(148,163,184,.25);border-radius:6px;background:rgba(2,6,23,.75);color:#cbd5e1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;text-align:left;word-break:break-all;white-space:pre-wrap}.v42-boot-actions{display:none;gap:8px;margin-top:14px;justify-content:center;flex-wrap:wrap}.v42-boot-btn{appearance:none;border:1px solid rgba(252,211,77,.55);background:rgba(252,211,77,.14);color:#fde68a;border-radius:7px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer}.v42-boot-btn.sec{border-color:rgba(148,163,184,.35);background:rgba(30,41,59,.7);color:#cbd5e1}</style>
 <script>(function(){
   var p=location.pathname;
   if(p!=='/'&&p.charAt(p.length-1)!=='/'&&!/\/[^\/]+\.[^\/]+$/.test(p)){
@@ -29,6 +29,7 @@
   var WINDOW_MS=30000;
   var recovering=false;
   var timer=null;
+  var lastErr=null;
   function readRec(){try{return JSON.parse(sessionStorage.getItem(REC_KEY)||'{}')||{};}catch(e){return {};}}
   function writeRec(obj){try{sessionStorage.setItem(REC_KEY,JSON.stringify(obj));}catch(e){}}
   function clearRec(){try{sessionStorage.removeItem(REC_KEY);}catch(e){}}
@@ -37,13 +38,45 @@
     if(!el)return true;
     try{return getComputedStyle(el).display==='none';}catch(e){return false;}
   }
-  function showRecovery(reason){
+  function updateDiag(text){
+    var d=document.getElementById('v42BootDiag');
+    if(!d)return;
+    d.textContent=text;
+    d.style.display='block';
+  }
+  function probeResource(info,baseLines){
+    if(!info||!info.url||!window.fetch){updateDiag(baseLines.join('\n'));return;}
+    fetch(info.url,{method:'GET',cache:'no-store',credentials:'same-origin'}).then(function(res){
+      var ct=res.headers.get('content-type')||'unknown';
+      baseLines.push('状态: HTTP '+res.status+' ('+ct+')');
+      updateDiag(baseLines.join('\n'));
+    }).catch(function(err){
+      baseLines.push('探测: '+(err&&err.message?err.message:'network error'));
+      updateDiag(baseLines.join('\n'));
+    });
+  }
+  function showRecovery(reason,info){
     var el=document.getElementById('v42-boot-screen');
     if(!el)return;
     el.style.setProperty('display','flex','important');
     var msg=document.getElementById('v42BootMsg');
     var acts=document.getElementById('v42BootActions');
-    if(msg)msg.textContent='检测到核心样式或脚本加载失败（可能因旧缓存或弱网中断）。'+(reason?' ['+reason+']':'');
+    var isSourceEntry=info&&typeof info.raw==='string'&&/\/src\/main\.ts\b/.test(info.raw);
+    if(msg){
+      if(isSourceEntry){
+        msg.textContent='检测到当前站点托管的是源码目录（浏览器无法直接运行 /src/main.ts）。请在 GitHub 仓库 Settings → Pages → Source 中切换为 GitHub Actions。';
+      }else{
+        msg.textContent='检测到核心样式或脚本加载失败（可能因旧缓存或弱网中断）。'+(reason?' ['+reason+']':'');
+      }
+    }
+    var lines=[];
+    lines.push('页面: '+location.href);
+    if(info&&info.raw)lines.push('标签: '+info.tag+' '+info.raw);
+    if(info&&info.url)lines.push('请求: '+info.url);
+    if(info&&info.msg)lines.push('错误: '+info.msg);
+    if(!lines.length)lines.push('原因: '+(reason||'unknown'));
+    updateDiag(lines.join('\n'));
+    if(!isSourceEntry&&info&&info.url)probeResource(info,lines);
     if(acts)acts.style.display='flex';
   }
   function nukeCachesAndReload(){
@@ -66,10 +99,16 @@
       location.replace(u+sep+'_v='+Date.now()+location.hash);
     });
   }
-  function triggerRecover(reason){
+  function triggerRecover(reason,info){
+    var detail=info||lastErr;
     if(recovering||window.__vault42Booted&&isCssReady())return;
     recovering=true;
     if(timer){clearTimeout(timer);timer=null;}
+    if(detail&&typeof detail.raw==='string'&&/\/src\/main\.ts\b/.test(detail.raw)){
+      recovering=false;
+      showRecovery(reason,detail);
+      return;
+    }
     var rec=readRec();
     var now=Date.now();
     var count=(rec.t&&now-rec.t<WINDOW_MS)?Number(rec.n||0):0;
@@ -78,7 +117,7 @@
       nukeCachesAndReload();
     }else{
       recovering=false;
-      showRecovery(reason);
+      showRecovery(reason,detail);
     }
   }
   window.__vault42Recover=nukeCachesAndReload;
@@ -98,7 +137,10 @@
   };
   window.addEventListener('error',function(e){
     var t=e&&e.target;
-    if(!t||!t.tagName)return;
+    if(!t||!t.tagName){
+      if(e&&e.message){lastErr={tag:'RUNTIME',raw:'',url:e.filename||'',msg:String(e.message)};}
+      return;
+    }
     var tag=t.tagName;
     if(tag!=='SCRIPT'&&tag!=='LINK')return;
     var raw=t.getAttribute(tag==='SCRIPT'?'src':'href')||'';
@@ -107,14 +149,18 @@
       var rel=(t.getAttribute('rel')||'').toLowerCase();
       if(rel!=='stylesheet'&&rel!=='modulepreload')return;
     }
+    var resolvedHref='';
     try{
       var resolved=new URL(raw,location.href);
       if(resolved.origin!==location.origin)return;
+      resolvedHref=resolved.href;
     }catch(err){return;}
-    setTimeout(function(){triggerRecover(tag==='SCRIPT'?'script-error':'style-error');},180);
+    var info={tag:tag,raw:raw,url:resolvedHref,msg:''};
+    if(!lastErr||tag==='SCRIPT')lastErr=info;
+    setTimeout(function(){triggerRecover(tag==='SCRIPT'?'script-error':'style-error',info);},180);
   },true);
   timer=setTimeout(function(){
-    if(!window.__vault42Booted||!isCssReady())triggerRecover('boot-timeout');
+    if(!window.__vault42Booted||!isCssReady())triggerRecover('boot-timeout',lastErr);
   },10000);
 })();</script>
 </head>
@@ -123,6 +169,7 @@
   <div class="v42-boot-card">
     <div class="v42-boot-title">VAULT 42</div>
     <p class="v42-boot-msg" id="v42BootMsg">正在加载避难所终端资源…</p>
+    <div class="v42-boot-diag" id="v42BootDiag"></div>
     <div class="v42-boot-actions" id="v42BootActions">
       <button type="button" class="v42-boot-btn" onclick="window.__vault42Recover&&window.__vault42Recover()">清除缓存并重新加载</button>
       <button type="button" class="v42-boot-btn sec" onclick="location.reload()">刷新重试</button>
@@ -236,7 +283,7 @@
           <div class="insp-title"><span data-vt-icon="compass"></span> 废土探险 · 派遣队伍</div>
           <button class="insp-close" id="btnCloseWaste">×</button>
         </div>
-        <div id="wasteBody" style="overflow-y:auto;min-height:0;flex:1 1 auto;"></div>
+        <div id="wasteBody"></div>
       </div>
     </div>
 

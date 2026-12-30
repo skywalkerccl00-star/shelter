@@ -239,6 +239,22 @@ export function recommendSquadIds(candidates: SquadCandidateLite[], targetCount 
   return ranked.slice(0, Math.min(targetCount, 5)).map((c) => c.id);
 }
 
+export interface WasteLootRecord {
+  kind: 'weapon' | 'outfit' | 'pet' | 'other';
+  id: string;
+  name: string;
+  rarity?: 'common' | 'rare' | 'legend';
+  count?: number;
+}
+
+export interface WasteTimelineRecord {
+  t: number;
+  dist: number;
+  actor?: string;
+  kind?: 'start' | 'combat' | 'loot' | 'choice' | 'supply' | 'hazard' | 'recall' | 'info';
+  text: string;
+}
+
 export interface ExplorerLike {
   id: number;
   name: string;
@@ -249,14 +265,19 @@ export interface ExplorerLike {
     squadId?: string;
     squadName?: string;
     squadZone?: string;
+    eventTimer?: number;
     dist?: number;
     time?: number;
     caps?: number;
     stim?: number;
     radaway?: number;
+    scrapMetal?: number;
+    recycledPlastic?: number;
     carryStim?: number;
     carryRad?: number;
     gear?: string[];
+    lootItems?: WasteLootRecord[];
+    timeline?: WasteTimelineRecord[];
     returning?: boolean;
     returnTime?: number;
     logs?: string[];
@@ -273,12 +294,18 @@ export interface GroupedSquad<T extends ExplorerLike = ExplorerLike> {
   dist: number;
   time: number;
   caps: number;
+  stim: number;
+  radaway: number;
+  scrapMetal: number;
+  recycledPlastic: number;
   carryStim: number;
   carryRad: number;
   gear: string[];
+  lootItems: WasteLootRecord[];
   returning: boolean;
   returnTime: number;
   logs: string[];
+  timeline: WasteTimelineRecord[];
 }
 
 export function groupExpeditionSquads<T extends ExplorerLike>(explorers: T[]): GroupedSquad<T>[] {
@@ -296,16 +323,76 @@ export function groupExpeditionSquads<T extends ExplorerLike>(explorers: T[]): G
     const dist = Math.max(...members.map((m) => m.waste?.dist || 0));
     const time = Math.max(...members.map((m) => m.waste?.time || 0));
     const caps = members.reduce((sum, m) => sum + (m.waste?.caps || 0), 0);
+    const stim = members.reduce((sum, m) => sum + (m.waste?.stim || 0), 0);
+    const radaway = members.reduce((sum, m) => sum + (m.waste?.radaway || 0), 0);
+    const scrapMetal = members.reduce((sum, m) => sum + (m.waste?.scrapMetal || 0), 0);
+    const recycledPlastic = members.reduce((sum, m) => sum + (m.waste?.recycledPlastic || 0), 0);
     const carryStim = members.reduce((sum, m) => sum + (m.waste?.carryStim || 0), 0);
     const carryRad = members.reduce((sum, m) => sum + (m.waste?.carryRad || 0), 0);
     const gear = members.flatMap((m) => m.waste?.gear || []);
+
+    const lootMap = new Map<string, WasteLootRecord>();
+    for (const m of members) {
+      const items = m.waste?.lootItems;
+      if (items && items.length > 0) {
+        for (const item of items) {
+          const k = `${item.kind}:${item.id || item.name}`;
+          const prev = lootMap.get(k);
+          const qty = Math.max(1, item.count || 1);
+          if (prev) prev.count = (prev.count || 1) + qty;
+          else lootMap.set(k, { ...item, count: qty });
+        }
+      } else if (m.waste?.gear?.length) {
+        for (const gName of m.waste.gear) {
+          const k = `legacy:${gName}`;
+          const prev = lootMap.get(k);
+          if (prev) prev.count = (prev.count || 1) + 1;
+          else lootMap.set(k, { kind: 'weapon', id: '', name: gName, count: 1 });
+        }
+      }
+    }
+    const lootItems = Array.from(lootMap.values());
+
     const returning = members.every((m) => Boolean(m.waste?.returning));
     const returnTime = Math.max(0, ...members.map((m) => m.waste?.returnTime || 0));
     const name = leader.waste?.squadName || (members.length === 1 ? `${leader.name} · 独立探险` : `${leader.name}小队`);
     const zone = leader.waste?.squadZone || (dist >= 4 ? '深层废墟' : dist >= 1.5 ? '工业旧城区' : '避难所外围');
+
+    const rawTimeline: WasteTimelineRecord[] = [];
+    const seenTimeline = new Set<string>();
+    const hasStructuredTimeline = members.some((m) => (m.waste?.timeline?.length || 0) > 0);
+    if (hasStructuredTimeline) {
+      for (const m of members) {
+        for (const entry of m.waste?.timeline || []) {
+          const text = members.length > 1 && entry.actor && !entry.text.startsWith('[') && !entry.text.includes(entry.actor)
+            ? `[${entry.actor}] ${entry.text}`
+            : entry.text;
+          const dedupeKey = `${Math.round(entry.t || 0)}|${text}`;
+          if (!seenTimeline.has(dedupeKey)) {
+            seenTimeline.add(dedupeKey);
+            rawTimeline.push({ ...entry, text });
+          }
+        }
+      }
+      rawTimeline.sort((a, b) => (a.t || 0) - (b.t || 0));
+    } else {
+      const legacyChrono: WasteTimelineRecord[] = [];
+      for (const m of members) {
+        const reversed = [...(m.waste?.logs || [])].reverse();
+        reversed.forEach((l, idx) => {
+          const text = members.length > 1 && !l.startsWith('[') ? `[${m.name}] ${l}` : l;
+          if (!seenTimeline.has(text)) {
+            seenTimeline.add(text);
+            legacyChrono.push({ t: idx, dist, actor: m.name, text });
+          }
+        });
+      }
+      rawTimeline.push(...legacyChrono);
+    }
+
     const logs = members
-      .flatMap((m) => (m.waste?.logs || []).slice(0, 4).map((l) => (members.length > 1 && !l.startsWith('[') ? `[${m.name}] ${l}` : l)))
-      .slice(0, 8);
+      .flatMap((m) => (m.waste?.logs || []).slice(0, 12).map((l) => (members.length > 1 && !l.startsWith('[') ? `[${m.name}] ${l}` : l)))
+      .slice(0, 36);
 
     squads.push({
       key,
@@ -316,15 +403,140 @@ export function groupExpeditionSquads<T extends ExplorerLike>(explorers: T[]): G
       dist,
       time,
       caps,
+      stim,
+      radaway,
+      scrapMetal,
+      recycledPlastic,
       carryStim,
       carryRad,
       gear,
+      lootItems,
       returning,
       returnTime,
       logs,
+      timeline: rawTimeline.slice(-48),
     });
   }
   return squads;
+}
+
+export function formatClockDuration(totalSec: number): string {
+  const sec = Math.max(0, Math.round(totalSec || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export interface ExpeditionProgressInfo {
+  progressPct: number;
+  distKm: number;
+  targetKm: number;
+  elapsedSec: number;
+  elapsedLabel: string;
+  remainingSec: number;
+  remainingLabel: string;
+  nextEventSec: number;
+  phaseLabel: '探索中' | '返程中' | '深层待命';
+}
+
+export function computeExpeditionProgress(opts: {
+  dist: number;
+  time: number;
+  returning: boolean;
+  returnTime: number;
+  avgAgility: number;
+  eventTimer?: number;
+  targetKm?: number;
+}): ExpeditionProgressInfo {
+  const targetKm = Math.max(1, opts.targetKm ?? 6);
+  const distKm = Math.max(0, opts.dist || 0);
+  const elapsedSec = Math.max(0, Math.round(opts.time || 0));
+  const elapsedLabel = formatClockDuration(elapsedSec);
+  const progressPct = Math.max(4, Math.min(100, (distKm / targetKm) * 100));
+  const speedKmPerSec = 0.04 + Math.max(1, opts.avgAgility || 1) * 0.004;
+  const nextEventSec = Math.max(0, Math.ceil(opts.eventTimer || 0));
+
+  if (opts.returning) {
+    const remainingSec = Math.max(0, Math.ceil(opts.returnTime || 0));
+    return {
+      progressPct,
+      distKm,
+      targetKm,
+      elapsedSec,
+      elapsedLabel,
+      remainingSec,
+      remainingLabel: `返程剩余 ${formatClockDuration(remainingSec)}`,
+      nextEventSec: 0,
+      phaseLabel: '返程中',
+    };
+  }
+
+  const remKm = Math.max(0, targetKm - distKm);
+  if (remKm <= 0.01) {
+    return {
+      progressPct: 100,
+      distKm,
+      targetKm,
+      elapsedSec,
+      elapsedLabel,
+      remainingSec: 0,
+      remainingLabel: '已达 6.0 km 深层 · 可随时召回',
+      nextEventSec,
+      phaseLabel: '深层待命',
+    };
+  }
+
+  const remainingSec = Math.ceil(remKm / speedKmPerSec);
+  return {
+    progressPct,
+    distKm,
+    targetKm,
+    elapsedSec,
+    elapsedLabel,
+    remainingSec,
+    remainingLabel: `预计剩余 ${formatClockDuration(remainingSec)}`,
+    nextEventSec,
+    phaseLabel: '探索中',
+  };
+}
+
+export interface ClassifiedWasteLog {
+  kind: 'start' | 'combat' | 'loot' | 'choice' | 'supply' | 'hazard' | 'recall' | 'info';
+  badge: string;
+  text: string;
+}
+
+export function classifyWasteLogEntry(
+  rawText: string,
+  explicitKind?: WasteTimelineRecord['kind'],
+): ClassifiedWasteLog {
+  const clean = String(rawText || '').trim();
+  const text = clean.replace(/^\[(\d+(?:\.\d+)?km)\]\s*/i, '');
+
+  if (explicitKind === 'start' || clean.includes('开赴') || clean.includes('踏入废土') || clean.includes('执行战术外勤')) {
+    return { kind: 'start', badge: '出发', text };
+  }
+  if (explicitKind === 'recall' || clean.includes('召回')) {
+    return { kind: 'recall', badge: '返程', text };
+  }
+  if (explicitKind === 'choice' || clean.includes('[抉择]') || clean.includes('等待指令') || clean.includes('突围') || clean.includes('绕行') || clean.includes('破门') || clean.includes('诊所救援')) {
+    return { kind: 'choice', badge: '抉择', text };
+  }
+  if (explicitKind === 'supply' || clean.includes('[现场补给]') || clean.includes('自动注射') || clean.includes('自动清除辐射')) {
+    return { kind: 'supply', badge: '补给', text };
+  }
+  if (explicitKind === 'combat' || clean.includes('击退') || clean.includes('端掉') || clean.includes('掠夺者') || clean.includes('尸鬼')) {
+    return { kind: 'combat', badge: '战斗', text };
+  }
+  if (explicitKind === 'hazard' || clean.includes('辐射风暴') || clean.includes('误入')) {
+    return { kind: 'hazard', badge: '险情', text };
+  }
+  if (explicitKind === 'loot' || clean.includes('战利品') || clean.includes('神秘商人') || clean.includes('罐头') || clean.includes('治疗针')) {
+    return { kind: 'loot', badge: '收获', text };
+  }
+  return { kind: explicitKind || 'info', badge: '探索', text };
 }
 
 export type WastelandZoneId = 'outskirts' | 'industrial' | 'ruins';

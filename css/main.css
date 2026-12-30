@@ -673,20 +673,15 @@
   }
   .dc-split-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
     margin-bottom: 10px;
     align-items: stretch;
   }
-  .dc-left-card {
+  .dc-left-col {
     display: flex;
-    flex-direction: row;
-    align-items: stretch;
-    gap: 14px;
-    padding: 12px;
-    border-radius: 14px;
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    background: rgba(15, 23, 42, 0.72);
+    flex-direction: column;
+    gap: 10px;
     min-width: 0;
   }
   .dc-right-col {
@@ -696,15 +691,15 @@
     min-width: 0;
   }
   .dc-portrait-stage {
-    flex: 0 0 176px;
-    min-height: 292px;
-    align-self: stretch;
-    border-radius: 12px;
-    border: 2px solid var(--panel-border);
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 224px;
+    border-radius: 14px;
+    border: 1.5px solid var(--panel-border);
     background:
       linear-gradient(180deg, rgba(30, 58, 138, 0.28) 0%, rgba(15, 23, 42, 0.92) 55%, rgba(9, 13, 22, 0.98) 100%),
-      radial-gradient(circle at 50% 35%, rgba(56, 189, 248, 0.16), transparent 68%);
-    box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.55);
+      radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.18), transparent 68%);
+    box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.55);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -712,7 +707,7 @@
     overflow: hidden;
   }
   .dc-portrait-stage.is-legend {
-    box-shadow: 0 0 18px rgba(250, 204, 21, 0.25), inset 0 0 18px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 0 18px rgba(250, 204, 21, 0.22), inset 0 0 18px rgba(0, 0, 0, 0.45);
   }
   .dc-portrait-stage::after {
     display: none;
@@ -722,20 +717,20 @@
     z-index: 1;
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    object-position: center 20%;
+    object-fit: contain !important;
+    object-position: center bottom;
     display: block;
-    border-radius: 10px;
+    border-radius: 12px;
   }
   .dc-portrait-svg,
   .dc-fullbody-svg {
     position: relative;
     z-index: 1;
-    width: 100%;
+    width: auto;
     height: 100%;
-    max-width: 170px;
-    max-height: 260px;
-    padding: 8px 4px;
+    max-width: 100%;
+    max-height: 244px;
+    padding: 8px 6px 4px;
     animation: dc-idle 2.6s ease-in-out infinite;
   }
   @keyframes dc-idle {
@@ -748,19 +743,31 @@
     display: flex; align-items: center; justify-content: center;
     font-size: 24px; flex-shrink: 0;
   }
-  .dc-meta {
-    flex: 1;
+  .dc-meta-card {
+    flex: 0 0 auto;
     min-width: 0;
+    min-height: 116px;
+    border-radius: 14px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(15, 23, 42, 0.72);
+    padding: 10px 13px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 10px;
+    justify-content: center;
+    gap: 6px;
   }
   .dc-info-top {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
     min-width: 0;
+  }
+  .dc-stat-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
   }
   .dc-name-row {
     display: flex;
@@ -827,102 +834,77 @@
   .dc-stat-drain { color: #cbd5e1; font-size: 12px; }
   .dc-buffs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 
-  /* Collapsible Combat Stats Button & Expanded Grid */
-  .dc-combat-wrap {
-    margin-top: auto;
+  /* Combat Stats Panel inside Right Card */
+  .dc-combat-panel {
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    justify-content: center;
+    gap: 9px;
+    min-width: 0;
   }
-  .dc-combat-toggle {
-    width: 100%;
+  .dc-combat-hero {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .dc-ch-box {
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(9, 13, 22, 0.85);
+    padding: 9px 8px;
     display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 12px;
-    border-radius: 12px;
-    border: 1.5px solid rgba(252, 211, 77, 0.8);
-    background: rgba(11, 18, 32, 0.9);
-    color: #f8fafc;
-    cursor: pointer;
-    text-align: left;
-    transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
-  }
-  .dc-combat-toggle:hover {
-    background: rgba(30, 41, 59, 0.88);
-    border-color: #fde047;
-    box-shadow: 0 0 14px rgba(252, 211, 77, 0.18);
-  }
-  .dc-combat-toggle.open {
-    background: rgba(30, 41, 59, 0.92);
-    border-color: #fde047;
-  }
-  .dc-combat-ico {
-    display: inline-flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    font-size: 20px;
-    color: #f8fafc;
-    flex-shrink: 0;
-  }
-  .dc-combat-txt {
-    flex: 1;
+    gap: 4px;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
   }
-  .dc-combat-title {
-    font-size: 13px;
-    font-weight: 800;
-    color: #f8fafc;
-    line-height: 1.2;
-  }
-  .dc-combat-summary {
-    font-size: 11px;
+  .dc-ch-box.atk { border-color: rgba(252, 211, 77, 0.42); background: rgba(245, 158, 11, 0.08); }
+  .dc-ch-box.def { border-color: rgba(56, 189, 248, 0.36); background: rgba(14, 165, 233, 0.08); }
+  .dc-ch-box.hp { border-color: rgba(16, 185, 129, 0.38); background: rgba(16, 185, 129, 0.08); }
+  .dc-ch-lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10.5px;
     color: #cbd5e1;
-    font-family: var(--font-mono);
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
-  .dc-combat-caret {
-    color: var(--amber);
-    font-size: 12px;
-    flex-shrink: 0;
-    transition: transform 0.18s ease;
+  .dc-ch-val {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 18px;
+    font-weight: 900;
+    line-height: 1.1;
+    color: #f8fafc;
+    white-space: nowrap;
   }
-  .dc-combat-toggle.open .dc-combat-caret {
-    transform: rotate(90deg);
-  }
-  .dc-combat-grid {
+  .dc-ch-box.atk .dc-ch-val { color: var(--amber); }
+  .dc-ch-box.def .dc-ch-val { color: #7dd3fc; }
+  .dc-ch-box.hp .dc-ch-val { color: #34d399; }
+  .dc-ch-sep { color: #64748b; font-size: 13px; margin: 0 1px; font-weight: 700; }
+  .dc-combat-panel-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 5px;
-    padding: 7px;
-    border-radius: 10px;
-    background: rgba(9, 13, 22, 0.88);
-    border: 1px solid rgba(148, 163, 184, 0.2);
-  }
-  .dc-combat-grid.collapsed {
-    display: none;
+    gap: 6px;
   }
   .dc-cbox {
-    background: rgba(15, 23, 42, 0.82);
+    background: rgba(9, 13, 22, 0.72);
     border: 1px solid rgba(51, 65, 85, 0.72);
-    border-radius: 6px;
-    padding: 4px 6px;
+    border-radius: 7px;
+    padding: 7px 9px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 3px;
-    font-size: 10px;
+    gap: 4px;
+    font-size: 11px;
     color: var(--muted);
     white-space: nowrap;
     min-width: 0;
   }
-  .dc-cbox > span { display: inline-flex; align-items: center; gap: 3px; }
-  .dc-cbox b { font-size: 10.5px; font-weight: 800; font-family: var(--font-mono); }
+  .dc-cbox > span { display: inline-flex; align-items: center; gap: 4px; }
+  .dc-cbox b { font-size: 12px; font-weight: 800; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
   /* SPECIAL Radar Card */
   .dc-special-card {
@@ -950,9 +932,17 @@
     font-weight: 900;
     color: var(--amber);
     letter-spacing: 0.2px;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .dc-sp-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
   }
   .dc-sp-help-btn {
-    width: 22px;
+    min-width: 22px;
     height: 22px;
     border-radius: 5px;
     border: 1px solid rgba(148, 163, 184, 0.36);
@@ -965,7 +955,15 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
     transition: border-color 0.15s, color 0.15s, background 0.15s;
+  }
+  .dc-sp-tab-btn {
+    padding: 0 7px;
+    font-size: 10.5px;
+    font-family: var(--font-sans);
+    letter-spacing: 0.1px;
   }
   .dc-sp-help-btn:hover,
   .dc-sp-help-btn.active {
@@ -1121,57 +1119,75 @@
   }
   /* Preserve sleek 2-column layout in rotated mobile landscape mode */
   #app.force-landscape .dc-modal-card {
-    max-width: 810px;
-    padding: 8px 11px;
-    border-radius: 12px;
+    max-width: 816px;
+    padding: 6px 10px;
+    border-radius: 11px;
   }
   #app.force-landscape #dwellerCardModal .modal-card > .insp-head {
-    top: -8px;
-    padding-top: 8px;
-    padding-bottom: 6px;
-    margin-top: -8px;
-    margin-bottom: 7px;
+    top: -6px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    margin-top: -6px;
+    margin-bottom: 5px;
   }
-  #app.force-landscape .dc-title { font-size: 14px; }
-  #app.force-landscape .dc-switcher { max-width: 300px; gap: 4px; }
-  #app.force-landscape .dc-switch-btn { padding: 2px 8px; font-size: 10.5px; }
+  #app.force-landscape .dc-title { font-size: 13px; }
+  #app.force-landscape .dc-switcher { max-width: 340px; gap: 3px; }
+  #app.force-landscape .dc-switch-btn { padding: 1px 7px; font-size: 10px; }
   #app.force-landscape .dc-split-row {
-    grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
-    gap: 8px;
-    margin-bottom: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    margin-bottom: 5px;
   }
-  #app.force-landscape .dc-left-card { padding: 8px; gap: 10px; border-radius: 11px; }
-  #app.force-landscape .dc-right-col { gap: 7px; }
-  #app.force-landscape .dc-portrait-stage { flex: 0 0 116px; min-height: 196px; border-radius: 9px; }
-  #app.force-landscape .dc-name { font-size: 18px; }
-  #app.force-landscape .dc-happy { font-size: 12.5px; }
-  #app.force-landscape .dc-subline { font-size: 11px; }
-  #app.force-landscape .dc-stat-line { font-size: 11px; }
-  #app.force-landscape .dc-stat-drain { font-size: 10px; }
-  #app.force-landscape .dc-combat-toggle { padding: 6px 9px; gap: 7px; border-radius: 9px; }
-  #app.force-landscape .dc-combat-ico { font-size: 16px; }
-  #app.force-landscape .dc-combat-title { font-size: 11.5px; }
-  #app.force-landscape .dc-combat-summary { font-size: 10px; }
-  #app.force-landscape .dc-special-card { padding: 7px 10px; gap: 3px; border-radius: 11px; }
-  #app.force-landscape .dc-sp-heading { font-size: 12px; }
-  #app.force-landscape .dc-sp-content { grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr); gap: 6px; }
-  #app.force-landscape .dc-radar-svg { max-width: 170px; }
-  #app.force-landscape .dc-sp-bars { border-left: 1px solid rgba(148, 163, 184, 0.2); border-top: none; padding-left: 8px; padding-top: 0; gap: 3px; }
-  #app.force-landscape .dc-sp-bar-row { grid-template-columns: 26px minmax(0, 1fr) 16px; gap: 4px; font-size: 10px; }
-  #app.force-landscape .dc-sp-bar-val { font-size: 10.5px; }
-  #app.force-landscape .dc-sp-foot { font-size: 9.5px; }
-  #app.force-landscape .dc-gear-row { gap: 5px; }
-  #app.force-landscape .dc-gear-slot { padding: 5px 8px; border-radius: 10px; gap: 7px; }
-  #app.force-landscape .dc-gear-ico { width: 28px; height: 28px; border-radius: 7px; }
-  #app.force-landscape .dc-gear-lbl { font-size: 9.5px; }
-  #app.force-landscape .dc-gear-val { font-size: 11px; }
-  #app.force-landscape .dc-actions .insp-btn { padding: 4px 8px; font-size: 11px; }
-  #app.force-landscape .dc-sp-help-box { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 9.5px; padding: 4px 6px; }
+  #app.force-landscape .dc-left-col { gap: 5px; }
+  #app.force-landscape .dc-right-col { gap: 5px; }
+  #app.force-landscape .dc-portrait-stage { width: 100%; flex: 1 1 auto; min-height: 118px; max-height: 144px; border-radius: 10px; }
+  #app.force-landscape .dc-fullbody-svg,
+  #app.force-landscape .dc-portrait-svg { max-height: 132px; padding: 3px; }
+  #app.force-landscape .dc-meta-card { padding: 5px 9px; border-radius: 9px; gap: 2px; min-height: 76px; }
+  #app.force-landscape .dc-info-top { gap: 2px; }
+  #app.force-landscape .dc-name { font-size: 14px; }
+  #app.force-landscape .dc-happy { font-size: 11px; }
+  #app.force-landscape .dc-subline { font-size: 9.5px; }
+  #app.force-landscape .dc-hp-bar { height: 6px; margin-top: 1px; }
+  #app.force-landscape .dc-xp-bar { height: 2.5px; margin-bottom: 1px; }
+  #app.force-landscape .dc-stat-row { gap: 6px; }
+  #app.force-landscape .dc-stat-line { font-size: 9.5px; line-height: 1.25; }
+  #app.force-landscape .dc-stat-drain { font-size: 9px; }
+  #app.force-landscape .dc-special-card { padding: 5px 8px; gap: 2px; border-radius: 10px; }
+  #app.force-landscape .dc-sp-heading { font-size: 11.5px; gap: 4px; }
+  #app.force-landscape .dc-sp-controls { gap: 3px; }
+  #app.force-landscape .dc-sp-help-btn { min-width: 19px; height: 19px; font-size: 10px; border-radius: 4px; }
+  #app.force-landscape .dc-sp-tab-btn { padding: 0 5px; font-size: 9.5px; }
+  #app.force-landscape .dc-combat-panel { gap: 4px; }
+  #app.force-landscape .dc-combat-hero { gap: 4px; }
+  #app.force-landscape .dc-ch-box { padding: 3px 4px; border-radius: 7px; gap: 1px; }
+  #app.force-landscape .dc-ch-lbl { font-size: 8.5px; }
+  #app.force-landscape .dc-ch-val { font-size: 12.5px; }
+  #app.force-landscape .dc-combat-panel-grid { gap: 3px; }
+  #app.force-landscape .dc-cbox { padding: 2.5px 5px; font-size: 9px; border-radius: 5px; }
+  #app.force-landscape .dc-cbox b { font-size: 9.5px; }
+  #app.force-landscape .dc-sp-content { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 5px; }
+  #app.force-landscape .dc-radar-svg { max-width: 108px; }
+  #app.force-landscape .dc-sp-bars { border-left: 1px solid rgba(148, 163, 184, 0.2); border-top: none; padding-left: 7px; padding-top: 0; gap: 1.5px; }
+  #app.force-landscape .dc-sp-bar-row { grid-template-columns: 22px minmax(0, 1fr) 14px; gap: 4px; font-size: 9px; line-height: 1.15; }
+  #app.force-landscape .dc-sp-bar-track { height: 3.5px; }
+  #app.force-landscape .dc-sp-bar-val { font-size: 9.5px; }
+  #app.force-landscape .dc-sp-foot { font-size: 9px; padding-top: 0; }
+  #app.force-landscape .dc-gear-row { gap: 4px; }
+  #app.force-landscape .dc-gear-slot { padding: 4px 6px; border-radius: 8px; gap: 5px; }
+  #app.force-landscape .dc-gear-ico { width: 24px; height: 24px; border-radius: 6px; }
+  #app.force-landscape .dc-gear-lbl { font-size: 8.5px; }
+  #app.force-landscape .dc-gear-val { font-size: 10px; }
+  #app.force-landscape .dc-actions { gap: 4px; margin-top: 0; }
+  #app.force-landscape .dc-actions .insp-btn { padding: 3px 6px; font-size: 10px; }
+  #app.force-landscape .dc-sp-help-box { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 9px; padding: 3px 5px; gap: 2px 6px; }
 
   @media (max-width: 780px) {
     #app:not(.force-landscape) .dc-modal-card { padding: 10px 11px; border-radius: 14px; }
     #app:not(.force-landscape) .dc-split-row { grid-template-columns: 1fr; gap: 9px; }
-    #app:not(.force-landscape) .dc-portrait-stage { flex: 0 0 124px; min-height: 178px; }
+    #app:not(.force-landscape) .dc-portrait-stage { width: 100%; min-height: 168px; max-height: 204px; }
+    #app:not(.force-landscape) .dc-fullbody-svg,
+    #app:not(.force-landscape) .dc-portrait-svg { max-height: 186px; }
     #app:not(.force-landscape) .dc-name { font-size: 20px; }
     #app:not(.force-landscape) .dc-switcher { max-width: 170px; }
     #app:not(.force-landscape) .dc-switch-btn { padding: 3px 9px; font-size: 11px; }
@@ -1183,6 +1199,8 @@
     #app:not(.force-landscape) .dc-sp-content { grid-template-columns: 1fr; }
     #app:not(.force-landscape) .dc-sp-bars { border-left: none; border-top: 1px solid rgba(148, 163, 184, 0.2); padding-left: 0; padding-top: 8px; }
     #app:not(.force-landscape) .dc-sp-help-box { grid-template-columns: 1fr; }
+    #app:not(.force-landscape) .dc-combat-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+    #app:not(.force-landscape) .dc-ch-val { font-size: 14px; }
     #app:not(.force-landscape) .dc-gear-row { gap: 6px; }
     #app:not(.force-landscape) .dc-gear-slot { padding: 7px 9px; border-radius: 12px; gap: 8px; }
     #app:not(.force-landscape) .dc-gear-ico { width: 32px; height: 32px; }
@@ -1191,10 +1209,12 @@
   }
   @media (max-height: 520px) {
     .dc-modal-card { padding: 8px 12px; }
-    .dc-portrait-stage { flex: 0 0 132px; min-height: 184px; }
-    .dc-left-card { padding: 8px; gap: 10px; }
+    .dc-portrait-stage { width: 100%; min-height: 132px; max-height: 168px; }
+    .dc-fullbody-svg,
+    .dc-portrait-svg { max-height: 156px; }
+    .dc-meta-card { padding: 7px 10px; }
     .dc-special-card { padding: 7px 10px; gap: 4px; }
-    .dc-radar-svg { max-width: 184px; }
+    .dc-radar-svg { max-width: 164px; }
     .dc-sp-bars { gap: 3px; }
     .dc-gear-slot { padding: 5px 9px; }
     .dc-gear-ico { width: 30px; height: 30px; }
