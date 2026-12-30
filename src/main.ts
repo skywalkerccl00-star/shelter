@@ -14,7 +14,17 @@ import type { GameEventMap } from './types/game';
 import { bootVaultRuntime } from './runtime/vault-runtime.js';
 import { computeSkyWeatherState } from './core/sky-weather';
 
-// 0. Hydrate offline-safe Vault-Tec inline SVG icons in static DOM
+// 0. Self-heal stale dynamic chunk loads after new GitHub Pages deployments
+window.addEventListener('vite:preloadError', () => {
+  const key = 'vault42_preload_reload_at';
+  const last = Number(sessionStorage.getItem(key) || 0);
+  if (Date.now() - last > 10_000) {
+    sessionStorage.setItem(key, String(Date.now()));
+    window.location.reload();
+  }
+});
+
+// 1. Hydrate offline-safe Vault-Tec inline SVG icons in static DOM
 hydrateVaultIcons(document);
 
 // 1. Mount pinned local npm vendors (Three.js r128 + GLTFLoader + Spine 4.1.56)

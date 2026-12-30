@@ -34,19 +34,6 @@ export default defineConfig({
         'pwa-192x192.png',
         'pwa-512x512.png',
         'pwa-maskable-512x512.png',
-        'assets/models/Yuuka.glb',
-        'assets/spine/SeeleSpine01.atlas',
-        'assets/spine/SeeleSpine01.skel',
-        'assets/spine/SeeleSpine01.webp',
-        'assets/spine/SeeleSpine02.atlas',
-        'assets/spine/SeeleSpine02.skel',
-        'assets/spine/SeeleSpine02.webp',
-        'assets/spine/SeeleSpine03.atlas',
-        'assets/spine/SeeleSpine03.skel',
-        'assets/spine/SeeleSpine03.webp',
-        'assets/spine/SeeleSpine04.atlas',
-        'assets/spine/SeeleSpine04.skel',
-        'assets/spine/SeeleSpine04.webp',
       ],
       manifest: {
         id: './',
@@ -80,9 +67,41 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,atlas,skel,glb,woff,woff2}'],
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        globIgnores: ['**/assets/aistudio/**', '**/assets/models/**'],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        navigateFallback: null,
         runtimeCaching: [
+          {
+            urlPattern: /\/assets\/models\/.*\.glb$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'vault42-models-cache',
+              expiration: {
+                maxEntries: 8,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: /\/assets\/spine\/.*\.(?:atlas|skel|webp|png)$/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'vault42-spine-cache',
+              expiration: {
+                maxEntries: 32,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',
@@ -114,8 +133,7 @@ export default defineConfig({
         ],
       },
       devOptions: {
-        enabled: true,
-        type: 'module',
+        enabled: false,
       },
     }),
   ],

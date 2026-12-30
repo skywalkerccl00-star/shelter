@@ -20,8 +20,11 @@ export class PwaService {
 
   init(): void {
     try {
-      registerSW({
+      const updateSW = registerSW({
         immediate: true,
+        onNeedRefresh: () => {
+          void updateSW(true);
+        },
         onOfflineReady: () => {
           this.bus.emit('toast', { text: '离线资源已就绪，断网也可游玩', kind: 'info' });
         },
