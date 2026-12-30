@@ -107,16 +107,15 @@
 
     <!-- Dwellers Modal -->
     <div class="modal-backdrop" id="dwellerModal">
-      <div class="modal-card">
+      <div class="modal-card dw-modal-card">
         <div class="insp-head">
-          <div class="insp-title"><span data-vt-icon="users"></span> 居民与装备管理</div>
+          <div class="insp-title"><span data-vt-icon="users"></span> 居民列表 · 属性与调派</div>
           <div style="display:flex;gap:6px;align-items:center">
             <button class="fps-pill-btn" id="btnDwellerToSchedule" title="配置居民 24 小时作息时间表"><span data-vt-icon="calendar"></span> 时间表</button>
             <button class="insp-close" id="btnCloseDwellers">×</button>
           </div>
         </div>
-        <div style="font-size:12px;color:var(--muted)">可查看 S.P.E.C.I.A.L. 属性、切换武器/服装、使用治疗针或调派岗位。</div>
-        <div class="modal-list" id="dwellerList"></div>
+        <div id="dwellerList" class="dw-body"></div>
       </div>
     </div>
 
@@ -124,7 +123,7 @@
     <div class="modal-backdrop" id="wasteModal">
       <div class="modal-card">
         <div class="insp-head">
-          <div class="insp-title"><span data-vt-icon="compass"></span> 废土探险</div>
+          <div class="insp-title"><span data-vt-icon="compass"></span> 废土探险 · 派遣队伍</div>
           <button class="insp-close" id="btnCloseWaste">×</button>
         </div>
         <div id="wasteBody" style="overflow-y:auto;min-height:0;flex:1 1 auto;"></div>
@@ -133,34 +132,37 @@
 
     <!-- Dweller Profile Card Modal (Vault-Tec Terminal Style) -->
     <div class="modal-backdrop" id="dwellerCardModal">
-      <div class="modal-card" style="max-width:680px;padding:8px 12px;">
-        <div class="insp-head" style="margin-bottom:4px">
-          <div class="insp-title" id="dcTitle"><span data-vt-icon="user"></span> 居民档案</div>
-          <button class="insp-close" id="btnCloseDC">×</button>
+      <div class="modal-card dc-modal-card">
+        <div class="insp-head dc-head">
+          <div class="insp-title dc-title" id="dcTitle"><span data-vt-icon="user"></span> 居民档案</div>
+          <div class="dc-head-right">
+            <div class="dc-switcher" id="dcSwitcher" role="tablist" aria-label="切换居民"></div>
+            <button class="insp-close" id="btnCloseDC" aria-label="关闭居民档案">×</button>
+          </div>
         </div>
-        <div id="dcBody" style="flex-shrink:0;"></div>
+        <div id="dcBody" class="dc-body"></div>
       </div>
     </div>
 
     <!-- Gear Modal -->
     <div class="modal-backdrop" id="gearModal">
-      <div class="modal-card" style="max-width:460px">
+      <div class="modal-card gear-modal-card">
         <div class="insp-head">
-          <div class="insp-title" id="gearTitle"><span data-vt-icon="box"></span> 选择装备</div>
+          <div class="insp-title" id="gearTitle"><span data-vt-icon="box"></span> 装备配装</div>
           <button class="insp-close" id="btnCloseGear">×</button>
         </div>
-        <div class="modal-list" id="gearList"></div>
+        <div id="gearList" class="gear-body"></div>
       </div>
     </div>
 
     <!-- Lunchbox Reveal Modal -->
     <div class="modal-backdrop" id="lunchboxModal">
-      <div class="modal-card" style="max-width:580px;text-align:center">
+      <div class="modal-card lb-modal-card">
         <div class="insp-head">
           <div class="insp-title" style="margin:0 auto"><span data-vt-icon="gift"></span> 避难所午餐盒</div>
           <button class="insp-close" id="btnCloseLB">×</button>
         </div>
-        <div class="insp-desc">开出稀有武器、工程服装、大量瓶盖，还有机会招募传说级居民！</div>
+        <div class="insp-desc" style="margin-bottom:6px">开出稀有武器、工程服装、大量瓶盖，还有机会招募传说级居民！</div>
         <div class="lb-grid" id="lbGrid"></div>
         <button class="start-btn" id="btnLBAction" style="padding:10px;font-size:14px"><span data-vt-icon="sparkles"></span> 打开午餐盒</button>
       </div>
@@ -296,7 +298,7 @@
           <div class="map-title"><span data-vt-icon="map"></span> 区域地图</div>
           <div class="map-sub" id="mapSummary">当前仅开放避难所 42 号，其他地区暂未开放</div>
         </div>
-        <button class="icon-btn" id="mapCloseBtn" title="关闭" style="font-size:16px;padding:3px 10px">×</button>
+        <button class="insp-close" id="mapCloseBtn" title="关闭">×</button>
       </div>
       <div class="world-map-board" id="worldMapBoard">
         <canvas id="worldMapCanvas"></canvas>
@@ -319,9 +321,9 @@
 
   <div class="modal-backdrop" id="codexModal">
     <div class="modal-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+      <div class="insp-head" style="margin-bottom:4px;padding-bottom:6px;flex-shrink:0">
         <span class="insp-title"><span data-vt-icon="book"></span> 避难所图鉴</span>
-        <button class="e3d-btn" id="codexCloseBtn" style="padding:3px 10px">关闭</button>
+        <button class="insp-close" id="codexCloseBtn" title="关闭">×</button>
       </div>
       <div class="codex-prog-wrap">
         <div class="codex-prog-fill" id="codexProgFill" style="width:0%"></div>
@@ -467,7 +469,7 @@
   <div class="modal-backdrop" id="controlPanelModal">
     <div class="modal-card cp-modal-card">
       <div class="insp-head">
-        <div class="insp-title"><span data-vt-icon="activity"></span> 控制面板 · 24h 资源波动监控</div>
+        <div class="insp-title"><span data-vt-icon="activity"></span> 控制面板 · 24h 资源规划仪表盘</div>
         <button class="insp-close" id="btnCloseControlPanel">×</button>
       </div>
       <div class="cp-body" id="controlPanelBody"></div>
