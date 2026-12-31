@@ -1404,3 +1404,131 @@
   ::-webkit-scrollbar-track { background: #0F172A; }
   ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
   ::-webkit-scrollbar-thumb:hover { background: var(--amber); }
+
+  /* PRD v5: Unified icon + red down-arrow drain chips */
+  .drain-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    line-height: 1;
+    vertical-align: middle;
+  }
+  .drain-chip .dc-ico { width: 11px; height: 11px; flex-shrink: 0; }
+  .drain-chip .dc-arr-ico { width: 10px; height: 10px; color: #f87171; flex-shrink: 0; }
+  .drain-chip .dc-arrow { display: inline-flex; align-items: center; color: #f87171; margin: 0 -1px; }
+  .drain-chip .dc-num { font-variant-numeric: tabular-nums; }
+  .drain-chip.is-power { color: #f87171; }
+  .drain-chip.is-power .dc-ico { color: #fbbf24; }
+  .drain-chip.is-water { color: #f87171; }
+  .drain-chip.is-water .dc-ico { color: #38bdf8; }
+  .drain-chip.is-zero { color: #64748b; }
+  .drain-chip.is-zero .dc-ico { color: #64748b; opacity: 0.78; }
+  .insp-crew-subpill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: rgba(16, 185, 129, 0.10);
+    border: 1px solid rgba(16, 185, 129, 0.30);
+    color: #6ee7b7;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* PRD v5: Android touch-scroll hardening (scroll directly over content/cards) */
+  .modal-card,
+  .dbg-body,
+  .dw-body,
+  .bp-body,
+  .cp-body,
+  .codex-body,
+  .insp-body,
+  .fc-body,
+  .pg-room-list,
+  .sm-list,
+  .log-box {
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
+  }
+  .modal-card * {
+    -webkit-user-drag: none;
+  }
+  .build-grid,
+  .tool-group,
+  .dw-filter-row,
+  .cdx-tabs,
+  .bp-tabs,
+  .cp-tabs {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+    overscroll-behavior-x: contain;
+  }
+  .build-card,
+  .build-card * {
+    touch-action: pan-x;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
+  }
+  .modal-backdrop {
+    touch-action: pan-y;
+  }
+
+  /* PRD v5: Debug modal extended controls */
+  .dbg-caps-row,
+  .dbg-pop-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .dbg-pop-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dbg-incident-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+  }
+  .dbg-select {
+    background: var(--panel-inset);
+    color: var(--text);
+    border: 1px solid var(--panel-border);
+    border-radius: 5px;
+    padding: 5px 6px;
+    font-size: 11px;
+    min-width: 0;
+  }
+  .dbg-trigger-btn {
+    border-color: rgba(248, 113, 113, 0.65);
+    color: #fecaca;
+    background: rgba(127, 29, 29, 0.45);
+    white-space: nowrap;
+  }
+  .dbg-del-btn {
+    border-color: rgba(248, 113, 113, 0.45);
+    color: #fca5a5;
+  }
+  .dbg-pop-meta {
+    font-size: 10.5px;
+    color: var(--muted);
+    font-weight: 600;
+    margin-left: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (pointer: coarse) {
+    .modal-card::-webkit-scrollbar,
+    .build-grid::-webkit-scrollbar { width: 3px; height: 3px; }
+  }
+

@@ -218,6 +218,7 @@ export interface MinimalScheduleRoom {
   row: number;
   col: number;
   width: number;
+  level?: number;
 }
 
 export interface ScheduleRoomPrefs {
@@ -226,9 +227,16 @@ export interface ScheduleRoomPrefs {
   preferredQuartersId?: number | null;
 }
 
+export type ScheduleOccupancyCheck = (
+  room: MinimalScheduleRoom,
+  role: 'diner' | 'bather' | 'sleep',
+) => boolean;
+
 /**
  * Resolves the target room ID for a dweller's current scheduled activity.
  * Honors optional per-schedule preferred diner/bathhouse/quarters before falling back cleanly.
+ * When `canOccupy` is provided, full rooms are skipped; if all matching rooms are full,
+ * `bathe`/`eat`/`sleep` return null so the dweller waits in place instead of overbooking.
  */
 export function resolveTargetRoomForActivity(
   activity: ScheduleActivity,
@@ -236,16 +244,26 @@ export function resolveTargetRoomForActivity(
   homeRoomId: number | null | undefined,
   fallbackRoomId: number | null | undefined = null,
   prefs?: ScheduleRoomPrefs | null,
+  canOccupy?: ScheduleOccupancyCheck | null,
 ): number | null {
   const byId = (id: number | null | undefined) =>
     id != null ? (rooms.find(r => r.id === id) || null) : null;
 
-  const findPreferredOrFirst = (type: 'diner' | 'bathhouse' | 'quarters', prefId: number | null | undefined) => {
+  const findPreferredOrFirst = (
+    type: 'diner' | 'bathhouse' | 'quarters',
+    prefId: number | null | undefined,
+    role?: 'diner' | 'bather' | 'sleep',
+  ): { room: MinimalScheduleRoom | null; hadAny: boolean } => {
+    const candidates = rooms.filter(r => r.type === type);
+    if (!candidates.length) return { room: null, hadAny: false };
+    const allowed = (r: MinimalScheduleRoom) =>
+      !canOccupy || !role ? true : Boolean(canOccupy(r, role));
     if (prefId != null) {
-      const pref = byId(prefId);
-      if (pref && pref.type === type) return pref;
+      const pref = candidates.find(r => r.id === prefId);
+      if (pref && allowed(pref)) return { room: pref, hadAny: true };
     }
-    return rooms.find(r => r.type === type) || null;
+    const open = candidates.find(r => allowed(r)) || null;
+    return { room: open, hadAny: true };
   };
 
   if (activity === 'work') {
@@ -256,33 +274,37 @@ export function resolveTargetRoomForActivity(
   }
 
   if (activity === 'eat') {
-    const diner = findPreferredOrFirst('diner', prefs?.preferredDinerId);
-    if (diner) return diner.id;
+    const diner = findPreferredOrFirst('diner', prefs?.preferredDinerId, 'diner');
+    if (diner.room) return diner.room.id;
+    if (diner.hadAny && canOccupy) return null;
     const home = byId(homeRoomId);
     return home ? home.id : null;
   }
 
   if (activity === 'bathe') {
-    const bath = findPreferredOrFirst('bathhouse', prefs?.preferredBathhouseId);
-    if (bath) return bath.id;
-    const quarters = findPreferredOrFirst('quarters', prefs?.preferredQuartersId);
-    if (quarters) return quarters.id;
+    const bath = findPreferredOrFirst('bathhouse', prefs?.preferredBathhouseId, 'bather');
+    if (bath.room) return bath.room.id;
+    if (bath.hadAny && canOccupy) return null;
+    const quarters = findPreferredOrFirst('quarters', prefs?.preferredQuartersId, 'sleep');
+    if (quarters.room) return quarters.room.id;
+    if (quarters.hadAny && canOccupy) return null;
     const home = byId(homeRoomId);
     return home ? home.id : null;
   }
 
   if (activity === 'sleep') {
-    const quarters = findPreferredOrFirst('quarters', prefs?.preferredQuartersId);
-    if (quarters) return quarters.id;
+    const quarters = findPreferredOrFirst('quarters', prefs?.preferredQuartersId, 'sleep');
+    if (quarters.room) return quarters.room.id;
+    if (quarters.hadAny && canOccupy) return null;
     const home = byId(homeRoomId);
     return home ? home.id : null;
   }
 
   // 'rest' prefers quarters (designated or first), then diner (designated or first), then home
-  const q = findPreferredOrFirst('quarters', prefs?.preferredQuartersId);
-  if (q) return q.id;
-  const diner = findPreferredOrFirst('diner', prefs?.preferredDinerId);
-  if (diner) return diner.id;
+  const q = findPreferredOrFirst('quarters', prefs?.preferredQuartersId, 'sleep');
+  if (q.room) return q.room.id;
+  const diner = findPreferredOrFirst('diner', prefs?.preferredDinerId, 'diner');
+  if (diner.room) return diner.room.id;
   const home = byId(homeRoomId);
   return home ? home.id : null;
 }

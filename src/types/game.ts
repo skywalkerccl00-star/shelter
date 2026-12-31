@@ -206,6 +206,11 @@ export interface DwellerState {
   seeleForm?: '01' | '02' | '04';
   detained?: boolean;
   cleanTimer?: number;
+  travelTargetRoomId?: number | null;
+  stimpakCooldown?: number;
+  medbayPatient?: boolean;
+  medbayReturnRoomId?: number | null;
+  medbayWaiting?: boolean;
   [key: string]: unknown;
 }
 

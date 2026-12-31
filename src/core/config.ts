@@ -74,6 +74,20 @@ export const POWER_RECOVER_RATIO = 0.08;
 export const DOWNED_AUTO_STABILIZE_SEC = 60;
 export const OFFLINE_SAFETY_FLOOR_RATIO = 0.15;
 
+export const STIMPAK_HEAL_RATIO = 0.20;
+export const AUTO_MEDBAY_HP_RATIO = 0.75;
+export const NO_STIMPAK_HP_RATIO = 0.90;
+export const MEDBAY_REGEN_MULT = 2.0;
+export const BASE_HP_REGEN_PER_SEC = 0.5;
+export const STIMPAK_COOLDOWN_SEC = 3.0;
+
+/** Non-linear dining occupant capacity by room width (1/2/3 cells). */
+export const DINER_OCCUPANT_CAP: Record<number, number> = {
+  1: 4,
+  2: 8,
+  3: 16,
+};
+
 export type PowerPriority = 0 | 1 | 2 | 3;
 
 export interface HardcoreRoomEnergyCfg {

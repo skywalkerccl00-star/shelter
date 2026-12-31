@@ -538,6 +538,36 @@
         </div>
       </div>
       <div class="dbg-section">
+        <div class="dbg-sec-title">瓶盖快捷增加</div>
+        <div class="dbg-caps-row">
+          <button type="button" class="sched-jump-btn dbg-caps-btn" data-dbg-caps="1000">+1000</button>
+          <button type="button" class="sched-jump-btn dbg-caps-btn" data-dbg-caps="5000">+5000</button>
+          <button type="button" class="sched-jump-btn dbg-caps-btn" data-dbg-caps="20000">+20000</button>
+        </div>
+      </div>
+      <div class="dbg-section">
+        <div class="dbg-sec-title">指定敌袭 / 灾害触发</div>
+        <div class="dbg-incident-row">
+          <select id="dbgIncidentType" class="dbg-select" aria-label="敌袭类型">
+            <option value="raider">废土掠夺者</option>
+            <option value="fire">电气火灾</option>
+            <option value="roach">辐射巨蟑</option>
+          </select>
+          <select id="dbgIncidentRoom" class="dbg-select" aria-label="目标房间">
+            <option value="door">避难所大门</option>
+            <option value="random">随机房间</option>
+          </select>
+          <button type="button" class="fps-pill-btn dbg-trigger-btn" id="btnDbgTriggerIncident">触发</button>
+        </div>
+      </div>
+      <div class="dbg-section">
+        <div class="dbg-sec-title">居民人口调整 <span id="dbgPopMeta" class="dbg-pop-meta"></span></div>
+        <div class="dbg-pop-row">
+          <button type="button" class="sched-jump-btn" id="btnDbgAddDweller"><span data-vt-icon="users"></span> +1 居民</button>
+          <button type="button" class="sched-jump-btn dbg-del-btn" id="btnDbgRemoveDweller">-1 居民</button>
+        </div>
+      </div>
+      <div class="dbg-section">
         <div class="dbg-sec-title">运行概览</div>
         <div class="dbg-stats" id="dbgStats"></div>
       </div>

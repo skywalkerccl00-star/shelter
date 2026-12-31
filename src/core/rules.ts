@@ -1,5 +1,7 @@
 import {
+  AUTO_MEDBAY_HP_RATIO,
   DINER_EFFICIENCY_BY_LEVEL,
+  DINER_OCCUPANT_CAP,
   DW_CONSUMPTION,
   EXPANSION_CONFIG,
   FORECOURT_CONFIG,
@@ -8,6 +10,9 @@ import {
   HARDCORE_ROOM_WATER_IND,
   HARDCORE_WIDTH_DRAIN_MULT,
   HARDCORE_WIDTH_PROD_MULT,
+  MEDBAY_REGEN_MULT,
+  NO_STIMPAK_HP_RATIO,
+  STIMPAK_HEAL_RATIO,
   OFFLINE_MAX_SEC,
   OFFLINE_MIN_SEC,
   OFFLINE_SAFETY_FLOOR_RATIO,
@@ -518,7 +523,7 @@ export function getMaxResources(state: GameState) {
     if (r.type === 'power') power += 60 * r.width * (1 + 0.28 * (r.level - 1));
     if (r.type === 'diner') food += 50 * r.width * (1 + 0.28 * (r.level - 1));
     if (r.type === 'water') water += 50 * r.width * (1 + 0.28 * (r.level - 1));
-    if (r.type === 'quarters') pop += (cfg.popBonus ?? 4) * r.width * (r.level === 1 ? 1 : r.level === 2 ? 1.5 : 2);
+    if (r.type === 'quarters') pop += getQuartersPopCap(r);
     if (r.type === 'medbay') stim += 4 * r.width;
     if (r.type === 'science') radaway += 4 * r.width;
     if (r.type === 'storage') {
@@ -537,6 +542,110 @@ export function getMaxResources(state: GameState) {
     radaway: Math.round(radaway),
   };
 }
+
+export type RoomOccupantRole = 'worker' | 'patient' | 'bather' | 'diner' | 'sleep' | 'any';
+
+/** Population cap provided by a single quarters room — single source of truth shared with getMaxResources. */
+export function getQuartersPopCap(room: Pick<RoomState, 'type' | 'width' | 'level'> | null | undefined): number {
+  if (!room || room.type !== 'quarters') return 0;
+  const cfg = ROOM_TYPES.quarters;
+  const w = Math.max(1, Math.min(3, Math.round(room.width || 1)));
+  const lv = Math.max(1, Math.min(3, Math.round(room.level || 1)));
+  return Math.round((cfg?.popBonus ?? 4) * w * (lv === 1 ? 1 : lv === 2 ? 1.5 : 2));
+}
+
+/** Permanent worker slot capacity for a room (medbay workers are independent from patient beds). */
+export function getRoomWorkerCapacity(room: Pick<RoomState, 'type' | 'width'> | null | undefined): number {
+  if (!room || room.type === 'elevator' || room.type === 'door') return 0;
+  const w = Math.max(1, Math.min(3, Math.round(room.width || 1)));
+  return w * 2;
+}
+
+/** Capacity for a specific occupancy role in a room. */
+export function getRoomOccupantCapacity(
+  room: Pick<RoomState, 'type' | 'width' | 'level'> | null | undefined,
+  role: RoomOccupantRole = 'any',
+): number {
+  if (!room || room.type === 'elevator' || room.type === 'door') return 0;
+  const w = Math.max(1, Math.min(3, Math.round(room.width || 1)));
+  if (role === 'worker') return getRoomWorkerCapacity(room);
+  if (room.type === 'medbay') {
+    if (role === 'patient') return w;
+    return w * 2;
+  }
+  if (room.type === 'diner') {
+    if (role === 'diner' || role === 'any') return DINER_OCCUPANT_CAP[w] ?? w * 4;
+    return w * 2;
+  }
+  if (room.type === 'bathhouse') {
+    return w * 2;
+  }
+  if (room.type === 'quarters') {
+    return getQuartersPopCap(room);
+  }
+  return w * 2;
+}
+
+/**
+ * Counts vault dwellers currently occupying or travelling to reserve a slot in `room`.
+ * Medbay tracks `worker` and `patient` as two independent pools.
+ */
+export function countRoomOccupants(
+  room: Pick<RoomState, 'id' | 'type'> | null | undefined,
+  dwellers: readonly DwellerState[],
+  role: RoomOccupantRole = 'any',
+  excludeDwellerId: number | null = null,
+): number {
+  if (!room) return 0;
+  let count = 0;
+  for (const d of dwellers) {
+    if (!d || d.status !== 'vault') continue;
+    if (excludeDwellerId != null && d.id === excludeDwellerId) continue;
+    const inRoom = d.roomId === room.id;
+    const enRoute = d.travelTargetRoomId === room.id;
+    if (!inRoom && !enRoute) continue;
+    if (room.type === 'medbay') {
+      const isPatient = Boolean(d.medbayPatient);
+      if (role === 'patient') {
+        if (isPatient) count++;
+      } else if (role === 'worker') {
+        if (!isPatient && !d.detained) count++;
+      } else {
+        count++;
+      }
+      continue;
+    }
+    if (role === 'worker') {
+      if (!d.medbayPatient) count++;
+    } else if (role === 'patient') {
+      if (d.medbayPatient) count++;
+    } else {
+      count++;
+    }
+  }
+  return count;
+}
+
+/** Returns true when a dweller should automatically route to a medbay. */
+export function needsAutoMedbay(d: Pick<DwellerState, 'status' | 'hp' | 'maxHp' | 'downed' | 'detained'>): boolean {
+  if (d.status !== 'vault' || d.downed || d.detained) return false;
+  if (!d.maxHp || d.maxHp <= 0) return false;
+  return d.hp < d.maxHp * AUTO_MEDBAY_HP_RATIO;
+}
+
+/** Returns true when stimpak usage is blocked due to HP > 90% (unless downed). */
+export function isStimpakBlocked(d: Pick<DwellerState, 'hp' | 'maxHp' | 'downed'>): boolean {
+  if (d.downed) return false;
+  if (!d.maxHp || d.maxHp <= 0) return false;
+  return d.hp > d.maxHp * NO_STIMPAK_HP_RATIO;
+}
+
+/** Computes healed HP for a single stimpak (+20% maxHp). */
+export function getStimpakHealAmount(maxHp: number): number {
+  return Math.max(1, Math.round(Math.max(1, maxHp || 100) * STIMPAK_HEAL_RATIO));
+}
+
+export { AUTO_MEDBAY_HP_RATIO, MEDBAY_REGEN_MULT, NO_STIMPAK_HP_RATIO, STIMPAK_HEAL_RATIO };
 
 export function getRoomYield(room: RoomState, dwellers: DwellerState[]): number {
   const cfg = ROOM_TYPES[room.type];
