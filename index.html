@@ -207,7 +207,7 @@
       <button class="icon-btn" id="btnMap" title="避难所楼层地图" style="color:#7dd3fc"><span data-vt-icon="map"></span></button>
       <button class="icon-btn" id="btnSpeed" title="切换速度：1×=12min/天 · 2×=6min/天 · 3×=4min/天">1x</button>
       <button class="icon-btn" id="btnObserver" title="纯享观察模式（隐藏界面）"><span data-vt-icon="eye"></span></button>
-      <button class="icon-btn" id="btnSysMenu" title="声音、横竖屏与调试"><span data-vt-icon="gear"></span></button>
+      <button class="icon-btn" id="btnSysMenu" title="声音、全屏与调试"><span data-vt-icon="gear"></span></button>
     </div>
   </div>
 
@@ -217,7 +217,7 @@
   <!-- System Quick Popover -->
   <div id="sysMenu" class="glass-popover sys-menu" aria-label="系统快捷菜单">
     <button class="icon-btn" id="btnOpenDebug" title="打开调试面板（暂停流逝、跳时间）"><span data-vt-icon="flask"></span> 调试工具</button>
-    <button class="icon-btn" id="btnRotate" title="切换横屏/竖屏"><span data-vt-icon="rotate"></span> 横屏</button>
+    <button class="icon-btn" id="btnRotate" title="进入全屏并尝试锁定横屏"><span data-vt-icon="rotate"></span> 全屏横屏</button>
     <button class="icon-btn" id="btnMute" title="音效开关"><span data-vt-icon="volume"></span> 音效</button>
     <button class="icon-btn danger" id="btnReset" title="重置避难所"><span data-vt-icon="undo"></span> 重开</button>
   </div>
@@ -373,7 +373,7 @@
           <span><span data-vt-icon="book"></span> 装备图鉴</span>
         </div>
         <button class="start-btn" id="btnStart"><span data-vt-icon="play"></span> 进入避难所</button>
-        <button class="icon-btn" id="btnTitleRotate" style="margin-top:10px;width:100%;padding:8px"><span data-vt-icon="rotate"></span> 切换横屏 / 竖屏</button>
+        <button class="icon-btn" id="btnTitleRotate" style="margin-top:10px;width:100%;padding:8px"><span data-vt-icon="rotate"></span> 全屏横屏体验</button>
         <button class="icon-btn" id="btnTitlePwaInstall" style="display:none;margin-top:8px;width:100%;padding:8px"><span data-vt-icon="phone"></span> 添加到主屏幕（像 App 一样打开）</button>
       </div>
     </div>
@@ -503,11 +503,14 @@
       </div>
       <div class="sched-toolbar">
         <div class="sched-brushes" id="schedBrushes"></div>
-        <button type="button" class="sched-jump-btn" id="btnSchedAddRow" style="border-color:rgba(16,185,129,0.55);color:#6ee7b7">+ 新建作息</button>
+        <div class="sched-toolbar-actions">
+          <button type="button" class="sched-jump-btn sched-mode-btn" id="btnSchedModeToggle" title="切换触控滚动模式与连续涂色模式">滚动模式</button>
+          <button type="button" class="sched-jump-btn" id="btnSchedAddRow" style="border-color:rgba(16,185,129,0.55);color:#6ee7b7">+ 新建作息</button>
+        </div>
       </div>
       <div class="sched-scroll" id="schedBody"></div>
       <div class="sched-foot" id="schedFoot">
-        <span>先选上方画笔再点击/拖动 0–23 点分配行动 · 可为每组指定专属餐厅、浴室与宿舍 · 点击居民名片可切换作息组</span>
+        <span>先选上方画笔 · 滚动模式下可双轴滑动并轻点格子 · 切到「涂色模式」可手指连划涂色</span>
       </div>
     </div>
   </div>
@@ -682,6 +685,21 @@
   <div id="offlineBanner" class="offline-banner" style="display:none">离线模式 · 使用本地缓存运行中</div>
   <div id="toasts"></div>
 </div>
+
+  <div id="portraitGuard" role="status" aria-live="polite">
+    <div class="pg-guard-card">
+      <div class="pg-guard-ico" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="52" height="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="10" width="24" height="44" rx="4" />
+          <line x1="28" y1="48" x2="36" y2="48" />
+          <path d="M50 18a20 20 0 0 1 2 22" stroke-dasharray="4 4" />
+          <polyline points="47 38 52 40 54 34" />
+        </svg>
+      </div>
+      <div class="pg-guard-title">请旋转手机至横屏继续游戏</div>
+      <div class="pg-guard-sub">Vault 42 为原生横屏体验设计，横屏后将自动隐藏此提示</div>
+    </div>
+  </div>
 
   <script type="module" src="/src/main.ts"></script>
 </body>

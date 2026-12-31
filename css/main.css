@@ -70,49 +70,39 @@
   @keyframes vt-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   .vt-gear-spin { animation: vt-spin 12s linear infinite; }
 
-  #app { visibility: visible; display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; transition: transform 0.2s ease; }
+  #app { visibility: visible; display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; }
   #v42-boot-screen { display: none !important; }
-  /* Anchor rotated portrait-to-landscape shell at physical (0,0) so iOS standalone PWA never leaves a bottom blank strip */
-  #app.force-landscape {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: var(--app-vh, 100dvh);
-    height: var(--app-vw, 100dvw);
-    transform-origin: top left;
-    transform: translateX(var(--app-vw, 100dvw)) rotate(90deg);
-    transition: none;
+  @media (orientation: landscape) and (max-height: 520px) {
+    #topbar {
+      padding: 3px max(12px, env(safe-area-inset-right)) 3px max(12px, env(safe-area-inset-left));
+      gap: 4px;
+    }
+    #bottombar {
+      max-height: 44px;
+      padding: 3px max(12px, env(safe-area-inset-right)) 3px max(12px, env(safe-area-inset-left));
+      gap: 4px;
+    }
+    .res-pill { min-width: 74px; padding: 2px 6px; }
+    .stat-chip { padding: 3px 6px; font-size: 10.5px; }
+    .tool-btn { padding: 4px 7px; font-size: 11px; }
+    #questMini {
+      left: max(12px, env(safe-area-inset-left));
+      max-width: calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)));
+    }
+    #zoomControls { right: max(12px, env(safe-area-inset-right)); }
+    #btnExitObserver { top: 10px; right: max(12px, env(safe-area-inset-right)); }
+    #resPopover { left: max(12px, env(safe-area-inset-left)); }
+    .sys-menu { right: max(12px, env(safe-area-inset-right)); }
+    .view-menu { left: max(12px, env(safe-area-inset-left)); }
+    #inspector { right: max(12px, env(safe-area-inset-right)); }
+    #buildDrawer {
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+    }
+    #offlineBanner { left: max(12px, env(safe-area-inset-left)); bottom: 50px; }
+    .dock-right { max-width: 34%; overflow: hidden; }
+    #doorAlert { max-width: 116px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   }
-  /* Mobile rotated safe margins: background/gold borders stay edge-to-edge while controls clear Dynamic Island (left) & Home bar (right) */
-  #app.force-landscape #topbar {
-    padding: 3px max(18px, env(safe-area-inset-bottom)) 3px max(18px, env(safe-area-inset-top));
-    gap: 4px;
-  }
-  #app.force-landscape #bottombar {
-    max-height: 44px;
-    padding: 3px max(18px, env(safe-area-inset-bottom)) 3px max(18px, env(safe-area-inset-top));
-    gap: 4px;
-  }
-  #app.force-landscape .res-pill { min-width: 74px; padding: 2px 6px; }
-  #app.force-landscape .stat-chip { padding: 3px 6px; font-size: 10.5px; }
-  #app.force-landscape .tool-btn { padding: 4px 7px; font-size: 11px; }
-  #app.force-landscape #questMini {
-    left: max(18px, env(safe-area-inset-top));
-    max-width: calc(100% - max(18px, env(safe-area-inset-top)) - max(18px, env(safe-area-inset-bottom)));
-  }
-  #app.force-landscape #zoomControls { right: max(18px, env(safe-area-inset-bottom)); }
-  #app.force-landscape #btnExitObserver { top: 10px; right: max(18px, env(safe-area-inset-bottom)); }
-  #app.force-landscape #resPopover { left: max(12px, env(safe-area-inset-top)); }
-  #app.force-landscape .sys-menu { right: max(12px, env(safe-area-inset-bottom)); }
-  #app.force-landscape .view-menu { left: max(12px, env(safe-area-inset-top)); }
-  #app.force-landscape #inspector { right: max(14px, env(safe-area-inset-bottom)); }
-  #app.force-landscape #buildDrawer {
-    left: max(14px, env(safe-area-inset-top));
-    right: max(14px, env(safe-area-inset-bottom));
-  }
-  #app.force-landscape #offlineBanner { left: max(14px, env(safe-area-inset-top)); bottom: 50px; }
-  #app.force-landscape .dock-right { max-width: 34%; overflow: hidden; }
-  #app.force-landscape #doorAlert { max-width: 116px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @media (max-height: 500px), (max-width: 900px) {
     #topbar { gap: 4px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
     .res-pill { min-width: 70px; padding: 2px 5px; }
@@ -135,6 +125,7 @@
     border-bottom: 2px solid var(--amber);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65), 0 1px 10px rgba(252, 211, 77, 0.14);
     z-index: 25; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; touch-action: pan-x; overscroll-behavior-x: contain;
     font-variant-numeric: tabular-nums;
   }
   #topbar::-webkit-scrollbar { display: none; }
@@ -322,7 +313,8 @@
     border: 1px solid var(--panel-border); border-radius: 6px;
     padding: 5px 9px;
     box-shadow: 0 6px 18px rgba(0,0,0,0.55);
-    display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto;
+    display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    -webkit-overflow-scrolling: touch; touch-action: pan-x; overscroll-behavior-x: contain;
     font-variant-numeric: tabular-nums;
   }
   #questMini.has-claimable { border-color: var(--amber); box-shadow: 0 0 12px rgba(252, 211, 77, 0.22); }
@@ -425,7 +417,10 @@
     width: min(344px, calc(100% - 20px));
     max-height: calc(100% - 20px);
     overflow-y: auto;
+    overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
     background: var(--panel);
     background-image: var(--vault-dots); background-size: 24px 24px;
     border: 1px solid var(--panel-border);
@@ -504,7 +499,6 @@
     -webkit-overflow-scrolling: touch;
     touch-action: pan-x;
     overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
     scrollbar-width: thin;
   }
   .build-card {
@@ -514,7 +508,6 @@
     touch-action: pan-x;
     user-select: none;
     -webkit-user-select: none;
-    scroll-snap-align: start;
   }
   .build-card:hover { border-color: var(--amber); background: #131B2E; }
   .build-card.selected { border-color: var(--amber); background: rgba(252, 211, 77, 0.12); box-shadow: 0 0 12px rgba(252, 211, 77, 0.25); }
@@ -566,16 +559,6 @@
     margin-bottom: 10px;
     border-bottom: 1px solid rgba(148, 163, 184, 0.16);
     background: #0d1626;
-  }
-  .modal-card button,
-  .modal-card .dbg-section,
-  .modal-card .pg-list,
-  .modal-card .craft-list,
-  .modal-card .scrap-list,
-  .modal-card .bp-body,
-  .modal-card .cp-body,
-  .modal-card .dc-body {
-    touch-action: pan-y;
   }
   .modal-list {
     overflow-y: auto; min-height: 0; margin-top: 8px; display: flex; flex-direction: column; gap: 6px;
@@ -667,9 +650,12 @@
   }
   .dc-body {
     overflow-y: auto;
+    overflow-x: hidden;
     min-height: 0;
     flex: 1 1 auto;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
   }
   .dc-split-row {
     display: grid;
@@ -1118,94 +1104,96 @@
     gap: 6px;
   }
   /* Preserve sleek 2-column layout in rotated mobile landscape mode */
-  #app.force-landscape .dc-modal-card {
-    max-width: 816px;
-    padding: 6px 10px;
-    border-radius: 11px;
+  @media (orientation: landscape) and (max-height: 520px) {
+    .dc-modal-card {
+      max-width: 816px;
+      padding: 6px 10px;
+      border-radius: 11px;
+    }
+    #dwellerCardModal .modal-card > .insp-head {
+      top: -6px;
+      padding-top: 4px;
+      padding-bottom: 4px;
+      margin-top: -6px;
+      margin-bottom: 5px;
+    }
+    .dc-title { font-size: 13px; }
+    .dc-switcher { max-width: 340px; gap: 3px; }
+    .dc-switch-btn { padding: 1px 7px; font-size: 10px; }
+    .dc-split-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      margin-bottom: 5px;
+    }
+    .dc-left-col { gap: 5px; }
+    .dc-right-col { gap: 5px; }
+    .dc-portrait-stage { width: 100%; flex: 1 1 auto; min-height: 118px; max-height: 144px; border-radius: 10px; }
+    .dc-fullbody-svg,
+    .dc-portrait-svg { max-height: 132px; padding: 3px; }
+    .dc-meta-card { padding: 5px 9px; border-radius: 9px; gap: 2px; min-height: 76px; }
+    .dc-info-top { gap: 2px; }
+    .dc-name { font-size: 14px; }
+    .dc-happy { font-size: 11px; }
+    .dc-subline { font-size: 9.5px; }
+    .dc-hp-bar { height: 6px; margin-top: 1px; }
+    .dc-xp-bar { height: 2.5px; margin-bottom: 1px; }
+    .dc-stat-row { gap: 6px; }
+    .dc-stat-line { font-size: 9.5px; line-height: 1.25; }
+    .dc-stat-drain { font-size: 9px; }
+    .dc-special-card { padding: 5px 8px; gap: 2px; border-radius: 10px; }
+    .dc-sp-heading { font-size: 11.5px; gap: 4px; }
+    .dc-sp-controls { gap: 3px; }
+    .dc-sp-help-btn { min-width: 19px; height: 19px; font-size: 10px; border-radius: 4px; }
+    .dc-sp-tab-btn { padding: 0 5px; font-size: 9.5px; }
+    .dc-combat-panel { gap: 4px; }
+    .dc-combat-hero { gap: 4px; }
+    .dc-ch-box { padding: 3px 4px; border-radius: 7px; gap: 1px; }
+    .dc-ch-lbl { font-size: 8.5px; }
+    .dc-ch-val { font-size: 12.5px; }
+    .dc-combat-panel-grid { gap: 3px; }
+    .dc-cbox { padding: 2.5px 5px; font-size: 9px; border-radius: 5px; }
+    .dc-cbox b { font-size: 9.5px; }
+    .dc-sp-content { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 5px; }
+    .dc-radar-svg { max-width: 108px; }
+    .dc-sp-bars { border-left: 1px solid rgba(148, 163, 184, 0.2); border-top: none; padding-left: 7px; padding-top: 0; gap: 1.5px; }
+    .dc-sp-bar-row { grid-template-columns: 22px minmax(0, 1fr) 14px; gap: 4px; font-size: 9px; line-height: 1.15; }
+    .dc-sp-bar-track { height: 3.5px; }
+    .dc-sp-bar-val { font-size: 9.5px; }
+    .dc-sp-foot { font-size: 9px; padding-top: 0; }
+    .dc-gear-row { gap: 4px; }
+    .dc-gear-slot { padding: 4px 6px; border-radius: 8px; gap: 5px; }
+    .dc-gear-ico { width: 24px; height: 24px; border-radius: 6px; }
+    .dc-gear-lbl { font-size: 8.5px; }
+    .dc-gear-val { font-size: 10px; }
+    .dc-actions { gap: 4px; margin-top: 0; }
+    .dc-actions .insp-btn { padding: 3px 6px; font-size: 10px; }
+    .dc-sp-help-box { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 9px; padding: 3px 5px; gap: 2px 6px; }
   }
-  #app.force-landscape #dwellerCardModal .modal-card > .insp-head {
-    top: -6px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-    margin-top: -6px;
-    margin-bottom: 5px;
-  }
-  #app.force-landscape .dc-title { font-size: 13px; }
-  #app.force-landscape .dc-switcher { max-width: 340px; gap: 3px; }
-  #app.force-landscape .dc-switch-btn { padding: 1px 7px; font-size: 10px; }
-  #app.force-landscape .dc-split-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
-    margin-bottom: 5px;
-  }
-  #app.force-landscape .dc-left-col { gap: 5px; }
-  #app.force-landscape .dc-right-col { gap: 5px; }
-  #app.force-landscape .dc-portrait-stage { width: 100%; flex: 1 1 auto; min-height: 118px; max-height: 144px; border-radius: 10px; }
-  #app.force-landscape .dc-fullbody-svg,
-  #app.force-landscape .dc-portrait-svg { max-height: 132px; padding: 3px; }
-  #app.force-landscape .dc-meta-card { padding: 5px 9px; border-radius: 9px; gap: 2px; min-height: 76px; }
-  #app.force-landscape .dc-info-top { gap: 2px; }
-  #app.force-landscape .dc-name { font-size: 14px; }
-  #app.force-landscape .dc-happy { font-size: 11px; }
-  #app.force-landscape .dc-subline { font-size: 9.5px; }
-  #app.force-landscape .dc-hp-bar { height: 6px; margin-top: 1px; }
-  #app.force-landscape .dc-xp-bar { height: 2.5px; margin-bottom: 1px; }
-  #app.force-landscape .dc-stat-row { gap: 6px; }
-  #app.force-landscape .dc-stat-line { font-size: 9.5px; line-height: 1.25; }
-  #app.force-landscape .dc-stat-drain { font-size: 9px; }
-  #app.force-landscape .dc-special-card { padding: 5px 8px; gap: 2px; border-radius: 10px; }
-  #app.force-landscape .dc-sp-heading { font-size: 11.5px; gap: 4px; }
-  #app.force-landscape .dc-sp-controls { gap: 3px; }
-  #app.force-landscape .dc-sp-help-btn { min-width: 19px; height: 19px; font-size: 10px; border-radius: 4px; }
-  #app.force-landscape .dc-sp-tab-btn { padding: 0 5px; font-size: 9.5px; }
-  #app.force-landscape .dc-combat-panel { gap: 4px; }
-  #app.force-landscape .dc-combat-hero { gap: 4px; }
-  #app.force-landscape .dc-ch-box { padding: 3px 4px; border-radius: 7px; gap: 1px; }
-  #app.force-landscape .dc-ch-lbl { font-size: 8.5px; }
-  #app.force-landscape .dc-ch-val { font-size: 12.5px; }
-  #app.force-landscape .dc-combat-panel-grid { gap: 3px; }
-  #app.force-landscape .dc-cbox { padding: 2.5px 5px; font-size: 9px; border-radius: 5px; }
-  #app.force-landscape .dc-cbox b { font-size: 9.5px; }
-  #app.force-landscape .dc-sp-content { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 5px; }
-  #app.force-landscape .dc-radar-svg { max-width: 108px; }
-  #app.force-landscape .dc-sp-bars { border-left: 1px solid rgba(148, 163, 184, 0.2); border-top: none; padding-left: 7px; padding-top: 0; gap: 1.5px; }
-  #app.force-landscape .dc-sp-bar-row { grid-template-columns: 22px minmax(0, 1fr) 14px; gap: 4px; font-size: 9px; line-height: 1.15; }
-  #app.force-landscape .dc-sp-bar-track { height: 3.5px; }
-  #app.force-landscape .dc-sp-bar-val { font-size: 9.5px; }
-  #app.force-landscape .dc-sp-foot { font-size: 9px; padding-top: 0; }
-  #app.force-landscape .dc-gear-row { gap: 4px; }
-  #app.force-landscape .dc-gear-slot { padding: 4px 6px; border-radius: 8px; gap: 5px; }
-  #app.force-landscape .dc-gear-ico { width: 24px; height: 24px; border-radius: 6px; }
-  #app.force-landscape .dc-gear-lbl { font-size: 8.5px; }
-  #app.force-landscape .dc-gear-val { font-size: 10px; }
-  #app.force-landscape .dc-actions { gap: 4px; margin-top: 0; }
-  #app.force-landscape .dc-actions .insp-btn { padding: 3px 6px; font-size: 10px; }
-  #app.force-landscape .dc-sp-help-box { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 9px; padding: 3px 5px; gap: 2px 6px; }
 
   @media (max-width: 780px) {
-    #app:not(.force-landscape) .dc-modal-card { padding: 10px 11px; border-radius: 14px; }
-    #app:not(.force-landscape) .dc-split-row { grid-template-columns: 1fr; gap: 9px; }
-    #app:not(.force-landscape) .dc-portrait-stage { width: 100%; min-height: 168px; max-height: 204px; }
-    #app:not(.force-landscape) .dc-fullbody-svg,
-    #app:not(.force-landscape) .dc-portrait-svg { max-height: 186px; }
-    #app:not(.force-landscape) .dc-name { font-size: 20px; }
-    #app:not(.force-landscape) .dc-switcher { max-width: 170px; }
-    #app:not(.force-landscape) .dc-switch-btn { padding: 3px 9px; font-size: 11px; }
-    #app:not(.force-landscape) .dc-sp-content { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-    #app:not(.force-landscape) .dc-sp-bars { padding-left: 8px; gap: 4px; }
-    #app:not(.force-landscape) .dc-sp-bar-row { grid-template-columns: 28px minmax(0, 1fr) 18px; gap: 5px; font-size: 11px; }
+    .dc-modal-card { padding: 10px 11px; border-radius: 14px; }
+    .dc-split-row { grid-template-columns: 1fr; gap: 9px; }
+    .dc-portrait-stage { width: 100%; min-height: 168px; max-height: 204px; }
+    .dc-fullbody-svg,
+    .dc-portrait-svg { max-height: 186px; }
+    .dc-name { font-size: 20px; }
+    .dc-switcher { max-width: 170px; }
+    .dc-switch-btn { padding: 3px 9px; font-size: 11px; }
+    .dc-sp-content { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+    .dc-sp-bars { padding-left: 8px; gap: 4px; }
+    .dc-sp-bar-row { grid-template-columns: 28px minmax(0, 1fr) 18px; gap: 5px; font-size: 11px; }
   }
   @media (max-width: 460px) {
-    #app:not(.force-landscape) .dc-sp-content { grid-template-columns: 1fr; }
-    #app:not(.force-landscape) .dc-sp-bars { border-left: none; border-top: 1px solid rgba(148, 163, 184, 0.2); padding-left: 0; padding-top: 8px; }
-    #app:not(.force-landscape) .dc-sp-help-box { grid-template-columns: 1fr; }
-    #app:not(.force-landscape) .dc-combat-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-    #app:not(.force-landscape) .dc-ch-val { font-size: 14px; }
-    #app:not(.force-landscape) .dc-gear-row { gap: 6px; }
-    #app:not(.force-landscape) .dc-gear-slot { padding: 7px 9px; border-radius: 12px; gap: 8px; }
-    #app:not(.force-landscape) .dc-gear-ico { width: 32px; height: 32px; }
-    #app:not(.force-landscape) .dc-head-right { gap: 5px; }
-    #app:not(.force-landscape) .dc-switcher { max-width: 124px; }
+    .dc-sp-content { grid-template-columns: 1fr; }
+    .dc-sp-bars { border-left: none; border-top: 1px solid rgba(148, 163, 184, 0.2); padding-left: 0; padding-top: 8px; }
+    .dc-sp-help-box { grid-template-columns: 1fr; }
+    .dc-combat-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+    .dc-ch-val { font-size: 14px; }
+    .dc-gear-row { gap: 6px; }
+    .dc-gear-slot { padding: 7px 9px; border-radius: 12px; gap: 8px; }
+    .dc-gear-ico { width: 32px; height: 32px; }
+    .dc-head-right { gap: 5px; }
+    .dc-switcher { max-width: 124px; }
   }
   @media (max-height: 520px) {
     .dc-modal-card { padding: 8px 12px; }
@@ -1229,7 +1217,7 @@
     overflow: hidden;
   }
   @media (max-width: 460px) {
-    #app:not(.force-landscape) .lb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .lb-card.rare { border-color: #38BDF8; box-shadow: 0 0 16px rgba(56,189,248,0.28); }
   .lb-card.legend { border-color: var(--amber); background: linear-gradient(145deg, #27200A, var(--panel-inset)); box-shadow: 0 0 20px rgba(252,211,77,0.35); }
@@ -1251,15 +1239,6 @@
     display: flex; align-items: center; justify-content: center;
     z-index: 50; padding: 12px; overflow-y: auto; -webkit-overflow-scrolling: touch;
   }
-  #app.force-landscape .tool-btn { padding: 4px 7px; font-size: 11px; }
-  #app.force-landscape #titleOverlay { padding: 6px 12px; }
-  #app.force-landscape .title-box { max-width: 520px; padding: 12px 18px; }
-  #app.force-landscape .vault-logo { width: 48px; height: 48px; font-size: 18px; border-width: 2px; margin-bottom: 6px; }
-  #app.force-landscape .title-box h1 { font-size: 20px; }
-  #app.force-landscape .title-box p { font-size: 11.5px; line-height: 1.35; margin: 6px 0 8px; }
-  #app.force-landscape .feat-pills { gap: 4px; margin-bottom: 10px; }
-  #app.force-landscape .feat-pills span { font-size: 10px; padding: 2px 6px; }
-  #app.force-landscape .start-btn { padding: 9px 14px; font-size: 14px; }
   @media (max-height: 520px) {
     #bottombar { max-height: 40px; padding: 3px 6px; }
     .tool-btn { padding: 4px 7px; font-size: 11px; }
@@ -1441,10 +1420,10 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* PRD v5: Android touch-scroll hardening (scroll directly over content/cards) */
+  /* Android touch-scroll hardening (scroll directly over content/cards) */
   .modal-card,
   .dbg-body,
-  .dw-body,
+  .dc-body,
   .bp-body,
   .cp-body,
   .codex-body,
@@ -1452,7 +1431,9 @@
   .fc-body,
   .pg-room-list,
   .sm-list,
-  .log-box {
+  .log-box,
+  .w-loot-detail,
+  #inspector {
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
@@ -1462,12 +1443,22 @@
   .modal-card * {
     -webkit-user-drag: none;
   }
+  #topbar,
+  #questMini,
+  #fpsRoomStrip,
+  #fpsElevBar,
   .build-grid,
   .tool-group,
+  .dw-toolbar,
   .dw-filter-row,
+  .codex-tabs,
   .cdx-tabs,
   .bp-tabs,
-  .cp-tabs {
+  .cp-tabs,
+  .cp-chart-scroll,
+  .gear-tabs,
+  .w-tabs,
+  .dc-switcher {
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
@@ -1482,7 +1473,62 @@
     -webkit-user-drag: none;
   }
   .modal-backdrop {
-    touch-action: pan-y;
+    touch-action: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Native landscape guard overlay for narrow portrait mobile browsers */
+  #portraitGuard {
+    position: fixed;
+    inset: 0;
+    z-index: 99990;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background:
+      radial-gradient(circle at 50% 42%, rgba(30, 58, 138, 0.45), rgba(6, 10, 18, 0.97)),
+      var(--vault-dots);
+    background-size: 100% 100%, 24px 24px;
+    touch-action: none;
+  }
+  @media (orientation: portrait) and (max-width: 900px) {
+    #portraitGuard { display: flex; }
+  }
+  .pg-guard-card {
+    max-width: 300px;
+    width: 100%;
+    padding: 26px 22px;
+    border-radius: 12px;
+    border: 1.5px solid rgba(252, 211, 77, 0.55);
+    background: rgba(15, 23, 42, 0.95);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72), 0 0 24px rgba(252, 211, 77, 0.12);
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .pg-guard-ico {
+    color: var(--amber);
+    filter: drop-shadow(0 0 12px rgba(252, 211, 77, 0.35));
+    animation: pg-tilt 2.4s ease-in-out infinite;
+  }
+  @keyframes pg-tilt {
+    0%, 20% { transform: rotate(0deg); }
+    50%, 75% { transform: rotate(-90deg); }
+    100% { transform: rotate(0deg); }
+  }
+  .pg-guard-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--amber);
+    letter-spacing: 0.02em;
+  }
+  .pg-guard-sub {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
   }
 
   /* PRD v5: Debug modal extended controls */

@@ -5592,12 +5592,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     });
     host.addEventListener('pointermove', e => {
       if (!dragging || e.pointerId !== activePtr || !fpsState.open) return;
-      const rawDx = e.clientX - lastX;
-      const rawDy = e.clientY - lastY;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
       lastX = e.clientX; lastY = e.clientY;
-      // Remap pointer deltas when #app has CSS rotate(90deg) (.force-landscape)
-      const dx = isRotated ? rawDy : rawDx;
-      const dy = isRotated ? -rawDx : rawDy;
       const sens = 0.0032;
       fpsState.yaw -= dx * sens;
       fpsState.pitch = clamp(fpsState.pitch - dy * sens, -0.78, 0.78);
@@ -5739,8 +5736,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   function renderFPSFrame(dt) {
     if (!elev3dReady() || !fpsState.open || !fpsState.cam) return;
     const host = _fpsHostEl || (_fpsHostEl = document.getElementById('fpsCanvasHost'));
-    // IMPORTANT: use clientWidth/clientHeight (pre-transform local size) instead of getBoundingClientRect()
-    // so CSS rotate(90deg) on #app.force-landscape never swaps aspect ratio or stretches the 3D scene!
+    // Use clientWidth/clientHeight for native viewport sizing without transform distortion
     const rw = Math.max(240, Math.round(host.clientWidth || layout.canvasW || 640));
     const rh = Math.max(160, Math.round(host.clientHeight || layout.canvasH || 360));
     if (elev3d.fpsW !== rw || elev3d.fpsH !== rh) {
@@ -7711,7 +7707,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const doorCount = state.dwellers.filter(d => d.status === 'door').length;
     const da = document.getElementById('doorAlert');
     da.style.display = doorCount > 0 ? 'inline-flex' : 'none';
-    const compactDock = isRotated || (document.getElementById('app')?.clientWidth || window.innerWidth) <= 780;
+    const compactDock = (document.getElementById('app')?.clientWidth || window.innerWidth) <= 780;
     da.title = `${doorCount} 位新幸存者等候接收`;
     da.innerHTML = compactDock
       ? `${vt.icon('door')} 待收 ${doorCount} 人`
@@ -9067,40 +9063,42 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   }
 
   // ==================== INPUT ====================
-  let isRotated = false;
   const getCanvasPos = e => {
-    if (isRotated) {
-      const vw = _appViewportW || window.innerWidth;
-      const topH = document.getElementById('topbar').offsetHeight || 0;
-      return { x: e.clientY, y: (vw - e.clientX) - topH };
-    }
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
-  function setLandscapeMode(enable) {
-    const app = document.getElementById('app');
-    syncViewportVars();
-    isRotated = !!enable;
-    app.classList.toggle('force-landscape', isRotated);
-    const btn = document.getElementById('btnRotate');
-    if (btn) {
-      btn.classList.toggle('active', isRotated);
-      btn.innerHTML = `${vt.icon('rotate')} ${isRotated ? '竖屏' : '横屏'}`;
+  function toggleFullscreenLandscape() {
+    const doc = document;
+    const isFs = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+    if (isFs) {
+      try {
+        const exit = doc.exitFullscreen || doc.webkitExitFullscreen;
+        if (exit) Promise.resolve(exit.call(doc)).catch(() => {});
+      } catch (e) {}
+      try {
+        const sc = screen.orientation;
+        if (sc && sc.unlock) sc.unlock();
+      } catch (e) {}
+      return;
     }
-    if (enable && document.documentElement.requestFullscreen) {
-      // Optional native fullscreen + orientation lock (ignored if blocked)
+    const el = doc.documentElement;
+    const reqFs = el.requestFullscreen || el.webkitRequestFullscreen;
+    const tryLock = () => {
       try {
         const sc = screen.orientation;
         if (sc && sc.lock) sc.lock('landscape').catch(() => {});
       } catch (e) {}
+    };
+    if (reqFs) {
+      try {
+        Promise.resolve(reqFs.call(el)).then(tryLock, tryLock);
+      } catch (e) {
+        tryLock();
+      }
+    } else {
+      tryLock();
     }
-    requestAnimationFrame(() => resize());
-  }
-
-  function autoLandscapeCheck() {
-    const portrait = window.innerHeight > window.innerWidth;
-    setLandscapeMode(portrait);
   }
 
   const activePointers = new Map();
@@ -9626,7 +9624,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const cvs = document.getElementById('worldMapCanvas');
     const board = document.getElementById('worldMapBoard');
     if (!cvs || !board) return false;
-    // Use clientWidth/clientHeight so CSS rotate(90deg) (.force-landscape) never swaps aspect ratio
+    // Use clientWidth/clientHeight for crisp native canvas sizing
     const w = Math.max(200, Math.round(board.clientWidth || 640));
     const h = Math.max(120, Math.round(board.clientHeight || 260));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -9798,18 +9796,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const ptrs = new Map();
     let dragDist = 0, lastPinch = 0, downPos = null;
 
-    const toLocalDelta = (rawDx, rawDy) => isRotated
-      ? { dx: rawDy, dy: -rawDx }
-      : { dx: rawDx, dy: rawDy };
+    const toLocalDelta = (rawDx, rawDy) => ({ dx: rawDx, dy: rawDy });
 
     const toLocalPoint = (clientX, clientY) => {
       const rect = cvs.getBoundingClientRect();
-      if (isRotated) {
-        return {
-          sx: clientY - rect.top,
-          sy: rect.right - clientX
-        };
-      }
       return { sx: clientX - rect.left, sy: clientY - rect.top };
     };
 
@@ -9924,12 +9914,30 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   document.getElementById('btnCollectAll').addEventListener('click', () => { sfx.unlock(); collectAll(); });
   document.getElementById('btnCancelMode').addEventListener('click', () => { buildType = null; pendingBuildCell = null; selectedDwellerId = null; document.getElementById('buildDrawer').classList.remove('show'); updateUI(); });
   document.getElementById('doorAlert').addEventListener('click', () => { const v = state.dwellers.find(d => d.status === 'door'); if (v) acceptVisitor(v); });
-  document.getElementById('btnRotate').addEventListener('click', () => { sfx.click(); userManuallySetOrientation = true; setLandscapeMode(!isRotated); });
+  document.getElementById('btnRotate')?.addEventListener('click', () => { sfx.click(); toggleFullscreenLandscape(); });
   // ==================== PAUSE DRAIN & ONI SCHEDULE MODAL ====================
   let schedBrush = 'eat';
   let schedSelectedDwellerId = null;
+  let schedPaintMode = false;
   let schedPainting = false;
   let lastPaintedKey = '';
+
+  function syncSchedModeUI() {
+    const btn = document.getElementById('btnSchedModeToggle');
+    const body = document.getElementById('schedBody');
+    if (btn) {
+      btn.classList.toggle('active', schedPaintMode);
+      btn.textContent = schedPaintMode ? '涂色模式' : '滚动模式';
+    }
+    if (body) body.classList.toggle('is-paint-mode', schedPaintMode);
+  }
+  document.getElementById('btnSchedModeToggle')?.addEventListener('click', () => {
+    sfx.click();
+    schedPaintMode = !schedPaintMode;
+    schedPainting = false;
+    lastPaintedKey = '';
+    syncSchedModeUI();
+  });
 
   function syncPauseDrainUI() {
     const paused = Boolean(state && state.pauseDrain);
@@ -10109,6 +10117,22 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
     const body = document.getElementById('schedBody');
     if (!body) return;
+    syncSchedModeUI();
+    if (!body.dataset.paintBound) {
+      body.dataset.paintBound = '1';
+      body.addEventListener('pointermove', e => {
+        if (!schedPainting) return;
+        const target = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.sched-cell');
+        if (!target) return;
+        const sid = target.dataset.schedId;
+        const hr = Number(target.dataset.hour);
+        if (!sid || !Number.isFinite(hr)) return;
+        const k = `${sid}:${hr}`;
+        if (k === lastPaintedKey) return;
+        lastPaintedKey = k;
+        paintScheduleCell(sid, hr, target);
+      });
+    }
     body.innerHTML = '';
 
     const wrap = document.createElement('div');
@@ -10170,21 +10194,24 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const meta = SCHEDULE_ACTIVITIES[act] || SCHEDULE_ACTIVITIES.work;
         const cell = document.createElement('div');
         cell.className = 'sched-cell' + (h === clk.hour ? ' now-col' : '');
+        cell.dataset.schedId = sched.id;
         cell.dataset.hour = String(h);
         cell.style.background = meta.bg;
         cell.textContent = meta.short;
         cell.title = `${String(h).padStart(2, '0')}:00 · ${meta.label}`;
         cell.addEventListener('pointerdown', e => {
-          e.preventDefault();
-          schedPainting = true;
-          lastPaintedKey = `${sched.id}:${h}`;
-          paintScheduleCell(sched.id, h, cell);
+          if (schedPaintMode || e.pointerType === 'mouse') {
+            e.preventDefault();
+            schedPainting = true;
+            lastPaintedKey = `${sched.id}:${h}`;
+            paintScheduleCell(sched.id, h, cell);
+          }
         });
-        cell.addEventListener('pointerenter', () => {
-          if (!schedPainting) return;
+        cell.addEventListener('click', () => {
+          if (schedPaintMode) return;
           const k = `${sched.id}:${h}`;
           if (k === lastPaintedKey) return;
-          lastPaintedKey = k;
+          lastPaintedKey = '';
           paintScheduleCell(sched.id, h, cell);
         });
         top.appendChild(cell);
@@ -10857,7 +10884,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     jumpGameToHour((cur + 1) % 24);
   });
 
-  document.getElementById('btnTitleRotate').addEventListener('click', () => { sfx.click(); userManuallySetOrientation = true; setLandscapeMode(!isRotated); });
+  document.getElementById('btnTitleRotate')?.addEventListener('click', () => { sfx.click(); toggleFullscreenLandscape(); });
   document.getElementById('btnSpeed').addEventListener('click', e => {
     speed = speed === 1 ? 2 : speed === 2 ? 3 : speed === 3 ? 0 : 1;
     const btn = e.currentTarget;
@@ -10963,8 +10990,6 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   }
   function handleViewportChange() {
     syncViewportVars();
-    if (window.innerHeight > window.innerWidth && !userManuallySetOrientation) setLandscapeMode(true);
-    else if (window.innerWidth >= window.innerHeight && isRotated) setLandscapeMode(false);
     resize();
     updateUI();
   }
@@ -10980,7 +11005,6 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       handleViewportChange();
     }
   });
-  let userManuallySetOrientation = false;
 
   // ==================== CODEX / 图鉴系统 ====================
   let codexTab = 'weapon';
@@ -11224,26 +11248,52 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   (function wireCodexScrollbar() {
     const grid = document.getElementById('codexGrid');
     const rail = document.getElementById('codexScrollRail');
-    if (!grid || !rail) return;
+    const thumb = document.getElementById('codexScrollThumb');
+    if (!grid || !rail || !thumb) return;
     grid.addEventListener('scroll', updateCodexScrollbar, { passive: true });
     let dragging = false;
-    const jumpTo = e => {
-      const rect = rail.getBoundingClientRect();
-      // Support both normal landscape and CSS-rotated portrait mobile viewports!
-      const frac = document.getElementById('app').classList.contains('force-landscape')
-        ? clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1)
-        : clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+    let activePtrId = null;
+    let grabOffsetY = 0;
+
+    const applyByClientY = clientY => {
       const maxScroll = Math.max(0, grid.scrollHeight - grid.clientHeight);
-      grid.scrollTop = frac * maxScroll;
+      if (maxScroll <= 0) return;
+      const railRect = rail.getBoundingClientRect();
+      const thumbH = thumb.getBoundingClientRect().height || 28;
+      const maxTop = Math.max(1, railRect.height - thumbH - 2);
+      const nextTop = clamp((clientY - railRect.top) - grabOffsetY, 0, maxTop);
+      grid.scrollTop = (nextTop / maxTop) * maxScroll;
       updateCodexScrollbar();
     };
+
     rail.addEventListener('pointerdown', e => {
+      if (e.button && e.button !== 0) return;
+      e.preventDefault();
+      const maxScroll = Math.max(0, grid.scrollHeight - grid.clientHeight);
+      if (maxScroll <= 0) return;
       dragging = true;
+      activePtrId = e.pointerId;
+      const thumbRect = thumb.getBoundingClientRect();
+      const hitThumb = e.clientY >= thumbRect.top && e.clientY <= thumbRect.bottom;
+      if (hitThumb) {
+        // Keep exact grab position inside thumb so dragging never jumps on press
+        grabOffsetY = e.clientY - thumbRect.top;
+      } else {
+        // Tapping track centers the thumb around the touch point and drags smoothly from there
+        grabOffsetY = thumbRect.height * 0.5;
+        applyByClientY(e.clientY);
+      }
       try { rail.setPointerCapture(e.pointerId); } catch (err) {}
-      jumpTo(e);
     });
-    rail.addEventListener('pointermove', e => { if (dragging) jumpTo(e); });
-    const stop = () => { dragging = false; };
+    rail.addEventListener('pointermove', e => {
+      if (!dragging || e.pointerId !== activePtrId) return;
+      applyByClientY(e.clientY);
+    });
+    const stop = e => {
+      if (activePtrId !== null && e.pointerId !== activePtrId) return;
+      dragging = false;
+      activePtrId = null;
+    };
     rail.addEventListener('pointerup', stop);
     rail.addEventListener('pointercancel', stop);
   })();
@@ -11490,7 +11540,6 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
   function bootNow() {
     if (!loadGame()) createInitialState();
-    autoLandscapeCheck();
     ensureEllenInVault();
     ensureSeeleInVault();
     ensureDarkSeeleInVault();
