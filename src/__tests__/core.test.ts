@@ -37,6 +37,10 @@ import {
   getCombatStats,
   getDataCenterComputePerHour,
   getDinerRawFoodRatio,
+  getDoorDefenseSummary,
+  getDoorMaxWeaponSlots,
+  getDoorMountedWeapons,
+  getDoorTurretWeaponStats,
   getDwellerMealFood,
   getDwellerWaterDrainPerHour,
   getFarmRawFoodPerHour,
@@ -45,11 +49,14 @@ import {
   getRoomPowerDrainPerHour,
   getRoomProdPerHour,
   getRoomProductionRate,
+  getRoomUpgradeCost,
+  getRoomWaterDrainPerHour,
   getScrapYieldForGear,
   getStorageSpoilageRate,
   getTypeCounterMult,
   getWeaponAmmoKind,
   getWorkshopMissingCostInfo,
+  isRoomAutoCutOff,
   isRoomPowered,
   resolveOfflineProgress,
   resolvePowerLoadShedding,
@@ -202,9 +209,15 @@ describe('Core gameplay rules', () => {
   it('excludes downed dwellers from room production rate', () => {
     const s = makeSampleState();
     const powerRoom = s.rooms[1];
-    expect(getRoomProductionRate(powerRoom, s.dwellers)).toBeGreaterThan(0);
+    const dinerRoom = s.rooms[2];
+    const staffedRate = getRoomProductionRate(powerRoom, s.dwellers);
+    expect(staffedRate).toBeGreaterThan(0.45);
     s.dwellers[0].downed = true;
-    expect(getRoomProductionRate(powerRoom, s.dwellers)).toBe(0);
+    // Power falls back to unmanned auto-base (0.45) with zero worker bonus
+    expect(getRoomProductionRate(powerRoom, s.dwellers)).toBeCloseTo(0.45, 5);
+    // Worker-only room (diner) drops to 0 when its dweller is downed
+    s.dwellers[0].roomId = dinerRoom.id;
+    expect(getRoomProductionRate(dinerRoom, s.dwellers)).toBe(0);
   });
 
   it('scales incident difficulty and can spawn elite raiders on day 4+', () => {
@@ -736,9 +749,10 @@ describe('Hardcore survival resource system', () => {
     expect(getRoomPowerDrainPerHour({ ...r1, manualOff: true }, 2)).toBe(0);
     // Width merge discount: 2 cells < 2x 1 cell
     expect(getRoomPowerDrainPerHour({ ...r1, width: 2 }, 1)).toBeLessThan(d1 * 2);
-    // Water plant full-pressure halving
+    // Water plant full-storage auto-breaker shutoff (0.0/h)
     const wp = { ...r1, type: 'water' };
-    expect(getRoomPowerDrainPerHour(wp, 1, { waterFull: true })).toBeCloseTo(getRoomPowerDrainPerHour(wp, 1) * 0.5, 5);
+    expect(getRoomPowerDrainPerHour(wp, 0)).toBeGreaterThan(0);
+    expect(getRoomPowerDrainPerHour(wp, 1, { waterFull: true })).toBe(0);
   });
 
   it('enforces tiered power load-shedding hysteresis and power plant cold start', () => {
@@ -821,7 +835,10 @@ describe('Hardcore survival resource system', () => {
     s.power = 120;
     s.food = 80;
     s.water = 45;
-    // Remove workers so net flow is strictly negative
+    // Add an auto-running farm and switch power plant breaker off so net power/food/water are strictly negative
+    s.rooms[1].manualOff = true;
+    s.rooms.push({ id: 4, type: 'farm', row: 1, col: 4, width: 1, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null, mode: 'growing', wilted: false });
+    // Remove workers from diner so food net flow is strictly negative
     s.dwellers = s.dwellers.filter(d => d.status === 'vault').map(d => ({ ...d, roomId: s.rooms[0].id, homeRoomId: s.rooms[0].id }));
     const nowMs = s.lastSaveTime! + OFFLINE_MAX_SEC * 1000;
     const report = resolveOfflineProgress(s, nowMs, createSeededRng(7));
@@ -1336,6 +1353,212 @@ describe('Vault Spatial Layout Redesign (Shifted Elevator, 3-Cell Door, Forecour
     expect(legacySlot.dir).toBe(1);
   });
 });
+
+describe('Auto-Breaker Power Management, Automatic Hydroponic Farm & Usage-Gated Bathhouse', () => {
+  it('cuts power & water drain to zero when rooms have no workers or zero active output', () => {
+    const base = { row: 1, col: 0, width: 1, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null };
+    const dc = { ...base, id: 1, type: 'datacenter' };
+    const mn = { ...base, id: 2, type: 'mining', mode: 'full' };
+    const ws = { ...base, id: 3, type: 'workshop', mode: 'normal', craftActive: false };
+    const rc = { ...base, id: 4, type: 'recycling', mode: 'auto' };
+    const sci = { ...base, id: 5, type: 'science' };
+    const gym = { ...base, id: 6, type: 'gym' };
+    const qtr = { ...base, id: 7, type: 'quarters' };
+    const stg = { ...base, id: 8, type: 'storage' };
+
+    for (const room of [dc, mn, ws, rc, sci, gym, qtr, stg]) {
+      expect(isRoomAutoCutOff(room, 0)).toBe(true);
+      expect(getRoomPowerDrainPerHour(room, 0)).toBe(0);
+      expect(getRoomWaterDrainPerHour(room, 0, true)).toBe(0);
+      expect(isRoomPowered(room, 0, 0)).toBe(false);
+    }
+
+    // Data center & mining resume power when workers are present and output capacity exists
+    expect(isRoomAutoCutOff(dc, 1)).toBe(false);
+    expect(getRoomPowerDrainPerHour(dc, 1)).toBeGreaterThan(0);
+    expect(getRoomWaterDrainPerHour(dc, 1, true)).toBeGreaterThan(0);
+    // Full compute storage auto-cuts datacenter
+    expect(isRoomAutoCutOff(dc, 1, { computeFull: true })).toBe(true);
+    expect(getRoomPowerDrainPerHour(dc, 1, { computeFull: true })).toBe(0);
+
+    expect(isRoomAutoCutOff(mn, 1)).toBe(false);
+    expect(getRoomPowerDrainPerHour(mn, 1)).toBeGreaterThan(0);
+
+    // Jammed recycling & non-crafting workshop auto-cut even if someone stands inside
+    expect(getRoomPowerDrainPerHour({ ...rc, mode: 'jam' }, 1)).toBe(0);
+    expect(getRoomPowerDrainPerHour(ws, 1, { craftCanRun: false })).toBe(0);
+    expect(getRoomPowerDrainPerHour({ ...ws, craftActive: true }, 1, { craftCanRun: false })).toBeGreaterThan(0);
+  });
+
+  it('runs vertical hydroponic farm automatically without workers and consumes water & power', () => {
+    const farm = { id: 50, type: 'farm', row: 1, col: 5, width: 1, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null, mode: 'growing', wilted: false };
+
+    // Unmanned growing farm auto-produces rawFood and consumes water & power
+    expect(isRoomAutoCutOff(farm, 0)).toBe(false);
+    expect(isRoomPowered(farm, 0, 0)).toBe(true);
+    expect(getFarmRawFoodPerHour(farm, [])).toBeGreaterThan(1.0);
+    expect(getRoomPowerDrainPerHour(farm, 0)).toBeGreaterThan(0);
+    expect(getRoomWaterDrainPerHour(farm, 0, true)).toBeGreaterThan(0);
+
+    // Optional worker bonus increases output above unmanned baseline
+    const worker = { ...makeSampleState().dwellers[0], id: 51, roomId: 50, status: 'vault' as const, downed: false, detained: false };
+    expect(getFarmRawFoodPerHour(farm, [worker])).toBeGreaterThan(getFarmRawFoodPerHour(farm, []));
+
+    // Wilted, out-of-water, or full-storage farm auto-cuts power and water
+    expect(getRoomPowerDrainPerHour({ ...farm, wilted: true }, 0)).toBe(0);
+    expect(getRoomWaterDrainPerHour({ ...farm, wilted: true }, 0, true)).toBe(0);
+    expect(getRoomPowerDrainPerHour(farm, 0, { waterZero: true })).toBe(0);
+    expect(getRoomPowerDrainPerHour(farm, 0, { rawFoodFull: true })).toBe(0);
+
+    // Offline settlement also accumulates rawFood from unmanned farm
+    const s = makeSampleState();
+    s.pauseDrain = true;
+    s.materials = { rawFood: 0, ammo9mm: 0, ammo556: 0, computeUnit: 0, scrapMetal: 0, recycledPlastic: 0, wasteScrap: 0 };
+    s.rooms.push(farm);
+    s.lastSaveTime = Date.now() - 3600 * 1000;
+    const report = resolveOfflineProgress(s, Date.now());
+    expect(report).not.toBeNull();
+    expect(s.materials.rawFood).toBeGreaterThan(0);
+  });
+
+  it('powers public bathhouse only when actively used or sanitizing', () => {
+    const bath = { id: 60, type: 'bathhouse', row: 2, col: 4, width: 1, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null, mode: 'open', hygiene: 100 };
+
+    // Empty bathhouse draws 0 power and 0 water
+    expect(isRoomAutoCutOff(bath, 0, { occupants: 0 })).toBe(true);
+    expect(getRoomPowerDrainPerHour(bath, 0, { occupants: 0 })).toBe(0);
+    expect(getRoomWaterDrainPerHour(bath, 0, true, { occupants: 0 })).toBe(0);
+
+    // Occupied bathhouse turns power and water on
+    expect(isRoomAutoCutOff(bath, 0, { occupants: 1 })).toBe(false);
+    expect(getRoomPowerDrainPerHour(bath, 0, { occupants: 1 })).toBeGreaterThan(0);
+    expect(getRoomWaterDrainPerHour(bath, 0, true, { occupants: 1 })).toBeGreaterThan(0);
+
+    // Sanitizing dirty bathhouse draws power until hygiene reaches 100
+    expect(isRoomAutoCutOff({ ...bath, mode: 'clean', hygiene: 60 }, 0, { occupants: 0 })).toBe(false);
+    expect(getRoomPowerDrainPerHour({ ...bath, mode: 'clean', hygiene: 60 }, 0, { occupants: 0 })).toBeGreaterThan(0);
+
+    // 24h profile charges bathhouse power only on bathe hours (default 20:00)
+    const s = makeSampleState();
+    s.schedules = createDefaultSchedules();
+    s.rooms.push(bath);
+    s.dwellers = [
+      { ...s.dwellers[0], id: 70, roomId: s.rooms[1].id, homeRoomId: s.rooms[1].id, scheduleId: 'default' },
+    ];
+    const prof = computeHourlyResourceProfile(s);
+    // At 12:00 (work), only diner (idle=0), power (0), and bathhouse (empty=0) -> 0 power drain
+    expect(prof.hours[12].powerDrain).toBe(0);
+    // At 20:00 (bathe), dweller uses bathhouse -> positive power & water drain
+    expect(prof.hours[20].bathingCount).toBe(1);
+    expect(prof.hours[20].powerDrain).toBeGreaterThan(0);
+  });
+});
+
+describe('Vault Door Automated Defense & Farm-Style Power/Water Plants', () => {
+  it('supports weapon-dependent auto-defense attributes, Lv.3 dual-weapon slots, and upgrade costs', () => {
+    const doorLv1 = { id: 1, type: 'door', row: 0, col: 1, width: 3, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null, doorWeapons: ['pistol', 'laser'] };
+    const doorLv2 = { ...doorLv1, level: 2 };
+    const doorLv3 = { ...doorLv1, level: 3, doorWeapons: ['laser', 'seele_scythe'] };
+
+    // Lv.1 & Lv.2 allow 1 weapon slot; Lv.3 unlocks dual weapons
+    expect(getDoorMaxWeaponSlots(doorLv1)).toBe(1);
+    expect(getDoorMaxWeaponSlots(doorLv2)).toBe(1);
+    expect(getDoorMaxWeaponSlots(doorLv3)).toBe(2);
+    expect(getDoorMountedWeapons(doorLv1)).toEqual(['pistol']);
+    expect(getDoorMountedWeapons({ ...doorLv3, doorWeapons: ['fist', 'plasma'] })).toEqual(['plasma']);
+    expect(getDoorMountedWeapons(doorLv3)).toEqual(['laser', 'seele_scythe']);
+
+    // Upgrade costs: Lv.2 = 240, Lv.3 = 520, Lv.3 -> null
+    expect(getRoomUpgradeCost(doorLv1)).toBe(240);
+    expect(getRoomUpgradeCost(doorLv2)).toBe(520);
+    expect(getRoomUpgradeCost(doorLv3)).toBeNull();
+
+    // Attack attributes derive strictly from mounted weapons
+    const pistolStats = getDoorTurretWeaponStats('pistol');
+    const laserStats = getDoorTurretWeaponStats('laser');
+    const scytheStats = getDoorTurretWeaponStats('seele_scythe');
+    expect(pistolStats.atk).toBe(6);
+    expect(pistolStats.atkType).toBe('物理');
+    expect(pistolStats.ammoKind).toBe('ammo9mm');
+    expect(laserStats.atk).toBe(14);
+    expect(laserStats.atkType).toBe('能量');
+    expect(laserStats.ammoKind).toBeNull();
+    expect(scytheStats.atk).toBe(24);
+    expect(scytheStats.atkType).toBe('量子');
+    expect(scytheStats.rangeType).toBe('近战');
+
+    const dualSum = getDoorDefenseSummary(doorLv3, { ammo9mm: 0, ammo556: 0 }, 'raider');
+    expect(dualSum.mountedCount).toBe(2);
+    expect(dualSum.totalAtk).toBe(14 + 24);
+    expect(dualSum.atkTypes).toEqual(['能量', '量子']);
+    expect(dualSum.combinedDps).toBeGreaterThan(laserStats.baseDps + scytheStats.baseDps);
+  });
+
+  it('keeps Vault Door at 0.0/h idle standby and draws exact full rated load when attacking', () => {
+    const door = { id: 1, type: 'door', row: 0, col: 1, width: 3, level: 3, progress: 0, ready: false, rushRisk: 0, incident: null, doorWeapons: ['pistol', 'laser'] };
+    // Idle: 0.0/h
+    expect(isRoomAutoCutOff(door, 0)).toBe(true);
+    expect(getRoomPowerDrainPerHour(door, 0)).toBe(0);
+
+    // Attacking without weapons or without electricity: 0.0/h
+    const raid = { type: 'raider' as const, hp: 120, maxHp: 120 };
+    expect(isRoomAutoCutOff({ ...door, doorWeapons: [], incident: raid }, 0)).toBe(true);
+    expect(getRoomPowerDrainPerHour({ ...door, doorWeapons: [], incident: raid }, 0)).toBe(0);
+    expect(isRoomAutoCutOff({ ...door, incident: raid }, 0, { powerZero: true })).toBe(true);
+    expect(getRoomPowerDrainPerHour({ ...door, incident: raid }, 0, { powerZero: true })).toBe(0);
+
+    // Attacking with mounted weapon & power online: exact full rated load (Lv.3 3.8/cell * 2.65 widthMult = 10.07/h, no 1.25x extra surge)
+    const activeDoor = { ...door, incident: raid };
+    expect(isRoomAutoCutOff(activeDoor, 0)).toBe(false);
+    expect(isRoomPowered(activeDoor, 3, 0)).toBe(true);
+    expect(getRoomPowerDrainPerHour(activeDoor, 0)).toBeCloseTo(3.8 * 2.65, 5);
+  });
+
+  it('runs Power and Water plants automatically like Farm and auto-cuts on full storage or blackout', () => {
+    const powerRm = { id: 2, type: 'power', row: 1, col: 1, width: 2, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null };
+    const waterRm = { id: 3, type: 'water', row: 1, col: 3, width: 2, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null };
+    const worker = { ...makeSampleState().dwellers[0], id: 88, status: 'vault' as const, downed: false, detained: false };
+
+    // Unmanned auto-production > 0, and assigned workers boost output further
+    expect(isRoomAutoCutOff(powerRm, 0)).toBe(false);
+    expect(isRoomPowered(powerRm, 3, 0)).toBe(true);
+    expect(getRoomProductionRate(powerRm, [])).toBeGreaterThan(0);
+    expect(getRoomProdPerHour(powerRm, [])).toBeGreaterThan(0);
+    expect(getRoomProdPerHour(powerRm, [{ ...worker, roomId: 2 }])).toBeGreaterThan(getRoomProdPerHour(powerRm, []));
+
+    expect(isRoomAutoCutOff(waterRm, 0)).toBe(false);
+    expect(isRoomPowered(waterRm, 0, 0)).toBe(true);
+    expect(getRoomProductionRate(waterRm, [])).toBeGreaterThan(0);
+    expect(getRoomProdPerHour(waterRm, [])).toBeGreaterThan(0);
+    expect(getRoomProdPerHour(waterRm, [{ ...worker, roomId: 3 }])).toBeGreaterThan(getRoomProdPerHour(waterRm, []));
+    expect(getRoomPowerDrainPerHour(waterRm, 0)).toBeGreaterThan(0);
+
+    // Full storage / powerZero cuts power cleanly to 0
+    expect(isRoomAutoCutOff(powerRm, 1, { powerFull: true })).toBe(true);
+    expect(isRoomPowered(powerRm, 0, 1, { powerFull: true })).toBe(false);
+    expect(isRoomAutoCutOff(waterRm, 1, { waterFull: true })).toBe(true);
+    expect(getRoomPowerDrainPerHour(waterRm, 1, { waterFull: true })).toBe(0);
+    expect(getRoomPowerDrainPerHour(waterRm, 1, { powerZero: true })).toBe(0);
+
+    // Offline settlement produces power & water with zero workers
+    const s = makeSampleState();
+    s.pauseDrain = true;
+    s.power = 10;
+    s.water = 10;
+    s.rooms = [
+      { id: 1, type: 'door', row: 0, col: 1, width: 3, level: 1, progress: 0, ready: false, rushRisk: 0, incident: null, doorWeapons: ['pistol'] },
+      powerRm,
+      waterRm,
+    ];
+    s.dwellers = [];
+    s.lastSaveTime = Date.now() - 3600 * 1000;
+    const report = resolveOfflineProgress(s, Date.now());
+    expect(report).not.toBeNull();
+    expect(s.power).toBeGreaterThan(10);
+    expect(s.water).toBeGreaterThan(10);
+  });
+});
+
 
 
 

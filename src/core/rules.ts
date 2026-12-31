@@ -2,6 +2,7 @@ import {
   DINER_EFFICIENCY_BY_LEVEL,
   DW_CONSUMPTION,
   EXPANSION_CONFIG,
+  FORECOURT_CONFIG,
   HARDCORE_LEVEL_PROD_MULT,
   HARDCORE_ROOM_ENERGY,
   HARDCORE_ROOM_WATER_IND,
@@ -38,6 +39,9 @@ import { defaultRng, type Rng } from './rng';
 import type {
   DamageType,
   DwellerState,
+  ForecourtAutoItemKey,
+  ForecourtState,
+  ForecourtZoneId,
   GameState,
   IncidentType,
   InventoryMaterials,
@@ -66,6 +70,149 @@ const EXTRA_WEAPON_COMBAT_META: Record<string, { rangeType: WeaponRangeType; bas
   dark_seele_claw: { rangeType: '近战', baseAtkSpeed: 1.25 },
   logic_reason: { rangeType: '远程', baseAtkSpeed: 1.40 },
 };
+
+const EXTRA_TURRET_WEAPONS: Record<string, {
+  id: string;
+  name: string;
+  dmg: number;
+  atkType: DamageType;
+  rangeType: WeaponRangeType;
+  baseAtkSpeed: number;
+  crit: number;
+  cdmg: number;
+  icon: string;
+  rarity: 'common' | 'rare' | 'legend';
+}> = {
+  dark_seele_claw: {
+    id: 'dark_seele_claw',
+    name: '彼岸猩红爪',
+    dmg: 26,
+    atkType: '量子',
+    rangeType: '近战',
+    baseAtkSpeed: 1.25,
+    crit: 28,
+    cdmg: 75,
+    icon: '🩸',
+    rarity: 'legend',
+  },
+  logic_reason: {
+    id: 'logic_reason',
+    name: '「逻辑与理性」',
+    dmg: 25,
+    atkType: '能量',
+    rangeType: '远程',
+    baseAtkSpeed: 1.20,
+    crit: 24,
+    cdmg: 72,
+    icon: '🔫',
+    rarity: 'legend',
+  },
+};
+
+export function getDoorMaxWeaponSlots(room: Pick<RoomState, 'level'> | null | undefined): number {
+  const lv = Math.max(1, Math.min(3, Math.round(room?.level || 1)));
+  return lv >= 3 ? 2 : 1;
+}
+
+export function getDoorMountedWeapons(room: Pick<RoomState, 'level' | 'doorWeapons'> | null | undefined): string[] {
+  if (!room || !Array.isArray(room.doorWeapons)) return [];
+  const maxSlots = getDoorMaxWeaponSlots(room);
+  return room.doorWeapons.filter(id => typeof id === 'string' && id.length > 0 && id !== 'fist').slice(0, maxSlots);
+}
+
+export function getDoorTurretWeaponStats(weaponOrId: string | {
+  id: string;
+  name: string;
+  dmg: number;
+  atkType?: DamageType;
+  rangeType?: WeaponRangeType;
+  baseAtkSpeed?: number;
+  crit?: number;
+  cdmg?: number;
+  icon?: string;
+  rarity?: 'common' | 'rare' | 'legend';
+}) {
+  const w = typeof weaponOrId === 'string'
+    ? (WEAPONS.find(x => x.id === weaponOrId) ?? EXTRA_TURRET_WEAPONS[weaponOrId] ?? WEAPONS[3])
+    : weaponOrId;
+  const atk = Math.max(1, Math.round(w.dmg || 3));
+  const atkType: DamageType = w.atkType || '物理';
+  const extraMeta = EXTRA_WEAPON_COMBAT_META[w.id];
+  const rangeType: WeaponRangeType = w.rangeType ?? extraMeta?.rangeType ?? '远程';
+  const atkSpeed = Math.round(Math.max(0.25, w.baseAtkSpeed ?? extraMeta?.baseAtkSpeed ?? 1.0) * 100) / 100;
+  const critRate = Math.min(75, Math.max(0, Math.round(w.crit || 0)));
+  const critDmg = Math.round(150 + (w.cdmg || 0));
+  const ammoKind = WEAPON_AMMO_KIND[w.id] ?? null;
+  const expectedCritMult = 1 + (critRate / 100) * ((critDmg - 100) / 100);
+  const baseDps = atk * atkSpeed * expectedCritMult;
+  return {
+    id: w.id,
+    name: w.name,
+    icon: w.icon || '🔫',
+    rarity: w.rarity || 'common',
+    atk,
+    atkType,
+    rangeType,
+    atkSpeed,
+    critRate,
+    critDmg,
+    ammoKind,
+    expectedCritMult,
+    baseDps,
+  };
+}
+
+export function getDoorDefenseSummary(
+  room: RoomState | null | undefined,
+  materials?: Partial<InventoryMaterials> | null,
+  incidentType?: IncidentType | string | null,
+) {
+  const maxSlots = getDoorMaxWeaponSlots(room);
+  const mountedIds = getDoorMountedWeapons(room);
+  const mat = materials || {};
+  const slots = mountedIds.map((wid, slotIndex) => {
+    const stats = getDoorTurretWeaponStats(wid);
+    const ammoAvailable = stats.ammoKind ? Number(mat[stats.ammoKind] ?? 0) >= 1 : true;
+    const ammoMult = ammoAvailable ? 1.0 : PHASE3_CONFIG.noAmmoDamageMult;
+    const counterMult = incidentType ? getTypeCounterMult(stats.atkType, incidentType) : 1.0;
+    const effectiveDps = stats.baseDps * ammoMult * counterMult;
+    return {
+      slotIndex,
+      ...stats,
+      ammoAvailable,
+      ammoMult,
+      counterMult,
+      effectiveDps,
+    };
+  });
+  const totalAtk = slots.reduce((s, x) => s + x.atk, 0);
+  const combinedDps = slots.reduce((s, x) => s + x.effectiveDps, 0);
+  const atkTypes = [...new Set(slots.map(x => x.atkType))];
+  const fullLoadPower = room
+    ? getRoomPowerDrainPerHour({ ...room, manualOff: false, incident: room.incident || { type: 'raider', hp: 1, maxHp: 1 }, doorWeapons: mountedIds.length ? mountedIds : ['pistol'] }, 0)
+    : 0;
+  return {
+    maxSlots,
+    mountedIds,
+    mountedCount: mountedIds.length,
+    slots,
+    totalAtk,
+    combinedDps,
+    atkTypes,
+    fullLoadPower,
+  };
+}
+
+export function getRoomUpgradeCost(room: Pick<RoomState, 'type' | 'width' | 'level'> | null | undefined): number | null {
+  if (!room || room.type === 'elevator' || (room.level || 1) >= 3) return null;
+  const nextLv = (room.level || 1) + 1;
+  if (room.type === 'door') {
+    return EXPANSION_CONFIG.doorUpgradeCostByLevel[nextLv] ?? null;
+  }
+  const cfg = ROOM_TYPES[room.type];
+  if (!cfg) return null;
+  return Math.round(cfg.cost * (room.width || 1) * (room.level === 1 ? 1.4 : 2.3));
+}
 
 export function getCombatStats(d: DwellerState) {
   const w = getWeapon(d.weapon);
@@ -118,10 +265,108 @@ export function getRoomPriority(type: string): PowerPriority {
   return HARDCORE_ROOM_ENERGY[type]?.priority ?? 2;
 }
 
-export function isRoomPowered(room: RoomState, shedLevel: 0 | 1 | 2 | 3): boolean {
+export interface RoomPowerContext {
+  powerFull?: boolean;
+  powerZero?: boolean;
+  waterFull?: boolean;
+  waterZero?: boolean;
+  rawFoodFull?: boolean;
+  computeFull?: boolean;
+  craftCanRun?: boolean;
+  occupants?: number;
+  prisoners?: number;
+}
+
+/**
+ * Determines whether a room automatically cuts power (auto-breaker) because
+ * it has no active workers and no active production/usage.
+ * Manual breaker (room.manualOff) is tracked separately so automatic wake-ups remain intact.
+ */
+export function isRoomAutoCutOff(
+  room: RoomState,
+  activeWorkerCount: number,
+  opts?: RoomPowerContext,
+): boolean {
   if (room.manualOff) return false;
-  if (room.type === 'power') return true; // Power plants support cold-start
-  return getRoomPriority(room.type) <= (3 - shedLevel);
+
+  if (room.type === 'door') {
+    if (!room.incident) return true;
+    if (opts?.powerZero) return true;
+    return getDoorMountedWeapons(room).length <= 0;
+  }
+
+  if (room.incident) return false;
+  if (room.type === 'power') return Boolean(opts?.powerFull);
+  if (room.type === 'water') {
+    if (opts?.powerZero || opts?.waterFull) return true;
+    return false;
+  }
+
+  const workers = Math.max(0, activeWorkerCount || 0);
+  const occupants = Math.max(workers, opts?.occupants ?? workers);
+
+  if (room.type === 'farm') {
+    if (room.mode === 'sanitize') return false;
+    if (room.wilted || opts?.waterZero || opts?.rawFoodFull) return true;
+    return false;
+  }
+
+  if (room.type === 'bathhouse') {
+    if (room.mode === 'clean' && (room.hygiene ?? 100) < 100) return false;
+    return occupants <= 0;
+  }
+
+  if (room.type === 'prison') {
+    const prisoners = Math.max(0, opts?.prisoners ?? 0);
+    return workers <= 0 && occupants <= 0 && prisoners <= 0;
+  }
+
+  if (room.type === 'quarters' || room.type === 'storage' || room.type === 'elevator') {
+    return occupants <= 0;
+  }
+
+  if (room.type === 'armory') {
+    return workers <= 0 && room.mode !== 'alert';
+  }
+
+  if (room.type === 'datacenter') {
+    return workers <= 0 || Boolean(opts?.computeFull);
+  }
+
+  if (room.type === 'mining') {
+    return workers <= 0;
+  }
+
+  if (room.type === 'recycling') {
+    return workers <= 0 || room.mode === 'jam';
+  }
+
+  if (room.type === 'workshop') {
+    if (workers <= 0) return true;
+    if (opts?.craftCanRun === false && !room.craftActive) return true;
+    return false;
+  }
+
+  if (room.type === 'medbay' || room.type === 'science') {
+    return workers <= 0 || Boolean(room.ready);
+  }
+
+  return workers <= 0;
+}
+
+export function isRoomPowered(
+  room: RoomState,
+  shedLevel: 0 | 1 | 2 | 3,
+  activeWorkerCount?: number,
+  opts?: RoomPowerContext,
+): boolean {
+  if (room.manualOff) return false;
+  if (room.type === 'power') return !opts?.powerFull; // Power plants support cold-start
+  if (getRoomPriority(room.type) > (3 - shedLevel)) return false;
+  if (typeof activeWorkerCount === 'number' && isRoomAutoCutOff(room, activeWorkerCount, opts)) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -164,17 +409,17 @@ export function resolvePowerLoadShedding(
 export function getRoomPowerDrainPerHour(
   room: RoomState,
   activeWorkerCount: number,
-  opts?: { waterFull?: boolean },
+  opts?: RoomPowerContext,
 ): number {
   if (room.manualOff) return 0;
+  if (isRoomAutoCutOff(room, activeWorkerCount, opts)) return 0;
   const cfg = HARDCORE_ROOM_ENERGY[room.type];
   if (!cfg) return 0;
   const lvIdx = Math.max(0, Math.min(2, (room.level || 1) - 1));
   const widthMult = HARDCORE_WIDTH_DRAIN_MULT[room.width] ?? room.width;
-  const stateMult = room.incident ? 1.25 : (activeWorkerCount > 0 ? 1.0 : cfg.standbyMult);
+  const stateMult = (room.incident && room.type !== 'door') ? 1.25 : 1.0;
   const strataMult = getRoomStrataPowerMult(room.row || 1);
   let total = cfg.perCell[lvIdx] * widthMult * stateMult * strataMult;
-  if (room.type === 'water' && opts?.waterFull) total *= 0.5;
   if (room.type === 'prison' && room.mode === 'lockdown') total *= EXPANSION_CONFIG.prisonLockdownPowerMult;
   if (room.type === 'workshop' && room.mode === 'overdrive') total *= PHASE3_CONFIG.workshopOverdrivePowerMult;
   if (room.type === 'mining' && room.mode === 'overheat') total *= PHASE3_CONFIG.miningOverheatPowerMult;
@@ -185,8 +430,10 @@ export function getRoomWaterDrainPerHour(
   room: RoomState,
   activeWorkerCount: number,
   hasPower: boolean,
+  opts?: RoomPowerContext,
 ): number {
-  if (room.manualOff || !hasPower || activeWorkerCount <= 0) return 0;
+  if (room.manualOff || !hasPower) return 0;
+  if (isRoomAutoCutOff(room, activeWorkerCount, opts)) return 0;
   const perCell = HARDCORE_ROOM_WATER_IND[room.type] ?? 0;
   if (perCell <= 0) return 0;
   const widthMult = HARDCORE_WIDTH_DRAIN_MULT[room.width] ?? room.width;
@@ -311,13 +558,16 @@ export function getRoomProductionRate(
 ): number {
   const cfg = ROOM_TYPES[room.type];
   if (!cfg || !cfg.baseTime) return 0;
-  // Downed dwellers do not contribute to room production
-  const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id && !d.downed);
-  if (!workers.length) return 0;
+  // Downed or detained dwellers do not contribute to room production
+  const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id && !d.downed && !d.detained);
+  const isAutoStream = room.type === 'power' || room.type === 'water';
+  if (!workers.length && !isAutoStream) return 0;
   const statSum = workers.reduce((s, d) => s + effStat(d, cfg.stat), 0);
   const petBonus = workers.reduce((s, d) => s + (getPet(d.pet).prod || 0) + (getOther(d.other).prod || 0), 0);
-  const starveAvg = workers.reduce((s, d) => s + getDwellerStarvationRateMult(d), 0) / workers.length;
-  const routineMult = opts?.routineMult ?? 1;
+  const starveAvg = workers.length
+    ? workers.reduce((s, d) => s + getDwellerStarvationRateMult(d), 0) / workers.length
+    : 1;
+  const routineMult = workers.length ? (opts?.routineMult ?? 1) : 1;
   const extraMult = opts?.extraMult ?? 1;
   if (room.type === 'power' || room.type === 'water' || room.type === 'diner') {
     return (0.45 + statSum * 0.035 + (room.level - 1) * 0.12) * routineMult * (1 + petBonus) * starveAvg * extraMult;
@@ -399,7 +649,12 @@ export function backfillCodex(state: GameState): void {
     if (!list.includes(id)) list.push(id);
   };
 
-  for (const r of state.rooms || []) add(cdx.room, r.type);
+  for (const r of state.rooms || []) {
+    add(cdx.room, r.type);
+    if (Array.isArray(r.doorWeapons)) {
+      for (const wid of r.doorWeapons) add(cdx.weapon, wid);
+    }
+  }
   for (const d of state.dwellers || []) {
     add(cdx.weapon, d.weapon);
     add(cdx.outfit, d.outfit);
@@ -512,9 +767,16 @@ export function resolveOfflineProgress(
         : 0;
       if (r.type === 'power' || r.type === 'water' || r.type === 'diner') {
         r.ready = false;
-        const p = getRoomProdPerHour(r, state.dwellers);
-        if (cfg.produces === 'power' || cfg.produces === 'food' || cfg.produces === 'water') {
-          prodPerHour[cfg.produces] += p * avgWorkFrac;
+        if (r.manualOff) continue;
+        if (r.type === 'power' || r.type === 'water') {
+          const mannedWorkers = workers.map(d => ({ ...d, roomId: r.id }));
+          const mannedProd = workers.length ? getRoomProdPerHour(r, mannedWorkers) : 0;
+          const autoProd = getRoomProdPerHour(r, []);
+          const key = cfg.produces as 'power' | 'water';
+          prodPerHour[key] += mannedProd * avgWorkFrac + autoProd * (1 - avgWorkFrac);
+        } else {
+          const p = getRoomProdPerHour(r, state.dwellers);
+          prodPerHour.food += p * avgWorkFrac;
         }
       } else if (cfg.produces && cfg.baseTime) {
         const rate = getRoomProductionRate(r, state.dwellers);
@@ -534,10 +796,33 @@ export function resolveOfflineProgress(
         }
       }
       if (!r.manualOff) {
-        const activeP = getRoomPowerDrainPerHour(r, 1);
-        const standbyP = getRoomPowerDrainPerHour(r, 0);
-        drainPerHour.power += activeP * avgWorkFrac + standbyP * (1 - avgWorkFrac);
-        drainPerHour.water += getRoomWaterDrainPerHour(r, workers.length, true) * avgWorkFrac;
+        if (r.type === 'farm' || r.type === 'water') {
+          drainPerHour.power += getRoomPowerDrainPerHour(r, workers.length);
+          drainPerHour.water += getRoomWaterDrainPerHour(r, workers.length, true);
+        } else if (r.type === 'bathhouse') {
+          const bathDwellers = state.dwellers.filter(d => {
+            if (d.status !== 'vault' || d.downed || d.detained) return false;
+            const sc = schedules.find(x => x.id === d.scheduleId) ?? schedules[0];
+            return resolveTargetRoomForActivity('bathe', state.rooms, d.homeRoomId ?? d.roomId, d.roomId, sc) === r.id;
+          });
+          const avgBatheFrac = bathDwellers.length
+            ? Math.min(1, bathDwellers.reduce((s, d) => {
+                const sc = schedules.find(x => x.id === d.scheduleId) ?? schedules[0];
+                const bHours = sc ? sc.blocks.filter(b => b === 'bathe').length : 1;
+                return s + bHours / 24;
+              }, 0))
+            : 0;
+          if (avgBatheFrac > 0) {
+            drainPerHour.power += getRoomPowerDrainPerHour(r, 1, { occupants: 1 }) * avgBatheFrac;
+            drainPerHour.water += getRoomWaterDrainPerHour(r, 1, true, { occupants: 1 }) * avgBatheFrac;
+          }
+        } else {
+          const prisoners = r.type === 'prison' ? state.dwellers.filter(d => d.detained && d.roomId === r.id).length : 0;
+          const activeP = getRoomPowerDrainPerHour(r, workers.length, { occupants: workers.length, prisoners });
+          const idleP = getRoomPowerDrainPerHour(r, 0, { occupants: 0, prisoners });
+          drainPerHour.power += activeP * avgWorkFrac + idleP * (1 - avgWorkFrac);
+          drainPerHour.water += getRoomWaterDrainPerHour(r, workers.length, true, { occupants: workers.length, prisoners }) * avgWorkFrac;
+        }
       }
     }
 
@@ -905,7 +1190,6 @@ export function rollRadioGachaOutcome(
 export function getFarmRawFoodPerHour(room: RoomState, dwellers: readonly DwellerState[]): number {
   if (room.type !== 'farm' || room.mode === 'sanitize' || room.wilted || room.manualOff) return 0;
   const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === room.id && !d.downed && !d.detained);
-  if (!workers.length) return 0;
   const lv = Math.max(1, Math.min(3, Math.round(room.level || 1)));
   const specMult = EXPANSION_CONFIG.farmSpectrumMult[lv] ?? 1.0;
   const pSum = workers.reduce((s, d) => s + effStat(d, 'P'), 0);
@@ -1210,6 +1494,7 @@ export function computeHourlyResourceProfile(state: GameState): HourlyResourcePr
     const occupantsByRoom = new Map<number, number>();
     const workingByRoom = new Map<number, number>();
     const bathersByRoom = new Map<number, number>();
+    const prisonersByRoom = new Map<number, number>();
 
     let foodDrain = 0;
     let waterDrain = 0;
@@ -1223,6 +1508,10 @@ export function computeHourlyResourceProfile(state: GameState): HourlyResourcePr
         ? d.roomId
         : resolveTargetRoomForActivity(act, rooms, homeId, d.roomId, sched);
       const targetRoom = targetId != null ? (rooms.find(r => r.id === targetId) ?? null) : null;
+
+      if (d.detained && d.roomId != null) {
+        prisonersByRoom.set(d.roomId, (prisonersByRoom.get(d.roomId) || 0) + 1);
+      }
 
       if (!d.downed && !d.detained) {
         if (act === 'work') {
@@ -1270,12 +1559,22 @@ export function computeHourlyResourceProfile(state: GameState): HourlyResourcePr
       if (r.manualOff) continue;
       const roomWorkers = workingByRoom.get(r.id) || 0;
       const roomOccupants = occupantsByRoom.get(r.id) || 0;
+      const roomPrisoners = prisonersByRoom.get(r.id) || 0;
+      const powerCtx: RoomPowerContext = {
+        occupants: roomOccupants,
+        prisoners: roomPrisoners,
+        waterFull,
+      };
+      const activeForDrain = r.type === 'bathhouse' || r.type === 'quarters' || r.type === 'storage' || r.type === 'prison' || r.type === 'elevator'
+        ? roomOccupants
+        : roomWorkers;
+      const rPowered = isRoomPowered(r, 0, activeForDrain, powerCtx);
       if (r.type === 'power') {
         powerProd += getRoomProdPerHour(r, workingVirtualDwellers);
       } else if (r.type === 'diner') {
         foodProd += getRoomProdPerHour(r, workingVirtualDwellers);
       } else if (r.type === 'water') {
-        waterProd += getRoomProdPerHour(r, workingVirtualDwellers);
+        if (rPowered) waterProd += getRoomProdPerHour(r, workingVirtualDwellers);
       } else if (r.type === 'farm' && !r.wilted && r.mode !== 'sanitize') {
         rawFoodProd += getFarmRawFoodPerHour(r, workingVirtualDwellers);
       } else if (r.type === 'datacenter') {
@@ -1292,8 +1591,8 @@ export function computeHourlyResourceProfile(state: GameState): HourlyResourcePr
         }
       }
 
-      powerDrain += getRoomPowerDrainPerHour(r, roomOccupants, { waterFull });
-      waterDrain += getRoomWaterDrainPerHour(r, roomWorkers, true);
+      powerDrain += getRoomPowerDrainPerHour(r, roomWorkers, powerCtx);
+      waterDrain += getRoomWaterDrainPerHour(r, roomWorkers, rPowered, powerCtx);
       if (r.type === 'bathhouse') {
         const bathers = bathersByRoom.get(r.id) || 0;
         if (bathers > 0 && r.mode !== 'clean') {
@@ -1356,6 +1655,274 @@ export function computeHourlyResourceProfile(state: GameState): HourlyResourcePr
     blackoutRiskHours,
   };
 }
+
+// ==================== FORECOURT 3-ZONE & AUTO-CARAVAN RULES ====================
+
+const VALID_FORECOURT_AUTO_KEYS: ForecourtAutoItemKey[] = [
+  'food', 'water', 'rawFood', 'ammo9mm', 'ammo556', 'stim',
+];
+
+function clampZoneLevel(lv: unknown): 1 | 2 | 3 {
+  const n = Number(lv);
+  if (n >= 3) return 3;
+  if (n >= 2) return 2;
+  return 1;
+}
+
+export function createDefaultForecourtState(): ForecourtState {
+  return {
+    defenseLevel: 1,
+    loadingLevel: 1,
+    vehicleLevel: 1,
+    caravanDocked: true,
+    caravanStaySec: FORECOURT_CONFIG.loading.staySecByLevel[1],
+    caravanEtaSec: 0,
+    caravanAutoSupply: true,
+    caravanThresholdPct: 45,
+    caravanAutoItems: ['food', 'water', 'rawFood', 'ammo9mm'],
+    lastAutoSupplyText: '待命 · 低于阈值将自动采购',
+    totalDeliveries: 0,
+    totalCapsSpent: 0,
+  };
+}
+
+export function ensureForecourtState(state: GameState): ForecourtState {
+  const def = createDefaultForecourtState();
+  const raw = state.forecourt;
+  if (!raw || typeof raw !== 'object') {
+    state.forecourt = def;
+    return def;
+  }
+  const fc: ForecourtState = {
+    defenseLevel: clampZoneLevel(raw.defenseLevel),
+    loadingLevel: clampZoneLevel(raw.loadingLevel),
+    vehicleLevel: clampZoneLevel(raw.vehicleLevel),
+    caravanDocked: typeof raw.caravanDocked === 'boolean' ? raw.caravanDocked : def.caravanDocked,
+    caravanStaySec: typeof raw.caravanStaySec === 'number' && Number.isFinite(raw.caravanStaySec) ? Math.max(0, raw.caravanStaySec) : def.caravanStaySec,
+    caravanEtaSec: typeof raw.caravanEtaSec === 'number' && Number.isFinite(raw.caravanEtaSec) ? Math.max(0, raw.caravanEtaSec) : def.caravanEtaSec,
+    caravanAutoSupply: typeof raw.caravanAutoSupply === 'boolean' ? raw.caravanAutoSupply : def.caravanAutoSupply,
+    caravanThresholdPct: typeof raw.caravanThresholdPct === 'number' && Number.isFinite(raw.caravanThresholdPct)
+      ? Math.max(15, Math.min(85, Math.round(raw.caravanThresholdPct)))
+      : def.caravanThresholdPct,
+    caravanAutoItems: Array.isArray(raw.caravanAutoItems)
+      ? raw.caravanAutoItems.filter((k): k is ForecourtAutoItemKey => VALID_FORECOURT_AUTO_KEYS.includes(k as ForecourtAutoItemKey))
+      : [...def.caravanAutoItems],
+    lastAutoSupplyText: typeof raw.lastAutoSupplyText === 'string' && raw.lastAutoSupplyText ? raw.lastAutoSupplyText : def.lastAutoSupplyText,
+    totalDeliveries: typeof raw.totalDeliveries === 'number' && Number.isFinite(raw.totalDeliveries) ? Math.max(0, Math.floor(raw.totalDeliveries)) : 0,
+    totalCapsSpent: typeof raw.totalCapsSpent === 'number' && Number.isFinite(raw.totalCapsSpent) ? Math.max(0, Math.floor(raw.totalCapsSpent)) : 0,
+  };
+  if (fc.caravanDocked && fc.caravanStaySec <= 0) {
+    fc.caravanStaySec = FORECOURT_CONFIG.loading.staySecByLevel[fc.loadingLevel];
+  } else if (!fc.caravanDocked && fc.caravanEtaSec <= 0) {
+    fc.caravanEtaSec = FORECOURT_CONFIG.loading.etaSecByLevel[fc.loadingLevel];
+  }
+  state.forecourt = fc;
+  return fc;
+}
+
+export function getForecourtUpgradeCost(zone: ForecourtZoneId, level: number): number | null {
+  const nextLv = Math.floor(level) + 1;
+  if (nextLv > 3) return null;
+  return FORECOURT_CONFIG[zone].upgradeCost[nextLv] ?? null;
+}
+
+export function getForecourtDefenseBonus(fc: ForecourtState | null | undefined) {
+  const lv = clampZoneLevel(fc?.defenseLevel ?? 1);
+  return {
+    level: lv,
+    raiderDmgReduction: FORECOURT_CONFIG.defense.raiderDmgReductionByLevel[lv] ?? 0.15,
+    autoInterceptDps: FORECOURT_CONFIG.defense.autoInterceptDpsByLevel[lv] ?? 1.8,
+  };
+}
+
+export function getForecourtVehicleBonus(fc: ForecourtState | null | undefined) {
+  const lv = clampZoneLevel(fc?.vehicleLevel ?? 1);
+  return {
+    level: lv,
+    speedMult: FORECOURT_CONFIG.vehicle.speedMultByLevel[lv] ?? 1.15,
+    returnSpeedMult: FORECOURT_CONFIG.vehicle.returnSpeedMultByLevel[lv] ?? 1.15,
+    capsBonusMult: FORECOURT_CONFIG.vehicle.capsBonusMultByLevel[lv] ?? 1.10,
+  };
+}
+
+export interface CaravanOfferQuote {
+  id: ForecourtAutoItemKey;
+  label: string;
+  amount: number;
+  cost: number;
+  target: 'resource' | 'material' | 'item';
+  key: ForecourtAutoItemKey;
+}
+
+export function getCaravanOfferList(fc: ForecourtState | null | undefined): CaravanOfferQuote[] {
+  const lv = clampZoneLevel(fc?.loadingLevel ?? 1);
+  const disc = FORECOURT_CONFIG.loading.discountByLevel[lv] ?? 1.0;
+  const amtMult = FORECOURT_CONFIG.loading.amountMultByLevel[lv] ?? 1.0;
+  return FORECOURT_CONFIG.offers.map(o => ({
+    id: o.id,
+    label: o.label,
+    amount: Math.max(1, Math.round(o.baseAmount * amtMult)),
+    cost: Math.max(10, Math.round(o.baseCost * disc)),
+    target: o.target,
+    key: o.key,
+  }));
+}
+
+export function getCaravanItemStock(
+  state: GameState,
+  id: ForecourtAutoItemKey,
+  maxRes: { food: number; water: number },
+  maxMat: InventoryMaterials,
+): { cur: number; max: number; ratio: number } {
+  const mat = ensureMaterials(state);
+  if (id === 'food') {
+    const max = Math.max(1, maxRes.food);
+    return { cur: state.food || 0, max, ratio: (state.food || 0) / max };
+  }
+  if (id === 'water') {
+    const max = Math.max(1, maxRes.water);
+    return { cur: state.water || 0, max, ratio: (state.water || 0) / max };
+  }
+  if (id === 'rawFood') {
+    const max = Math.max(1, maxMat.rawFood);
+    return { cur: mat.rawFood || 0, max, ratio: (mat.rawFood || 0) / max };
+  }
+  if (id === 'ammo9mm') {
+    const max = Math.max(1, maxMat.ammo9mm);
+    return { cur: mat.ammo9mm || 0, max, ratio: (mat.ammo9mm || 0) / max };
+  }
+  if (id === 'ammo556') {
+    const max = Math.max(1, maxMat.ammo556);
+    return { cur: mat.ammo556 || 0, max, ratio: (mat.ammo556 || 0) / max };
+  }
+  const stimMax = 12;
+  return { cur: state.stim || 0, max: stimMax, ratio: (state.stim || 0) / stimMax };
+}
+
+export function purchaseCaravanOffer(
+  state: GameState,
+  itemId: ForecourtAutoItemKey,
+  maxRes: { food: number; water: number },
+  maxMat: InventoryMaterials,
+): { ok: boolean; reason?: string; label?: string; amount: number; cost: number } {
+  const fc = ensureForecourtState(state);
+  if (!fc.caravanDocked) {
+    return { ok: false, reason: '商队仍在途中，尚未停靠装卸区', amount: 0, cost: 0 };
+  }
+  const offer = getCaravanOfferList(fc).find(o => o.id === itemId);
+  if (!offer) {
+    return { ok: false, reason: '未知补给项目', amount: 0, cost: 0 };
+  }
+  if ((state.caps || 0) < offer.cost) {
+    return { ok: false, reason: `瓶盖不足（需要 ${offer.cost}）`, amount: 0, cost: offer.cost };
+  }
+  const stock = getCaravanItemStock(state, itemId, maxRes, maxMat);
+  if (stock.cur >= stock.max - 0.01 && itemId !== 'stim') {
+    return { ok: false, reason: `${offer.label}已满仓`, amount: 0, cost: offer.cost };
+  }
+
+  const mat = ensureMaterials(state);
+  let gained = offer.amount;
+  if (itemId === 'food') {
+    const prev = state.food || 0;
+    state.food = Math.min(maxRes.food, prev + offer.amount);
+    gained = Math.round(state.food - prev);
+  } else if (itemId === 'water') {
+    const prev = state.water || 0;
+    state.water = Math.min(maxRes.water, prev + offer.amount);
+    gained = Math.round(state.water - prev);
+  } else if (itemId === 'rawFood') {
+    const prev = mat.rawFood || 0;
+    mat.rawFood = Math.min(maxMat.rawFood, prev + offer.amount);
+    gained = Math.round(mat.rawFood - prev);
+  } else if (itemId === 'ammo9mm') {
+    const prev = mat.ammo9mm || 0;
+    mat.ammo9mm = Math.min(maxMat.ammo9mm, prev + offer.amount);
+    gained = Math.round(mat.ammo9mm - prev);
+  } else if (itemId === 'ammo556') {
+    const prev = mat.ammo556 || 0;
+    mat.ammo556 = Math.min(maxMat.ammo556, prev + offer.amount);
+    gained = Math.round(mat.ammo556 - prev);
+  } else {
+    state.stim = (state.stim || 0) + offer.amount;
+    gained = offer.amount;
+  }
+
+  state.caps = Math.max(0, (state.caps || 0) - offer.cost);
+  fc.totalDeliveries += 1;
+  fc.totalCapsSpent += offer.cost;
+  return { ok: true, label: offer.label, amount: gained, cost: offer.cost };
+}
+
+export function runCaravanAutoSupply(
+  state: GameState,
+  maxRes: { food: number; water: number },
+  maxMat: InventoryMaterials,
+): Array<{ id: ForecourtAutoItemKey; label: string; amount: number; cost: number }> {
+  const fc = ensureForecourtState(state);
+  if (!fc.caravanDocked || !fc.caravanAutoSupply || !fc.caravanAutoItems.length) return [];
+  const threshold = fc.caravanThresholdPct / 100;
+  const offers = getCaravanOfferList(fc);
+  const bought: Array<{ id: ForecourtAutoItemKey; label: string; amount: number; cost: number }> = [];
+
+  // Prioritize lowest fill ratio first so critical shortages always get refilled first
+  const candidates = fc.caravanAutoItems
+    .map(id => ({ id, stock: getCaravanItemStock(state, id, maxRes, maxMat), offer: offers.find(o => o.id === id) }))
+    .filter(x => x.offer && x.stock.ratio < threshold)
+    .sort((a, b) => a.stock.ratio - b.stock.ratio);
+
+  for (const c of candidates) {
+    if (!c.offer || (state.caps || 0) < c.offer.cost) continue;
+    const res = purchaseCaravanOffer(state, c.id, maxRes, maxMat);
+    if (res.ok && res.amount > 0) {
+      bought.push({ id: c.id, label: res.label || c.offer.label, amount: res.amount, cost: res.cost });
+    }
+  }
+  if (bought.length && state.forecourt) {
+    state.forecourt.lastAutoSupplyText = bought.map(b => `${b.label}+${b.amount}`).join(' · ');
+  }
+  return bought;
+}
+
+export function stepForecourtCaravan(
+  state: GameState,
+  dtSec: number,
+  maxRes: { food: number; water: number },
+  maxMat: InventoryMaterials,
+): {
+  arrived: boolean;
+  departed: boolean;
+  autoPurchased: Array<{ id: ForecourtAutoItemKey; label: string; amount: number; cost: number }>;
+} {
+  const fc = ensureForecourtState(state);
+  const result = {
+    arrived: false,
+    departed: false,
+    autoPurchased: [] as Array<{ id: ForecourtAutoItemKey; label: string; amount: number; cost: number }>,
+  };
+  if (dtSec <= 0) return result;
+
+  if (fc.caravanDocked) {
+    fc.caravanStaySec -= dtSec;
+    if (fc.caravanStaySec <= 0) {
+      fc.caravanDocked = false;
+      fc.caravanStaySec = 0;
+      fc.caravanEtaSec = FORECOURT_CONFIG.loading.etaSecByLevel[fc.loadingLevel];
+      result.departed = true;
+    }
+  } else {
+    fc.caravanEtaSec -= dtSec;
+    if (fc.caravanEtaSec <= 0) {
+      fc.caravanDocked = true;
+      fc.caravanEtaSec = 0;
+      fc.caravanStaySec = FORECOURT_CONFIG.loading.staySecByLevel[fc.loadingLevel];
+      result.arrived = true;
+      result.autoPurchased = runCaravanAutoSupply(state, maxRes, maxMat);
+    }
+  }
+  return result;
+}
+
 
 
 

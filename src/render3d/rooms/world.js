@@ -1038,7 +1038,7 @@ export function createWorld3D(THREE, ctx) {
     loadPad.rotation.x = -Math.PI / 2;
     loadPad.position.set(loadZ.centerX, 0.015, loadZ.centerZ);
     loadGrp.add(loadPad);
-    // Steel cargo gantry frame + overhead hoist trolley straddling the loading bay
+    // Steel cargo gantry frame straddling the loading bay
     const legGeo = new THREE.BoxGeometry(0.14, 2.45, 0.14);
     const gantryL = new THREE.Mesh(legGeo, am.hazardMat);
     gantryL.position.set(loadZ.centerX - 2.2, 1.225, -3.45);
@@ -1046,11 +1046,7 @@ export function createWorld3D(THREE, ctx) {
     gantryR.position.set(loadZ.centerX + 2.2, 1.225, -3.45);
     const gantryBeam = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.18, 0.22), st.postMat);
     gantryBeam.position.set(loadZ.centerX, 2.45, -3.45);
-    const hoistTrolley = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.34), am.hazardMat);
-    hoistTrolley.position.set(loadZ.centerX - 0.65, 2.28, -3.45);
-    const hoistCable = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.72, 6), st.postMat);
-    hoistCable.position.set(loadZ.centerX - 0.65, 1.84, -3.45);
-    loadGrp.add(gantryL, gantryR, gantryBeam, hoistTrolley, hoistCable);
+    loadGrp.add(gantryL, gantryR, gantryBeam);
     // Cargo pallets & Vault-Tec supply crates
     const addSupplyStack = (sx, sz, hUnits = 2) => {
       const pallet = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.10, 0.95), st.palletMat);
@@ -1062,8 +1058,8 @@ export function createWorld3D(THREE, ctx) {
         loadGrp.add(crate);
       }
     };
-    addSupplyStack(loadZ.centerX - 1.55, -2.15, 2);
-    addSupplyStack(loadZ.centerX + 1.45, -2.35, 2);
+    addSupplyStack(loadZ.centerX - 2.55, -2.55, 2);
+    addSupplyStack(loadZ.centerX + 2.55, -2.55, 2);
     g.add(loadGrp);
 
     // 1e. Forecourt Zone 3 — 车辆停靠区 (Vehicle Parking Bay + Carport Canopy + Highway Connector Driveway)
@@ -1102,6 +1098,115 @@ export function createWorld3D(THREE, ctx) {
       parkGrp.add(stop);
     });
     g.add(parkGrp);
+
+    // 1e-bis. Dynamic animated forecourt rigs (kept unbaked on elev3d.forecourtRigGroup)
+    const dynGrp = new THREE.Group();
+    // (a) Animated overhead hoist trolley + cable + hanging cargo crate
+    const hoistRig = new THREE.Group();
+    hoistRig.position.set(loadZ.centerX, 2.28, -3.45);
+    const hoistTrolley = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.34), am.hazardMat);
+    const hoistCable = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.95, 6), st.postMat);
+    hoistCable.position.y = -0.52;
+    const hoistCrate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.44, 0.56), st.crateMat);
+    hoistCrate.position.y = -1.16;
+    hoistRig.add(hoistTrolley, hoistCable, hoistCrate);
+    dynGrp.add(hoistRig);
+
+    // (b) Loading bay signal beacon (green when docked / amber when in transit)
+    const loadBeaconMat = new THREE.MeshStandardMaterial({
+      color: 0x4ade80, emissive: 0x22c55e, emissiveIntensity: 1.4, roughness: 0.25, metalness: 0.2,
+    });
+    const loadBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.32), loadBeaconMat);
+    loadBeacon.position.set(loadZ.centerX + 2.2, 2.62, -3.45);
+    dynGrp.add(loadBeacon);
+
+    // (c) Armored Caravan Supply Truck pulling into/out of Loading Bay
+    const caravanTruck = new THREE.Group();
+    const truckBodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.35 });
+    const truckCanvasMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.85, metalness: 0.05 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9, metalness: 0.1 });
+    const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 1.6 });
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.38, 1.65), truckBodyMat);
+    chassis.position.y = 0.52;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.15, 1.56), truckBodyMat);
+    cab.position.set(-1.18, 1.24, 0);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 1.32), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0369a1, emissiveIntensity: 0.35, roughness: 0.2 }));
+    windshield.position.set(-1.86, 1.42, 0);
+    const cargoBed = new THREE.Mesh(new THREE.BoxGeometry(2.55, 1.32, 1.60), truckCanvasMat);
+    cargoBed.position.set(0.68, 1.32, 0);
+    const cargoStripe = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.14, 1.64), am.hazardMat);
+    cargoStripe.position.set(0.68, 0.88, 0);
+    const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.24), headlightMat);
+    hlL.position.set(-2.02, 0.62, -0.52);
+    const hlR = hlL.clone();
+    hlR.position.z = 0.52;
+    const wGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 12);
+    wGeo.rotateX(Math.PI / 2);
+    [[-1.35, -0.78], [-1.35, 0.78], [0.95, -0.78], [0.95, 0.78], [1.62, -0.78], [1.62, 0.78]].forEach(([wx, wz]) => {
+      const w = new THREE.Mesh(wGeo, wheelMat);
+      w.position.set(wx, 0.36, wz);
+      caravanTruck.add(w);
+    });
+    caravanTruck.add(chassis, cab, windshield, cargoBed, cargoStripe, hlL, hlR);
+    caravanTruck.position.set(loadZ.centerX, 0.02, -1.65);
+    dynGrp.add(caravanTruck);
+
+    // (d) Parked Wasteland Off-Road Rover inside Vehicle Bay (upgrade-tier roof rack & armor)
+    const parkedRover = new THREE.Group();
+    const roverBodyMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.55, metalness: 0.35 });
+    const roverTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.4 });
+    const rChassis = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.42, 1.48), roverTrimMat);
+    rChassis.position.y = 0.48;
+    const rBody = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.52, 1.42), roverBodyMat);
+    rBody.position.y = 0.90;
+    const rCab = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.56, 1.28), roverBodyMat);
+    rCab.position.set(-0.18, 1.38, 0);
+    const rGlass = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.32, 1.18), new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.25, roughness: 0.15 }));
+    rGlass.position.set(-0.18, 1.40, 0);
+    const rWGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.26, 10);
+    rWGeo.rotateX(Math.PI / 2);
+    [[-0.90, -0.72], [-0.90, 0.72], [0.90, -0.72], [0.90, 0.72]].forEach(([wx, wz]) => {
+      const rw = new THREE.Mesh(rWGeo, wheelMat);
+      rw.position.set(wx, 0.32, wz);
+      parkedRover.add(rw);
+    });
+    const roverRack = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.18, 1.12), am.hazardMat);
+    roverRack.position.set(-0.18, 1.76, 0);
+    const roverArmor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 1.46), roverTrimMat);
+    roverArmor.position.set(-1.38, 0.68, 0);
+    const roverLightbar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.96), headlightMat);
+    roverLightbar.position.set(-0.74, 1.78, 0);
+    parkedRover.add(rChassis, rBody, rCab, rGlass, roverRack, roverArmor, roverLightbar);
+    parkedRover.position.set(parkZ.centerX - 1.35, 0.02, -2.15);
+    parkedRover.rotation.y = Math.PI * 0.5;
+    dynGrp.add(parkedRover);
+
+    // (e) Defense Perimeter Alert Beacon (green standby, pulsing red on door incident)
+    const defBeaconMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.2, roughness: 0.25, metalness: 0.2,
+    });
+    const defBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.24, 10), defBeaconMat);
+    defBeacon.position.set(-0.85, 2.24, -3.15);
+    dynGrp.add(defBeacon);
+
+    elev3d.forecourtRigGroup = dynGrp;
+    elev3d.forecourtRig = {
+      hoistRig,
+      hoistCable,
+      hoistCrate,
+      loadBeaconMat,
+      caravanTruck,
+      dockedTruckX: loadZ.centerX,
+      dockedTruckZ: -1.65,
+      transitTruckX: loadZ.centerX + 26,
+      transitTruckZ: SL.highwayCenterZ + 0.8,
+      parkedRover,
+      roverRack,
+      roverArmor,
+      roverLightbar,
+      defBeaconMat,
+      truckProg: 1,
+    };
 
     // 1f. Highway near-edge steel guardrail separating the forecourt from the shifted highway (with driveway gap at parking bay)
     const railPostGeo = new THREE.BoxGeometry(0.07, 0.56, 0.07);

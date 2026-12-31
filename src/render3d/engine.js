@@ -40,15 +40,18 @@ export function createVault3DEngine(THREE, deps) {
     onRefreshModalButtons,
     isFpsOpen,
     isRoomPowered,
+    getRoomPowerStatus,
     toast,
     sfx,
   } = deps;
-  const checkRoomPowered = (r) => {
-    if (!r) return true;
-    if (r.manualOff) return false;
-    if (typeof isRoomPowered === 'function') return Boolean(isRoomPowered(r));
-    return true;
+  const checkRoomPowerStatus = (r) => {
+    if (!r) return 'on';
+    if (r.manualOff) return 'manualOff';
+    if (typeof getRoomPowerStatus === 'function') return getRoomPowerStatus(r) || 'on';
+    if (typeof isRoomPowered === 'function') return isRoomPowered(r) ? 'on' : 'shed';
+    return 'on';
   };
+  const checkRoomPowered = (r) => checkRoomPowerStatus(r) === 'on';
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const state = new Proxy({}, {
     get(_, prop) { return getState()?.[prop]; },
@@ -906,7 +909,9 @@ export function createVault3DEngine(THREE, deps) {
     }
   }
 
-  function attachRoomBlackoutOverlay3D(built, room, unitW, unitD, isManual) {
+  function attachRoomBlackoutOverlay3D(built, room, unitW, unitD, powerState) {
+    const isManual = powerState === 'manualOff';
+    const isAutoOff = powerState === 'autoOff';
     const rw = (room.width || 1) * unitW;
     const { h, yMid } = roomCellBounds3D(room.row);
     const cx = (room.col + (room.width || 1) * 0.5 - COLS * 0.5) * unitW;
@@ -926,6 +931,14 @@ export function createVault3DEngine(THREE, deps) {
         depthWrite: false,
       });
     }
+    if (!elev3d._blackoutMatAuto) {
+      elev3d._blackoutMatAuto = new THREE.MeshBasicMaterial({
+        color: 0x050914,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      });
+    }
     if (!elev3d._emergMatRed) {
       elev3d._emergMatRed = new THREE.MeshBasicMaterial({
         color: 0xef4444,
@@ -942,12 +955,17 @@ export function createVault3DEngine(THREE, deps) {
     }
     const zFront = unitD * 0.47;
     const dimGeo = getSharedPlaneGeo(THREE, elev3d, Math.max(0.5, rw - 0.14), Math.max(0.5, h - 0.12));
-    const dimMesh = new THREE.Mesh(dimGeo, isManual ? elev3d._blackoutMatManual : elev3d._blackoutMatShed);
+    const dimMat = isAutoOff
+      ? elev3d._blackoutMatAuto
+      : (isManual ? elev3d._blackoutMatManual : elev3d._blackoutMatShed);
+    const dimMesh = new THREE.Mesh(dimGeo, dimMat);
     dimMesh.position.set(cx, yMid, zFront);
     dimMesh.renderOrder = 6;
     dimMesh.matrixAutoUpdate = false;
     dimMesh.updateMatrix();
     built.obj.add(dimMesh);
+
+    if (isAutoOff) return; // Calm sleep dimming without emergency alarm bar
 
     const barW = Math.min(Math.max(0.8, rw * 0.58), rw - 0.4);
     const barGeo = getSharedBoxGeo(THREE, elev3d, barW, 0.085, 0.08);
@@ -973,8 +991,9 @@ export function createVault3DEngine(THREE, deps) {
       const r = rooms[i];
       const p = prev[i];
       const incType = r.incident ? r.incident.type : '';
-      const pwrFlag = checkRoomPowered(r) ? 1 : 0;
+      const pwrState = checkRoomPowerStatus(r);
       const manFlag = r.manualOff ? 1 : 0;
+      const dw = Array.isArray(r.doorWeapons) ? r.doorWeapons.join(',') : '';
       if (
         p.id !== r.id ||
         p.type !== r.type ||
@@ -983,9 +1002,10 @@ export function createVault3DEngine(THREE, deps) {
         p.width !== r.width ||
         p.level !== r.level ||
         p.inc !== incType ||
-        p.pwr !== pwrFlag ||
+        p.pwr !== pwrState ||
         p.man !== manFlag ||
-        p.mode !== (r.mode || '')
+        p.mode !== (r.mode || '') ||
+        p.dw !== dw
       ) {
         return false;
       }
@@ -1005,13 +1025,14 @@ export function createVault3DEngine(THREE, deps) {
       width: r.width,
       level: r.level,
       inc: r.incident ? r.incident.type : '',
-      pwr: checkRoomPowered(r) ? 1 : 0,
+      pwr: checkRoomPowerStatus(r),
       man: r.manualOff ? 1 : 0,
       mode: r.mode || '',
+      dw: Array.isArray(r.doorWeapons) ? r.doorWeapons.join(',') : '',
     }));
 
     const adjFlag = r => `${hasAdjacentRoom(r, 'left') ? 1 : 0}${hasAdjacentRoom(r, 'right') ? 1 : 0}`;
-    const sig = rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${checkRoomPowered(r) ? 1 : 0}:${r.manualOff ? 1 : 0}:${r.mode || ''}:${adjFlag(r)}`).join('|');
+    const sig = rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${checkRoomPowerStatus(r)}:${r.manualOff ? 1 : 0}:${r.mode || ''}:${Array.isArray(r.doorWeapons) ? r.doorWeapons.join(',') : ''}:${adjFlag(r)}`).join('|');
     if (sig === elev3d.roomSig) return;
     elev3d.roomSig = sig;
 
@@ -1024,6 +1045,9 @@ export function createVault3DEngine(THREE, deps) {
       elev3d.surfaceEntry = captureAnims(() => buildSurfaceWorld3D());
       rg.add(elev3d.surfaceEntry.obj);
       extractAndOptimizeSubtree(elev3d.surfaceEntry, 0.42);
+      if (elev3d.forecourtRigGroup) {
+        rg.add(elev3d.forecourtRigGroup);
+      }
     }
 
     // 2. Elevator shaft group (rebuilt & disposed only if shaft layout or adjacent connections change)
@@ -1051,9 +1075,10 @@ export function createVault3DEngine(THREE, deps) {
     for (const room of rooms) {
       if (room.type === 'elevator') continue;
       activeIds.add(room.id);
-      const pwrFlag = checkRoomPowered(room) ? 1 : 0;
+      const pwrState = checkRoomPowerStatus(room);
       const manFlag = room.manualOff ? 1 : 0;
-      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${pwrFlag}:${manFlag}:${room.mode || ''}:${adjFlag(room)}`;
+      const dwFlag = Array.isArray(room.doorWeapons) ? room.doorWeapons.join(',') : '';
+      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${pwrState}:${manFlag}:${room.mode || ''}:${dwFlag}:${adjFlag(room)}`;
       const existing = elev3d.roomEntries.get(room.id);
       if (existing && existing.key === rKey) continue;
       if (existing) {
@@ -1063,8 +1088,8 @@ export function createVault3DEngine(THREE, deps) {
       const built = captureAnims(() => buildRoomMeshByType3D(room, UNIT_W, UNIT_D));
       built.key = rKey;
       built.roomMeta = { id: room.id, row: room.row, col: room.col, width: room.width || 1, type: room.type };
-      if (!pwrFlag && room.type !== 'power' && room.type !== 'door') {
-        attachRoomBlackoutOverlay3D(built, room, UNIT_W, UNIT_D, manFlag === 1);
+      if (pwrState !== 'on' && room.type !== 'power' && room.type !== 'door') {
+        attachRoomBlackoutOverlay3D(built, room, UNIT_W, UNIT_D, pwrState);
       }
       rg.add(built.obj);
       extractAndOptimizeSubtree(built, 0.42);
@@ -1284,6 +1309,62 @@ export function createVault3DEngine(THREE, deps) {
           if (h.ledMesh && h.ledMesh.material !== ledMat) {
             h.ledMesh.material = ledMat;
           }
+        }
+      }
+    }
+
+    const fRig = elev3d.forecourtRig;
+    const fState = elev3d.forecourtState;
+    if (fRig && fState) {
+      const targetTruck = fState.caravanDocked ? 1 : 0;
+      fRig.truckProg += (targetTruck - fRig.truckProg) * Math.min(1, dt * 1.4);
+      if (Math.abs(targetTruck - fRig.truckProg) < 0.002) fRig.truckProg = targetTruck;
+      const p = fRig.truckProg;
+      const ease = p * p * (3 - 2 * p);
+      if (fRig.caravanTruck) {
+        fRig.caravanTruck.position.x = fRig.transitTruckX + (fRig.dockedTruckX - fRig.transitTruckX) * ease;
+        fRig.caravanTruck.position.z = fRig.transitTruckZ + (fRig.dockedTruckZ - fRig.transitTruckZ) * ease;
+        fRig.caravanTruck.visible = ease > 0.015;
+      }
+      if (fRig.hoistRig) {
+        const sway = fState.caravanDocked ? Math.sin(t * 1.1) * 1.15 : -0.65;
+        fRig.hoistRig.position.x = fRig.dockedTruckX + sway;
+        const lift = fState.caravanDocked ? Math.sin(t * 1.8) * 0.18 : 0.25;
+        if (fRig.hoistCrate) {
+          fRig.hoistCrate.position.y = -1.16 + lift;
+          fRig.hoistCrate.visible = fState.caravanDocked;
+        }
+        if (fRig.hoistCable) {
+          fRig.hoistCable.position.y = -0.52 + lift * 0.4;
+        }
+      }
+      if (fRig.loadBeaconMat) {
+        if (fState.caravanDocked) {
+          fRig.loadBeaconMat.color.setHex(0x4ade80);
+          fRig.loadBeaconMat.emissive.setHex(0x22c55e);
+          fRig.loadBeaconMat.emissiveIntensity = 1.1 + Math.sin(t * 3.5) * 0.35;
+        } else {
+          fRig.loadBeaconMat.color.setHex(0xfacc15);
+          fRig.loadBeaconMat.emissive.setHex(0xd97706);
+          fRig.loadBeaconMat.emissiveIntensity = 0.65 + Math.sin(t * 2.0) * 0.25;
+        }
+      }
+      if (fRig.parkedRover) {
+        const vLv = fState.vehicleLevel || 1;
+        fRig.parkedRover.visible = !fState.wasteActive;
+        if (fRig.roverRack) fRig.roverRack.visible = vLv >= 2;
+        if (fRig.roverArmor) fRig.roverArmor.visible = vLv >= 2;
+        if (fRig.roverLightbar) fRig.roverLightbar.visible = vLv >= 3;
+      }
+      if (fRig.defBeaconMat) {
+        if (fState.doorAlert) {
+          fRig.defBeaconMat.color.setHex(0xf87171);
+          fRig.defBeaconMat.emissive.setHex(0xef4444);
+          fRig.defBeaconMat.emissiveIntensity = 1.8 + Math.sin(t * 9.5) * 0.8;
+        } else {
+          fRig.defBeaconMat.color.setHex(0x38bdf8);
+          fRig.defBeaconMat.emissive.setHex(0x0ea5e9);
+          fRig.defBeaconMat.emissiveIntensity = 0.95 + Math.sin(t * 2.2) * 0.2;
         }
       }
     }

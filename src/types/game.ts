@@ -125,6 +125,7 @@ export interface IncidentState {
   hp: number;
   maxHp: number;
   shotT?: number;
+  turretTimers?: number[];
 }
 
 export interface RoomState {
@@ -139,6 +140,7 @@ export interface RoomState {
   rushRisk: number;
   incident: IncidentState | null;
   manualOff?: boolean;
+  doorWeapons?: string[];
   /** Expansion room state fields (optional for backward compatibility) */
   mode?: string;
   hygiene?: number;
@@ -273,6 +275,25 @@ export interface WorkshopRecipeConfig {
     | { kind: 'weapon'; weaponId: string };
 }
 
+export type ForecourtZoneId = 'defense' | 'loading' | 'vehicle';
+
+export type ForecourtAutoItemKey = 'food' | 'water' | 'rawFood' | 'ammo9mm' | 'ammo556' | 'stim';
+
+export interface ForecourtState {
+  defenseLevel: 1 | 2 | 3;
+  loadingLevel: 1 | 2 | 3;
+  vehicleLevel: 1 | 2 | 3;
+  caravanDocked: boolean;
+  caravanStaySec: number;
+  caravanEtaSec: number;
+  caravanAutoSupply: boolean;
+  caravanThresholdPct: number;
+  caravanAutoItems: ForecourtAutoItemKey[];
+  lastAutoSupplyText?: string;
+  totalDeliveries: number;
+  totalCapsSpent: number;
+}
+
 export interface GameState {
   power: number;
   food: number;
@@ -305,6 +326,7 @@ export interface GameState {
   unlockedOutposts: string[];
   codex?: CodexState;
   quests?: unknown[];
+  forecourt?: ForecourtState;
   [key: string]: unknown;
 }
 

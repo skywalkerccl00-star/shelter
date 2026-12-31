@@ -7,7 +7,7 @@ import {
   SCHEMA_VERSION,
   SETTINGS_KEY,
 } from './config';
-import { backfillCodex } from './rules';
+import { backfillCodex, ensureForecourtState } from './rules';
 import type { BackupSlotInfo, GameState, SaveEnvelope, UserSettings } from '../types/game';
 
 export interface StorageLike {
@@ -159,6 +159,12 @@ export function migrateSaveState(rawState: unknown, fromVersion: number): GameSt
       if (r.type === 'recycling' && !r.mode) r.mode = 'auto';
     }
   }
+  for (const r of s.rooms) {
+    if (r.type === 'door' && !Array.isArray(r.doorWeapons)) {
+      r.doorWeapons = [];
+    }
+  }
+  ensureForecourtState(s);
   backfillCodex(s);
 
   return s;

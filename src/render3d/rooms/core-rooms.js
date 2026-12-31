@@ -581,6 +581,65 @@ export function createCoreRooms(THREE, ctx) {
       root.add(deconR, conDual, medkit, rulesR, radFrame, stripR);
     }
 
+    function buildDefenseTurretPod3D(weaponId, isFiring) {
+      const tg = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.10, 0.42), am.darkSteel);
+      base.position.set(0, -0.05, 0);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.16, 12), am.midSteel);
+      stem.position.set(0, -0.16, 0);
+      tg.add(base, stem);
+
+      const gimbal = new THREE.Group();
+      gimbal.position.set(0, -0.26, 0);
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.34), am.darkSteel);
+      gimbal.add(pod);
+
+      const hasWeapon = Boolean(weaponId && weaponId !== 'fist');
+      let coreHex = 0x334155;
+      if (hasWeapon) {
+        if (weaponId === 'seele_scythe' || weaponId === 'dark_seele_claw') coreHex = 0xa855f7;
+        else if (weaponId === 'laser' || weaponId === 'plasma' || weaponId === 'logic_reason') coreHex = 0x38bdf8;
+        else coreHex = 0xf59e0b;
+      }
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: coreHex,
+        emissive: coreHex,
+        emissiveIntensity: hasWeapon ? (isFiring ? 1.15 : 0.45) : 0.05,
+        roughness: 0.3,
+        metalness: 0.6,
+      });
+      const core = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.08, 0.12), coreMat);
+      core.position.set(0, 0.01, 0.14);
+      gimbal.add(core);
+
+      if (hasWeapon) {
+        [-0.08, 0.08].forEach((bx) => {
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.44, 10), am.chrome);
+          barrel.rotation.x = Math.PI * 0.62;
+          barrel.position.set(bx, -0.06, 0.22);
+          gimbal.add(barrel);
+        });
+        if (isFiring) {
+          elev3d.animRefs.push({ type: 'swing', mesh: gimbal, phase: weaponId.length * 0.7 });
+          elev3d.animRefs.push({ type: 'teslaPulse', mat: coreMat });
+        }
+      }
+      tg.add(gimbal);
+      return tg;
+    }
+
+    const doorMounted = Array.isArray(room.doorWeapons)
+      ? room.doorWeapons.filter(id => id && id !== 'fist')
+      : [];
+    const doorMaxSlots = (room.level || 1) >= 3 ? 2 : 1;
+    const turretFiring = Boolean(room.incident && doorMounted.length > 0);
+    for (let ti = 0; ti < doorMaxSlots; ti++) {
+      const pod = buildDefenseTurretPod3D(doorMounted[ti] || null, turretFiring);
+      const tx = doorMaxSlots === 1 ? innerW * 0.50 : innerW * (ti === 0 ? 0.34 : 0.66);
+      pod.position.set(tx, clearH - 0.02, Math.min(2.35, depth * 0.58));
+      root.add(pod);
+    }
+
     const pLight = new THREE.PointLight(0xdcebf7, 0.85, 8.5 + (cells - 1) * 3.5);
     pLight.position.set(innerW * 0.5, clearH - 0.45, depth * 0.55);
     root.add(pLight);

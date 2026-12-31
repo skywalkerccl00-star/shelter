@@ -86,10 +86,10 @@ export interface HardcoreRoomEnergyCfg {
 }
 
 export const HARDCORE_ROOM_ENERGY: Record<string, HardcoreRoomEnergyCfg> = {
-  door:     { perCell: [0.0, 0.4, 0.9], standbyMult: 1.00, priority: 0 },
+  door:     { perCell: [1.5, 2.5, 3.8], standbyMult: 0.00, priority: 0 },
   elevator: { perCell: [0.4, 0.7, 1.1], standbyMult: 0.50, priority: 1 },
   power:    { perCell: [0.0, 0.0, 0.0], standbyMult: 0.00, priority: 0 },
-  water:    { perCell: [1.8, 3.0, 4.6], standbyMult: 0.35, priority: 0 },
+  water:    { perCell: [1.8, 3.0, 4.6], standbyMult: 0.00, priority: 0 },
   diner:    { perCell: [1.5, 2.5, 3.8], standbyMult: 0.40, priority: 1 },
   quarters: { perCell: [0.8, 1.4, 2.2], standbyMult: 0.70, priority: 2 },
   medbay:   { perCell: [2.2, 3.8, 5.8], standbyMult: 0.40, priority: 0 },
@@ -156,6 +156,7 @@ export const EXPANSION_CONFIG = {
   armoryLiveFireAmmoPerHour: 2,
   armoryLiveFirePMult: 1.8,
   armoryAlertDefBonus: 0.15,
+  doorUpgradeCostByLevel: { 2: 240, 3: 520 } as Record<number, number>,
 } as const;
 
 export const WEAPON_AMMO_KIND: Record<string, 'ammo9mm' | 'ammo556' | null> = {
@@ -306,11 +307,41 @@ export const CARAVAN_COST_CAPS = 100;
 export const CARAVAN_SUPPLY_AMOUNT = 30;
 export const CARAVAN_COOLDOWN_SEC = 720;
 
+export const FORECOURT_CONFIG = {
+  summonCapsCost: 80,
+  loading: {
+    upgradeCost: { 2: 260, 3: 560 } as Record<number, number>,
+    staySecByLevel: { 1: 45, 2: 60, 3: 75 } as Record<number, number>,
+    etaSecByLevel: { 1: 90, 2: 65, 3: 45 } as Record<number, number>,
+    discountByLevel: { 1: 1.00, 2: 0.85, 3: 0.72 } as Record<number, number>,
+    amountMultByLevel: { 1: 1.00, 2: 1.35, 3: 1.75 } as Record<number, number>,
+  },
+  defense: {
+    upgradeCost: { 2: 240, 3: 500 } as Record<number, number>,
+    raiderDmgReductionByLevel: { 1: 0.15, 2: 0.25, 3: 0.35 } as Record<number, number>,
+    autoInterceptDpsByLevel: { 1: 1.8, 2: 3.4, 3: 5.5 } as Record<number, number>,
+  },
+  vehicle: {
+    upgradeCost: { 2: 280, 3: 600 } as Record<number, number>,
+    speedMultByLevel: { 1: 1.15, 2: 1.30, 3: 1.45 } as Record<number, number>,
+    returnSpeedMultByLevel: { 1: 1.15, 2: 1.30, 3: 1.50 } as Record<number, number>,
+    capsBonusMultByLevel: { 1: 1.10, 2: 1.22, 3: 1.38 } as Record<number, number>,
+  },
+  offers: [
+    { id: 'food' as const, label: '压缩口粮箱', baseAmount: 30, baseCost: 55, target: 'resource' as const, key: 'food' as const },
+    { id: 'water' as const, label: '净化水桶组', baseAmount: 30, baseCost: 55, target: 'resource' as const, key: 'water' as const },
+    { id: 'rawFood' as const, label: '鲜蔬原料箱', baseAmount: 10, baseCost: 48, target: 'material' as const, key: 'rawFood' as const },
+    { id: 'ammo9mm' as const, label: '9mm 弹药箱', baseAmount: 14, baseCost: 45, target: 'material' as const, key: 'ammo9mm' as const },
+    { id: 'ammo556' as const, label: '5.56mm 弹药箱', baseAmount: 10, baseCost: 65, target: 'material' as const, key: 'ammo556' as const },
+    { id: 'stim' as const, label: '军用治疗针', baseAmount: 2, baseCost: 85, target: 'item' as const, key: 'stim' as const },
+  ],
+} as const;
+
 export const ROOM_TYPES: Record<string, RoomTypeConfig> = {
-  door:     { id:'door', name:'避难所大门', icon:'🚪', color:'#64748b', cost:0, powerUse:0, stat:'E', buildable:false, desc:'抵御掠夺者入侵的第一道防线，新幸存者在此等候。' },
+  door:     { id:'door', name:'避难所大门', icon:'🚪', color:'#64748b', cost:0, powerUse:1.5, stat:'E', buildable:false, desc:'配备自动防护炮塔（Lv.1-2 单武器 / Lv.3 双武器），遇敌时自动开火并满载耗电，也是新幸存者入口。' },
   elevator: { id:'elevator', name:'电梯井', icon:'🛗', color:'#64748b', cost:40, powerUse:0.4, stat:null, buildable:true, desc:'连接上下楼层，让居民快速通行并向更深地层扩建。' },
-  power:    { id:'power', name:'发电厂', icon:'⚡', color:'#eab308', cost:100, powerUse:0, stat:'S', buildable:true, desc:'实时流式产电（主属性：力量 S）。停电时仍可冷启动供电。', produces:'power', baseYield:9, baseTime:30 },
-  water:    { id:'water', name:'净水站', icon:'💧', color:'#0ea5e9', cost:100, powerUse:1.8, stat:'P', buildable:true, desc:'实时流式产水（主属性：感知 P）。满仓自动保压降耗。', produces:'water', baseYield:9, baseTime:30 },
+  power:    { id:'power', name:'发电厂', icon:'⚡', color:'#eab308', cost:100, powerUse:0, stat:'S', buildable:true, desc:'全自动实时流式产电（无需驻守即可发电，派驻力量 S 居民额外增产）。满电自动待机，停电可冷启动。', produces:'power', baseYield:9, baseTime:30 },
+  water:    { id:'water', name:'净水站', icon:'💧', color:'#0ea5e9', cost:100, powerUse:1.8, stat:'P', buildable:true, desc:'全自动实时流式产水（无需驻守即可产水，派驻感知 P 居民额外增产）。满水自动拉闸断电保压。', produces:'water', baseYield:9, baseTime:30 },
   diner:    { id:'diner', name:'餐厅', icon:'🍖', color:'#f97316', cost:100, powerUse:1.5, stat:'A', buildable:true, desc:'每小时自动烹饪入仓（主属性：敏捷 A）。等级越高用餐越省粮。', produces:'food', baseYield:8, baseTime:30 },
   quarters: { id:'quarters', name:'宿舍', icon:'🛏️', color:'#a855f7', cost:120, powerUse:0.8, stat:'C', buildable:true, desc:'提升人口上限 +4/格，为居民提供休息空间与舒适度。', popBonus:4 },
   medbay:   { id:'medbay', name:'医务室', icon:'💉', color:'#10b981', cost:160, powerUse:2.2, stat:'I', buildable:true, desc:'合成治疗针（主属性：智力 I），快速恢复受伤居民。', produces:'stim', baseYield:1, baseTime:20 },
@@ -319,8 +350,8 @@ export const ROOM_TYPES: Record<string, RoomTypeConfig> = {
   radio:    { id:'radio', name:'无线电室', icon:'📻', color:'#06b6d4', cost:200, powerUse:2.0, stat:'C', buildable:true, desc:'消耗瓶盖发射招募广播（唯一新居民来源），也可呼叫商队空投。' },
   storage:  { id:'storage', name:'仓库', icon:'📦', color:'#b45309', cost:130, powerUse:0.5, stat:'E', buildable:true, desc:'每格提升电力/食物/水源与食材上限，并降低每日自然损耗。', capBonus:50 },
   prison:   { id:'prison', name:'监狱/禁闭室', icon:'🔒', color:'#64748b', cost:180, powerUse:1.2, stat:'S', buildable:true, desc:'关押骚动或待审居民（豁免 24 小时日程），3 格支持审讯情报。' },
-  bathhouse:{ id:'bathhouse', name:'公共浴室', icon:'♨', color:'#14b8a6', cost:160, powerUse:1.4, stat:'E', buildable:true, desc:'沐浴日程场所，大幅恢复心情与精力，并附带清爽增效。' },
-  farm:     { id:'farm', name:'垂直水培菜园', icon:'🌱', color:'#22c55e', cost:150, powerUse:1.6, stat:'P', buildable:true, desc:'三级光谱产出初级食材（需送餐厅加工或应急生食）。' },
+  bathhouse:{ id:'bathhouse', name:'公共浴室', icon:'♨', color:'#14b8a6', cost:160, powerUse:1.4, stat:'E', buildable:true, desc:'仅在使用或消毒时通电。大幅恢复心情与精力，并附带清爽增效。' },
+  farm:     { id:'farm', name:'垂直水培菜园', icon:'🌱', color:'#22c55e', cost:150, powerUse:1.6, stat:'P', buildable:true, desc:'全自动耗水培育初级食材（无需专人值守，驻守可提速），三级光谱增产。' },
   armory:   { id:'armory', name:'枪械武器库', icon:'⌖', color:'#f59e0b', cost:210, powerUse:1.1, stat:'P', buildable:true, desc:'训练感知 P / 敏捷 A（互补健身房），战备模式提升防线防御。' },
   recycling:{ id:'recycling', name:'回收站', icon:'♻', color:'#14b8a6', cost:190, powerUse:1.8, stat:'S', buildable:true, desc:'自动将废料转化为再生金属锭与塑料颗粒，并支持多余装备拆解。' },
   workshop: { id:'workshop', name:'武器弹药车间', icon:'⚒', color:'#d97706', cost:240, powerUse:2.4, stat:'I', buildable:true, desc:'消耗金属与塑料制造 9mm/5.56mm 弹药与各阶武器，支持赶工模式。' },

@@ -147,6 +147,54 @@ export function getWastelandWalkPath2D(
   return { startX, endX, departDir: -1, returnDir: 1 };
 }
 
+export interface ForecourtZoneRect2D {
+  id: 'defense' | 'loading' | 'vehicle';
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Returns the 2D screen-space world rects for the three surface forecourt zones
+ * right outside the 3-cell Vault Door (cols 4..9), aligned with the 3D bays.
+ */
+export function getForecourtZoneRects2D(
+  rooms: RoomRectLike[] | null | undefined,
+  layout: LayoutMetrics2D
+): ForecourtZoneRect2D[] {
+  const span = getDoorWorldSpan2D(rooms, layout);
+  const plazaStartX = Math.max(layout.x0, span.xMax);
+  const plazaW = Math.max(layout.cellW * 5.2, layout.x0 + COLS * layout.cellW - plazaStartX);
+  const bayH = Math.max(48, layout.cellH * 0.72);
+  const bayY = layout.groundY - bayH;
+  const gap = Math.max(4, layout.cellW * 0.08);
+  const defW = plazaW * 0.24 - gap * 0.5;
+  const loadW = plazaW * 0.40 - gap;
+  const vehW = plazaW - defW - loadW - gap * 2;
+  return [
+    { id: 'defense', label: '防御区', x: plazaStartX + gap * 0.5, y: bayY, w: defW, h: bayH },
+    { id: 'loading', label: '物资装卸区', x: plazaStartX + gap * 0.5 + defW + gap, y: bayY, w: loadW, h: bayH },
+    { id: 'vehicle', label: '车辆停靠区', x: plazaStartX + gap * 0.5 + defW + gap + loadW + gap, y: bayY, w: Math.max(60, vehW), h: bayH },
+  ];
+}
+
+export function hitTestForecourtZone2D(
+  wx: number,
+  wy: number,
+  rooms: RoomRectLike[] | null | undefined,
+  layout: LayoutMetrics2D
+): 'defense' | 'loading' | 'vehicle' | null {
+  const rects = getForecourtZoneRects2D(rooms, layout);
+  for (const r of rects) {
+    if (wx >= r.x && wx <= r.x + r.w && wy >= r.y - 16 && wy <= layout.groundY + 4) {
+      return r.id;
+    }
+  }
+  return null;
+}
+
 export interface InitialRoomRecord {
   id: number;
   type: string;
@@ -165,6 +213,7 @@ export interface InitialRoomRecord {
   armoryFocus?: string;
   craftRecipeId?: string;
   hygiene?: number;
+  doorWeapons?: string[];
 }
 
 /**
