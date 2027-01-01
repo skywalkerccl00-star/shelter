@@ -1697,8 +1697,8 @@ export function createWorld3D(THREE, ctx) {
 
     for (const r of rooms) {
       if (!r || !r.incident || r.incident.type === 'fire') continue;
-      const variant = r.incident.elite ? 'raider_elite' : (r.incident.type === 'roach' ? 'roach' : 'raider');
-      const count = variant === 'raider' ? Math.min(2, r.width || 1) : 2;
+      const variant = r.incident.zombieVariant || (r.incident.elite ? 'alpha' : (r.incident.type === 'roach' ? 'runner' : 'walker'));
+      const count = variant === 'alpha' ? 2 : (variant === 'runner' ? 2 : (variant === 'brute' ? 1 : Math.min(2, r.width || 1)));
       const roomCx = (r.col + (r.width || 1) * 0.5 - COLS * 0.5) * elev3d.UNIT_W;
       const halfW = Math.max(0.45, (r.width || 1) * elev3d.UNIT_W * 0.5 - 0.65);
       const yFloor = roomCellBounds3D(r.row).yBot + 0.12;
@@ -1728,7 +1728,7 @@ export function createWorld3D(THREE, ctx) {
         if (!isVisible) continue;
 
         const phase = r.id * 1.9 + i * 2.4;
-        const patrolFreq = variant === 'roach' ? 1.8 : 1.15;
+        const patrolFreq = variant === 'runner' ? 1.95 : (variant === 'brute' ? 0.85 : (variant === 'alpha' ? 1.3 : 1.15));
         const offsetX = Math.sin(nowT * patrolFreq + phase) * Math.min(halfW, 1.35);
         const velX = Math.cos(nowT * patrolFreq + phase);
         const zLane = count > 1 ? (i === 0 ? 0.36 : -0.34) : 0.25;

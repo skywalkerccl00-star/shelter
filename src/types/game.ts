@@ -119,9 +119,13 @@ export interface OutpostConfig {
   loot: string;
 }
 
+export type ZombieVariant = 'walker' | 'runner' | 'brute' | 'alpha';
+
 export interface IncidentState {
   type: IncidentType;
   elite?: boolean;
+  zombieVariant?: ZombieVariant;
+  escortEvent?: boolean;
   hp: number;
   maxHp: number;
   shotT?: number;
@@ -301,6 +305,8 @@ export interface ForecourtState {
   lastAutoSupplyText?: string;
   totalDeliveries: number;
   totalCapsSpent: number;
+  discountPct?: number;
+  discountTimerSec?: number;
 }
 
 export interface GameState {
@@ -337,6 +343,8 @@ export interface GameState {
   quests?: unknown[];
   forecourt?: ForecourtState;
   tempC?: number;
+  strataMilestones?: string[];
+  waterSavingMode?: boolean;
   [key: string]: unknown;
 }
 

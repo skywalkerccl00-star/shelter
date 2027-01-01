@@ -229,6 +229,8 @@
     <div id="inline3dLayer"></div>
     <canvas id="gameCanvas"></canvas>
     <div class="crt-overlay"></div>
+    <div id="tempVignette" aria-hidden="true"></div>
+    <div id="escortBanner" role="status" aria-live="polite"></div>
     <button id="btnExitObserver" title="退出观察模式，恢复界面"><span data-vt-icon="eye"></span> 恢复界面</button>
     <div id="zoomControls" title="缩放与重置视角">
       <button class="zoom-btn" id="btnZoomOut" title="缩小">−</button>
@@ -251,6 +253,7 @@
         <div class="insp-title"><span data-vt-icon="hammer"></span> 左右滑动选择房间</div>
         <button class="insp-close" id="btnCloseBuild">×</button>
       </div>
+      <div class="build-tabs" id="buildTabs" role="tablist" aria-label="建造分类"></div>
       <div class="build-grid" id="buildGrid"></div>
     </div>
 
@@ -449,8 +452,10 @@
       </div>
     </div>
     <div id="fpsElevBar" aria-label="电梯控制"></div>
+    <div id="fpsInteractPrompt" aria-live="polite"></div>
+    <button type="button" id="fpsInteractBtn" aria-label="交互">交互</button>
     <div id="fpsRoomStrip"></div>
-    <div id="fpsHint">拖动环顾 · WASD/方向键移动</div>
+    <div id="fpsHint">拖动环顾 · WASD/方向键移动 · E/点击交互</div>
   </div>
 
   <div class="modal-backdrop" id="mapModal">
@@ -573,6 +578,15 @@
         <div class="dbg-pop-row">
           <button type="button" class="sched-jump-btn" id="btnDbgAddDweller"><span data-vt-icon="users"></span> +1 居民</button>
           <button type="button" class="sched-jump-btn dbg-del-btn" id="btnDbgRemoveDweller">-1 居民</button>
+        </div>
+      </div>
+      <div class="dbg-section">
+        <div class="dbg-sec-title">视觉与环境演示</div>
+        <div class="dbg-caps-row">
+          <button type="button" class="sched-jump-btn" id="btnDbgHelicopter">呼叫直升机演示</button>
+          <button type="button" class="sched-jump-btn" id="btnDbgTempCold">模拟寒潮 (13°C)</button>
+          <button type="button" class="sched-jump-btn" id="btnDbgTempHot">模拟热浪 (31°C)</button>
+          <button type="button" class="sched-jump-btn" id="btnDbgTempComfort">恢复恒温 (22°C)</button>
         </div>
       </div>
       <div class="dbg-section">

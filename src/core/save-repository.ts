@@ -174,6 +174,12 @@ export function migrateSaveState(rawState: unknown, fromVersion: number): GameSt
     if (r.type === 'hvac' && !r.mode) r.mode = 'standby';
   }
   ensureForecourtState(s);
+  if (s.forecourt) {
+    if (typeof s.forecourt.discountPct !== 'number' || !Number.isFinite(s.forecourt.discountPct)) s.forecourt.discountPct = 0;
+    if (typeof s.forecourt.discountTimerSec !== 'number' || !Number.isFinite(s.forecourt.discountTimerSec)) s.forecourt.discountTimerSec = 0;
+  }
+  if (!Array.isArray(s.strataMilestones)) s.strataMilestones = [];
+  if (typeof s.waterSavingMode !== 'boolean') s.waterSavingMode = false;
   backfillCodex(s);
 
   return s;

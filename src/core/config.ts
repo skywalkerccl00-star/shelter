@@ -455,3 +455,63 @@ export const WASTE_EVENTS: WasteEventConfig[] = [
   { txt:'误入辐射风暴，赶紧躲进报废公交。', caps:[8,20], dmg:[9,16] },
   { txt:'端掉小型掠夺者营地，缴获能源与口粮！', caps:[65,130], dmg:[10,18], gearChance:0.6, food:[20,35], power:[20,40] },
 ];
+
+export const ZOMBIE_VARIANTS = {
+  walker: { id: 'walker', label: '行尸', scale: 1.0, speedMult: 1.0, armSwingMult: 1.0, hpMult: 1.0, skinHex: '#5a8c45', shirtHex: '#149cb8' },
+  runner: { id: 'runner', label: '疾跑尸', scale: 0.78, speedMult: 1.45, armSwingMult: 1.4, hpMult: 0.82, skinHex: '#84cc16', shirtHex: '#0ea5e9' },
+  brute:  { id: 'brute',  label: '矿工重尸', scale: 1.25, speedMult: 0.82, armSwingMult: 0.9, hpMult: 1.38, skinHex: '#4f7a6d', shirtHex: '#334155', helmet: true },
+  alpha:  { id: 'alpha',  label: '阿尔法头目', scale: 1.38, speedMult: 1.08, armSwingMult: 1.25, hpMult: 1.75, skinHex: '#7e2249', shirtHex: '#3b0764', glowEyes: true },
+} as const;
+
+export const BUILD_CATEGORIES = [
+  { id: 'all', label: '全部' },
+  { id: 'survival', label: '生存基础' },
+  { id: 'comfort', label: '舒适培养' },
+  { id: 'ops', label: '安保运维' },
+  { id: 'industry', label: '工业BTC' },
+] as const;
+
+export type BuildCategoryId = (typeof BUILD_CATEGORIES)[number]['id'];
+
+export const ROOM_BUILD_CATEGORY: Record<string, Exclude<BuildCategoryId, 'all'>> = {
+  power: 'survival',
+  diner: 'survival',
+  water: 'survival',
+  farm: 'survival',
+  quarters: 'comfort',
+  medbay: 'comfort',
+  science: 'comfort',
+  gym: 'comfort',
+  bathhouse: 'comfort',
+  storage: 'ops',
+  radio: 'ops',
+  prison: 'ops',
+  armory: 'ops',
+  emergency: 'ops',
+  repair: 'ops',
+  hvac: 'ops',
+  workshop: 'industry',
+  recycling: 'industry',
+  datacenter: 'industry',
+  mining: 'industry',
+};
+
+export const STRATA_MILESTONES = [
+  { id: 'shale', zone: 'shale' as const, minRow: 4, label: '页岩层开拓先锋', caps: 120, lunchboxes: 1, scrapMetal: 6 },
+  { id: 'basalt', zone: 'basalt' as const, minRow: 8, label: '玄武岩深层先驱', caps: 240, lunchboxes: 1, scrapMetal: 12 },
+] as const;
+
+export const WATER_BUFFER_CONFIG = {
+  graceDays: 2,
+  graceDrainMult: 0.68,
+  autoSaveRatio: 0.35,
+  saveModeDrainMult: 0.78,
+} as const;
+
+export const CARAVAN_ESCORT_CONFIG = {
+  bonusCaps: 120,
+  discountPct: 20,
+  discountDurationSec: 180,
+  failStayPenaltySec: 18,
+} as const;
+

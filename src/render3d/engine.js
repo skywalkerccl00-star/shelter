@@ -1406,6 +1406,54 @@ export function createVault3DEngine(THREE, deps) {
       }
     }
 
+    // PRD8-03: Helicopter arrival/landed/depart event animation
+    const hRig = elev3d.heliRig;
+    if (hRig && hRig.group) {
+      if (hRig.phase === 'idle') {
+        hRig.group.visible = false;
+      } else {
+        hRig.group.visible = true;
+        hRig.timer += dt;
+        let rotorSpeed = 22;
+        if (hRig.phase === 'approach') {
+          const p = clamp(hRig.timer / 3.2, 0, 1);
+          const ease = 1 - Math.pow(1 - p, 3);
+          hRig.group.position.set(14 * (1 - ease), 0.12 + 7.5 * (1 - ease), -3.5 * (1 - ease));
+          hRig.group.rotation.set(0.06 * (1 - ease), 0.25 * (1 - ease), -0.14 * (1 - ease));
+          rotorSpeed = 26 - ease * 8;
+          if (p >= 1) {
+            hRig.phase = 'landed';
+            hRig.timer = 0;
+          }
+        } else if (hRig.phase === 'landed') {
+          const p = clamp(hRig.timer / 7.0, 0, 1);
+          hRig.group.position.set(0, 0.12, 0);
+          hRig.group.rotation.set(0, 0, 0);
+          rotorSpeed = 6 + Math.sin(p * Math.PI) * 1.5;
+          if (p >= 1) {
+            hRig.phase = 'depart';
+            hRig.timer = 0;
+          }
+        } else if (hRig.phase === 'depart') {
+          const p = clamp(hRig.timer / 3.4, 0, 1);
+          const ease = p * p;
+          hRig.group.position.set(-16 * ease, 0.12 + 8.5 * ease, -4.0 * ease);
+          hRig.group.rotation.set(-0.08 * ease, -0.18 * ease, 0.18 * ease);
+          rotorSpeed = 14 + ease * 14;
+          if (p >= 1) {
+            hRig.phase = 'idle';
+            hRig.timer = 0;
+            hRig.group.visible = false;
+          }
+        }
+        if (hRig.mainRotor) hRig.mainRotor.rotation.y += dt * rotorSpeed;
+        if (hRig.tailRotor) hRig.tailRotor.rotation.z += dt * rotorSpeed * 1.8;
+        if (hRig.navMat) {
+          hRig.navMat.emissiveIntensity = 0.6 + Math.abs(Math.sin(t * 6.5)) * 1.2;
+        }
+      }
+    }
+
     const rig = elev3d.elevRig;
     if (!rig) return;
     const curRow = clamp(state.elevatorY, rig.minRow, rig.maxRow);
@@ -1584,6 +1632,25 @@ export function createVault3DEngine(THREE, deps) {
     isYuukaGLBReady,
     loadZombieGLB,
     isZombieGLBReady,
+    triggerHelicopterEvent(reason = 'delivery', force = false) {
+      const hRig = elev3d.heliRig;
+      if (!hRig) return false;
+      const nowSec = performance.now() / 1000;
+      if (!force && (hRig.phase !== 'idle' || nowSec - (hRig.lastTriggerAt || -999) < 28)) {
+        return false;
+      }
+      hRig.phase = 'approach';
+      hRig.timer = 0;
+      hRig.lastTriggerAt = nowSec;
+      hRig.reason = reason;
+      if (hRig.group) hRig.group.visible = true;
+      return true;
+    },
+    getHelicopterState() {
+      const hRig = elev3d.heliRig;
+      if (!hRig) return { phase: 'idle', timer: 0, reason: '' };
+      return { phase: hRig.phase, timer: hRig.timer, reason: hRig.reason || '' };
+    },
     ROOM_BUILDER_REGISTRY,
     VAULT_FLOOR_THICK,
     VAULT_CEIL_THICK,

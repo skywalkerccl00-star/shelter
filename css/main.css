@@ -1668,3 +1668,173 @@
     .build-grid::-webkit-scrollbar { width: 3px; height: 3px; }
   }
 
+/* ==================== PRD v8 STYLES ==================== */
+#tempVignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  transition: opacity 0.55s ease, box-shadow 0.55s ease;
+}
+#tempVignette.cold {
+  opacity: 1;
+  box-shadow: inset 0 0 72px 18px rgba(56, 189, 248, 0.34), inset 0 0 18px 4px rgba(186, 230, 253, 0.25);
+}
+#tempVignette.hot {
+  opacity: 1;
+  box-shadow: inset 0 0 72px 18px rgba(249, 115, 22, 0.36), inset 0 0 22px 4px rgba(239, 68, 68, 0.28);
+}
+
+#escortBanner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  display: none;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: rgba(127, 29, 29, 0.92);
+  border: 1px solid rgba(250, 204, 21, 0.85);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+#escortBanner.show {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  animation: v42EscortPulse 1.6s ease-in-out infinite;
+}
+@keyframes v42EscortPulse {
+  0%, 100% { box-shadow: 0 4px 16px rgba(239, 68, 68, 0.35); }
+  50% { box-shadow: 0 4px 24px rgba(250, 204, 21, 0.55); }
+}
+
+.build-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.build-tabs::-webkit-scrollbar { display: none; }
+.build-tab {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 5px;
+  border: 1px solid var(--panel-border);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.build-tab.active {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.75);
+  color: #fef08a;
+}
+
+#fpsInteractPrompt {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: none;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(250, 204, 21, 0.7);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#fpsInteractPrompt.show { display: inline-flex; align-items: center; gap: 6px; }
+
+#fpsInteractBtn {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: 74px;
+  z-index: 18;
+  display: none;
+  width: 62px;
+  height: 62px;
+  border-radius: 999px;
+  border: 2px solid rgba(250, 204, 21, 0.78);
+  background: rgba(15, 23, 42, 0.72);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  touch-action: manipulation;
+}
+#fpsInteractBtn.show { display: flex; align-items: center; justify-content: center; }
+#fpsInteractBtn:active { transform: scale(0.94); background: rgba(250, 204, 21, 0.22); }
+
+.cp-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.cp-quick-btn {
+  padding: 5px 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(15, 23, 42, 0.78);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cp-quick-btn:hover:not(:disabled) { background: rgba(14, 165, 233, 0.24); }
+.cp-quick-btn.warn { border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+.cp-quick-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.cp-strata-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 11px;
+  color: #e2e8f0;
+}
+.cp-water-badge {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+.cp-water-badge.grace {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+}
+
+

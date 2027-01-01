@@ -19,7 +19,9 @@ export default defineConfig({
         manualChunks(id: string) {
           if (id.includes('node_modules/three')) return 'vendor-three';
           if (id.includes('node_modules/@esotericsoftware')) return 'vendor-spine';
-          if (id.includes('/src/render3d/rooms/')) return 'vault-rooms3d';
+          if (id.includes('/src/render3d/rooms/core-rooms')) return 'vault-rooms-core';
+          if (id.includes('/src/render3d/rooms/world')) return 'vault-world3d';
+          if (id.includes('/src/render3d/rooms/')) return 'vault-rooms-exp';
           return undefined;
         },
       },

@@ -211,7 +211,7 @@ export interface GLBActorInstance {
   dispose: () => void;
 }
 
-export type ZombieVariant = 'raider' | 'raider_elite' | 'roach';
+export type ZombieVariant = 'raider' | 'raider_elite' | 'roach' | 'walker' | 'runner' | 'brute' | 'alpha';
 
 export interface ZombieActorInstance {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -809,16 +809,32 @@ export function createGLBCharacterManager(
     return { group: g, headNode, armL, armR, legL, legR };
   }
 
+  function normalizeZombieArchetype(variant: ZombieVariant): 'walker' | 'runner' | 'brute' | 'alpha' {
+    if (variant === 'raider_elite' || variant === 'alpha') return 'alpha';
+    if (variant === 'roach' || variant === 'runner') return 'runner';
+    if (variant === 'brute') return 'brute';
+    return 'walker';
+  }
+
   function spawnZombieActor(optsSpawn: { variant?: ZombieVariant } = {}): ZombieActorInstance {
-    const variant: ZombieVariant = optsSpawn.variant || 'raider';
+    const variant: ZombieVariant = optsSpawn.variant || 'walker';
+    const arch = normalizeZombieArchetype(variant);
     const holder = new THREE.Group();
     const assets = ensureZombieFallbackAssets();
+    const ownedMats: ThreeLike[] = [];
+    const ownedGeos: ThreeLike[] = [];
     let headNode: ThreeLike = null;
     let armL: ThreeLike = null;
     let armR: ThreeLike = null;
     let legL: ThreeLike = null;
     let legR: ThreeLike = null;
     let fromGlb = false;
+
+    const tintColor =
+      arch === 'runner' ? 0xc2f078 :
+      arch === 'brute'  ? 0x7fb0a2 :
+      arch === 'alpha'  ? 0xc05582 :
+      0xffffff;
 
     if (zombieTemplate) {
       fromGlb = true;
@@ -829,6 +845,18 @@ export function createGLBCharacterManager(
         else if (n.name === 'RightArm') armR = n;
         else if (n.name === 'LeftLeg') legL = n;
         else if (n.name === 'RightLeg') legR = n;
+        if (n.isMesh && arch !== 'walker') {
+          const cloneMat = (m: ThreeLike) => {
+            if (!m || typeof m.clone !== 'function') return m;
+            const c = m.clone();
+            c.userData = { isSharedGLBAsset: false };
+            if (c.color && typeof c.color.setHex === 'function') c.color.setHex(tintColor);
+            ownedMats.push(c);
+            return c;
+          };
+          if (Array.isArray(n.material)) n.material = n.material.map(cloneMat);
+          else if (n.material) n.material = cloneMat(n.material);
+        }
       });
       holder.add(cloned);
     } else {
@@ -838,19 +866,69 @@ export function createGLBCharacterManager(
       armR = proc.armR;
       legL = proc.legL;
       legR = proc.legR;
+      if (arch !== 'walker') {
+        proc.group.traverse((n: ThreeLike) => {
+          if (!n.isMesh) return;
+          const cloneMat = (m: ThreeLike) => {
+            if (!m || typeof m.clone !== 'function') return m;
+            const c = m.clone();
+            c.userData = { isSharedGLBAsset: false };
+            if (c.color && typeof c.color.multiply === 'function') {
+              c.color.multiply(new THREE.Color(tintColor));
+            }
+            ownedMats.push(c);
+            return c;
+          };
+          if (Array.isArray(n.material)) n.material = n.material.map(cloneMat);
+          else if (n.material) n.material = cloneMat(n.material);
+        });
+      }
       holder.add(proc.group);
     }
 
-    if (variant === 'raider_elite') {
+    // Brute: square yellow miner helmet on head
+    if (arch === 'brute' && headNode) {
+      const helmGeo = new THREE.BoxGeometry(0.50, 0.16, 0.50);
+      const helmMat = new THREE.MeshBasicMaterial({ color: 0xeab308 });
+      const lampGeo = new THREE.BoxGeometry(0.12, 0.08, 0.06);
+      const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const helm = new THREE.Mesh(helmGeo, helmMat);
+      helm.position.set(0, fromGlb ? 0.36 : 0.44, 0);
+      const lamp = new THREE.Mesh(lampGeo, lampMat);
+      lamp.position.set(0, 0.0, 0.27);
+      helm.add(lamp);
+      headNode.add(helm);
+      ownedGeos.push(helmGeo, lampGeo);
+      ownedMats.push(helmMat, lampMat);
+    }
+
+    // Alpha: glowing crimson eyes + purple floor aura
+    if (arch === 'alpha') {
       const aura = new THREE.Mesh(assets.auraGeo, assets.auraMat);
       aura.position.set(0, 0.02, 0);
       aura.userData = { isSharedGLBAsset: true };
       holder.add(aura);
+      if (headNode) {
+        const eyeGeo = new THREE.BoxGeometry(0.08, 0.05, 0.04);
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2244 });
+        const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+        eyeL.position.set(-0.10, fromGlb ? 0.20 : 0.24, 0.23);
+        const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+        eyeR.position.set(0.10, fromGlb ? 0.20 : 0.24, 0.23);
+        headNode.add(eyeL, eyeR);
+        ownedGeos.push(eyeGeo);
+        ownedMats.push(eyeMat);
+      }
     }
-    const baseScale = variant === 'raider_elite' ? 1.14 : (variant === 'roach' ? 0.84 : 1.0);
+
+    const baseScale =
+      arch === 'alpha'  ? 1.38 :
+      arch === 'brute'  ? 1.25 :
+      arch === 'runner' ? 0.78 :
+      1.0;
     holder.scale.setScalar(baseScale);
     holder.add(ensureShadowDisc());
-    holder.userData = { isZombieActor: true, isSharedGLBAsset: true, variant };
+    holder.userData = { isZombieActor: true, isSharedGLBAsset: true, variant: arch };
 
     return {
       root: holder,
@@ -862,20 +940,31 @@ export function createGLBCharacterManager(
       fromGlb,
       variant,
       dispose() {
-        // Shared materials/geometries for zombie GLB & fallback
+        ownedMats.forEach(m => m?.dispose?.());
+        ownedGeos.forEach(g => g?.dispose?.());
       },
     };
   }
 
   function updateZombieAnimation(actor: ZombieActorInstance | null | undefined, t: number, phase = 0) {
     if (!actor) return;
-    const spd = actor.variant === 'roach' ? 9.5 : (actor.variant === 'raider_elite' ? 7.8 : 6.6);
+    const arch = normalizeZombieArchetype(actor.variant);
+    const spd =
+      arch === 'runner' ? 10.2 :
+      arch === 'alpha'  ? 7.8 :
+      arch === 'brute'  ? 5.2 :
+      6.6;
+    const armMult =
+      arch === 'runner' ? 1.4 :
+      arch === 'alpha'  ? 1.25 :
+      arch === 'brute'  ? 0.9 :
+      1.0;
     const swing = Math.sin(t * spd + phase);
     if (actor.legL) actor.legL.rotation.x = swing * 0.55;
     if (actor.legR) actor.legR.rotation.x = -swing * 0.55;
     const baseArm = -Math.PI * 0.45;
-    if (actor.armL) actor.armL.rotation.x = baseArm + Math.sin(t * spd * 0.85 + phase) * 0.22;
-    if (actor.armR) actor.armR.rotation.x = baseArm - Math.sin(t * spd * 0.85 + phase) * 0.22;
+    if (actor.armL) actor.armL.rotation.x = baseArm + Math.sin(t * spd * 0.85 + phase) * 0.22 * armMult;
+    if (actor.armR) actor.armR.rotation.x = baseArm - Math.sin(t * spd * 0.85 + phase) * 0.22 * armMult;
     if (actor.headNode) {
       actor.headNode.rotation.z = Math.sin(t * 2.4 + phase) * 0.08;
       actor.headNode.rotation.x = Math.sin(t * 3.1 + phase) * 0.06;

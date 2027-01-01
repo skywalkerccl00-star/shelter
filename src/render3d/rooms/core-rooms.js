@@ -809,6 +809,75 @@ export function createCoreRooms(THREE, ctx) {
         padGrp.add(housing, bulb);
       });
       elev3d.animRefs.push({ type: 'beaconBreath', mat: dt.padLightMat, base: 0.38, amp: 0.36, spd: 2.0, phase: 0 });
+
+      // PRD8-03: Low-poly Vault-Tec Helicopter parked/animated above the H helipad
+      const heliGrp = new THREE.Group();
+      heliGrp.visible = false;
+      heliGrp.position.set(16, 8, -4);
+      const heliBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.42, metalness: 0.45 });
+      const heliStripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.38, metalness: 0.25 });
+      const heliGlassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.22, roughness: 0.15, metalness: 0.7, transparent: true, opacity: 0.85 });
+      const heliMetalMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.75 });
+      const heliNavMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x22c55e, emissiveIntensity: 1.2, roughness: 0.2 });
+
+      const fuselage = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.72, 0.88), heliBodyMat);
+      fuselage.position.set(0, 0.62, 0);
+      fuselage.castShadow = true;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.12, 0.90), heliStripeMat);
+      stripe.position.set(0, 0.56, 0);
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.50, 0.78), heliGlassMat);
+      nose.position.set(-1.12, 0.58, 0);
+      nose.rotation.z = 0.24;
+      const tailBoom = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.22, 0.22), heliBodyMat);
+      tailBoom.position.set(1.55, 0.74, 0);
+      const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.58, 0.08), heliStripeMat);
+      tailFin.position.set(2.26, 0.92, 0);
+
+      // Landing skids
+      const skidGeo = new THREE.BoxGeometry(1.70, 0.06, 0.08);
+      const skidL = new THREE.Mesh(skidGeo, heliMetalMat);
+      skidL.position.set(-0.08, 0.10, 0.44);
+      const skidR = new THREE.Mesh(skidGeo, heliMetalMat);
+      skidR.position.set(-0.08, 0.10, -0.44);
+      [-0.55, 0.42].forEach(sx => {
+        [0.44, -0.44].forEach(sz => {
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.30, 0.06), heliMetalMat);
+          strut.position.set(sx, 0.26, sz);
+          heliGrp.add(strut);
+        });
+      });
+
+      // Main & tail rotors
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.26, 8), heliMetalMat);
+      mast.position.set(-0.1, 1.08, 0);
+      const mainRotor = new THREE.Group();
+      mainRotor.position.set(-0.1, 1.22, 0);
+      const bladeA = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.03, 0.14), heliMetalMat);
+      const bladeB = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 3.4), heliMetalMat);
+      mainRotor.add(bladeA, bladeB);
+
+      const tailRotor = new THREE.Group();
+      tailRotor.position.set(2.30, 0.92, 0.12);
+      const tBladeA = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.06, 0.025), heliStripeMat);
+      const tBladeB = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.66, 0.025), heliStripeMat);
+      tailRotor.add(tBladeA, tBladeB);
+
+      const navLight = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), heliNavMat);
+      navLight.position.set(2.34, 1.22, 0);
+
+      heliGrp.add(fuselage, stripe, nose, tailBoom, tailFin, skidL, skidR, mast, mainRotor, tailRotor, navLight);
+      padGrp.add(heliGrp);
+      elev3d.heliRig = {
+        group: heliGrp,
+        mainRotor,
+        tailRotor,
+        navMat: heliNavMat,
+        phase: 'idle',
+        timer: 0,
+        lastTriggerAt: -999,
+        reason: '',
+      };
+
       roofGrp.add(padGrp);
 
       // 2. Three Rotary Roof Ventilators (spinning turbines with staggered speeds/phases)

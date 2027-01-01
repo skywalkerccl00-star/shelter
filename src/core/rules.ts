@@ -23,14 +23,19 @@ import {
   POWER_RECOVER_RATIO,
   POWER_SHED_THRESHOLDS,
   RADIO_GACHA_CONFIG,
+  ROOM_BUILD_CATEGORY,
   ROOM_TYPES,
+  CARAVAN_ESCORT_CONFIG,
+  STRATA_MILESTONES,
   STRATA_POWER_MULT,
   VAULT_TEMP_CONFIG,
+  WATER_BUFFER_CONFIG,
   WASTE_EVENTS,
   WASTELAND_OUTPOSTS,
   WEAPON_AMMO_KIND,
   WEAPONS,
   getStrataForRow,
+  type BuildCategoryId,
   type PowerPriority,
 } from './config';
 import {
@@ -59,6 +64,7 @@ import type {
   SpecialKey,
   WeaponRangeType,
   WorkshopRecipeConfig,
+  ZombieVariant,
 } from '../types/game';
 
 export const getWeapon = (id: string) => WEAPONS.find(w => w.id === id) ?? WEAPONS[2];
@@ -1841,6 +1847,8 @@ export function ensureForecourtState(state: GameState): ForecourtState {
     lastAutoSupplyText: typeof raw.lastAutoSupplyText === 'string' && raw.lastAutoSupplyText ? raw.lastAutoSupplyText : def.lastAutoSupplyText,
     totalDeliveries: typeof raw.totalDeliveries === 'number' && Number.isFinite(raw.totalDeliveries) ? Math.max(0, Math.floor(raw.totalDeliveries)) : 0,
     totalCapsSpent: typeof raw.totalCapsSpent === 'number' && Number.isFinite(raw.totalCapsSpent) ? Math.max(0, Math.floor(raw.totalCapsSpent)) : 0,
+    discountPct: typeof raw.discountPct === 'number' && Number.isFinite(raw.discountPct) ? Math.max(0, Math.min(50, raw.discountPct)) : 0,
+    discountTimerSec: typeof raw.discountTimerSec === 'number' && Number.isFinite(raw.discountTimerSec) ? Math.max(0, raw.discountTimerSec) : 0,
   };
   if (fc.caravanDocked && fc.caravanStaySec <= 0) {
     fc.caravanStaySec = FORECOURT_CONFIG.loading.staySecByLevel[fc.loadingLevel];
@@ -1887,7 +1895,10 @@ export interface CaravanOfferQuote {
 
 export function getCaravanOfferList(fc: ForecourtState | null | undefined): CaravanOfferQuote[] {
   const lv = clampZoneLevel(fc?.loadingLevel ?? 1);
-  const disc = FORECOURT_CONFIG.loading.discountByLevel[lv] ?? 1.0;
+  let disc = FORECOURT_CONFIG.loading.discountByLevel[lv] ?? 1.0;
+  if ((fc?.discountTimerSec ?? 0) > 0 && (fc?.discountPct ?? 0) > 0) {
+    disc *= Math.max(0.5, 1 - (fc?.discountPct ?? 0) / 100);
+  }
   const amtMult = FORECOURT_CONFIG.loading.amountMultByLevel[lv] ?? 1.0;
   return FORECOURT_CONFIG.offers.map(o => ({
     id: o.id,
@@ -2032,6 +2043,10 @@ export function stepForecourtCaravan(
     autoPurchased: [] as Array<{ id: ForecourtAutoItemKey; label: string; amount: number; cost: number }>,
   };
   if (dtSec <= 0) return result;
+  if ((fc.discountTimerSec ?? 0) > 0) {
+    fc.discountTimerSec = Math.max(0, (fc.discountTimerSec ?? 0) - dtSec);
+    if (fc.discountTimerSec <= 0) fc.discountPct = 0;
+  }
 
   if (fc.caravanDocked) {
     fc.caravanStaySec -= dtSec;
@@ -2261,6 +2276,179 @@ export function pickNextEmergencyPatrolRoomId(
   const fallback = rooms.find(r => r.type !== 'elevator');
   return fallback ? fallback.id : null;
 }
+
+// ==================== PRD v8 PURE HELPERS ====================
+
+export function getRoomBuildCategory(roomTypeId: string): Exclude<BuildCategoryId, 'all'> {
+  return ROOM_BUILD_CATEGORY[roomTypeId] ?? 'ops';
+}
+
+export function getHardcoreWaterBufferMult(
+  day: number | undefined,
+  waterRatio?: number,
+  waterSavingMode?: boolean,
+): { mult: number; inGrace: boolean; savingActive: boolean; label: string } {
+  const curDay = Math.max(1, Math.floor(day || 1));
+  const inGrace = curDay <= WATER_BUFFER_CONFIG.graceDays;
+  const lowWater = typeof waterRatio === 'number' && Number.isFinite(waterRatio) && waterRatio < WATER_BUFFER_CONFIG.autoSaveRatio;
+  const savingActive = Boolean(waterSavingMode && lowWater);
+  let mult = 1.0;
+  if (inGrace) mult *= WATER_BUFFER_CONFIG.graceDrainMult;
+  if (savingActive) mult *= WATER_BUFFER_CONFIG.saveModeDrainMult;
+  const label = inGrace && savingActive
+    ? '稳压缓冲 + 自动节水'
+    : inGrace
+      ? '新任监督者稳压期'
+      : savingActive
+        ? '自动节水运行中'
+        : '常规供水';
+  return { mult, inGrace, savingActive, label };
+}
+
+export function pickZombieVariant(
+  incType: IncidentType | string,
+  isElite: boolean,
+  day: number,
+  row: number,
+  seed = 0,
+): ZombieVariant {
+  if (isElite) return 'alpha';
+  if (incType === 'roach') return 'runner';
+  const r = Math.abs(Math.sin(seed * 12.9898 + day * 7.233 + row * 3.17) * 43758.5453) % 1;
+  if (row >= 4 && r < 0.34) return 'brute';
+  if (day >= 3 && r >= 0.34 && r < 0.62) return 'runner';
+  if (r > 0.80 && day >= 2) return 'brute';
+  return 'walker';
+}
+
+export interface StrataTempSummary {
+  loam: number;
+  shale: number;
+  basalt: number;
+  heatIslands: number;
+  summaryText: string;
+}
+
+export function computeStrataTemps(
+  state: GameState,
+  phase = 'day',
+  poweredRoomIds?: ReadonlySet<number>,
+): StrataTempSummary {
+  const base = ensureVaultTempState(state);
+  const rooms = state.rooms || [];
+  let shaleHeat = 0;
+  let basaltHeat = 0;
+  let heatIslands = 0;
+  for (const r of rooms) {
+    if (r.manualOff) continue;
+    if (poweredRoomIds && !poweredRoomIds.has(r.id)) continue;
+    if (r.type !== 'mining' && r.type !== 'datacenter') continue;
+    heatIslands += 1;
+    const z = getStrataForRow(r.row || 1).zone;
+    const boost = r.mode === 'overheat' || r.mode === 'overload' ? 1.45 : 1.0;
+    const delta = (r.type === 'mining' ? 1.6 : 1.1) * Math.max(1, r.width || 1) * boost;
+    if (z === 'basalt') basaltHeat += delta;
+    else if (z === 'shale') shaleHeat += delta;
+    else shaleHeat += delta * 0.35;
+  }
+  const nightCool = phase === 'night' ? -2.1 : phase === 'evening' ? -1.0 : phase === 'morning' ? -0.4 : 0.4;
+  const loam = Math.round(Math.max(10, Math.min(40, base + nightCool)) * 10) / 10;
+  const shale = Math.round(Math.max(10, Math.min(42, base + 0.6 + shaleHeat)) * 10) / 10;
+  const basalt = Math.round(Math.max(10, Math.min(45, base + 1.8 + basaltHeat)) * 10) / 10;
+  const summaryText = `浅土 ${loam.toFixed(1)}° · 页岩 ${shale.toFixed(1)}° · 玄武岩 ${basalt.toFixed(1)}°`;
+  return { loam, shale, basalt, heatIslands, summaryText };
+}
+
+export function checkStrataMilestone(
+  state: GameState,
+  row: number,
+): { id: string; label: string; caps: number; lunchboxes: number; scrapMetal: number } | null {
+  if (!Array.isArray(state.strataMilestones)) state.strataMilestones = [];
+  for (const m of STRATA_MILESTONES) {
+    if (row >= m.minRow && !state.strataMilestones.includes(m.id)) {
+      state.strataMilestones.push(m.id);
+      state.caps = (state.caps || 0) + m.caps;
+      state.lunchboxes = (state.lunchboxes || 0) + m.lunchboxes;
+      const mat = ensureMaterials(state);
+      mat.scrapMetal = (mat.scrapMetal || 0) + m.scrapMetal;
+      return { id: m.id, label: m.label, caps: m.caps, lunchboxes: m.lunchboxes, scrapMetal: m.scrapMetal };
+    }
+  }
+  return null;
+}
+
+export function resolveCaravanEscortOutcome(
+  state: GameState,
+  won: boolean,
+): { capsDelta: number; discountPct: number; stayPenaltySec: number; bonusText: string } {
+  const fc = ensureForecourtState(state);
+  if (won) {
+    state.caps = (state.caps || 0) + CARAVAN_ESCORT_CONFIG.bonusCaps;
+    state.lunchboxes = (state.lunchboxes || 0) + 1;
+    fc.discountPct = CARAVAN_ESCORT_CONFIG.discountPct;
+    fc.discountTimerSec = CARAVAN_ESCORT_CONFIG.discountDurationSec;
+    return {
+      capsDelta: CARAVAN_ESCORT_CONFIG.bonusCaps,
+      discountPct: CARAVAN_ESCORT_CONFIG.discountPct,
+      stayPenaltySec: 0,
+      bonusText: `护卫赏金 +${CARAVAN_ESCORT_CONFIG.bonusCaps} 瓶盖 · 饭盒 +1 · 商队限时 8 折`,
+    };
+  }
+  const prevStay = fc.caravanStaySec || 0;
+  const nextStay = Math.max(8, prevStay - CARAVAN_ESCORT_CONFIG.failStayPenaltySec);
+  fc.caravanStaySec = nextStay;
+  return {
+    capsDelta: 0,
+    discountPct: 0,
+    stayPenaltySec: Math.round(Math.max(0, prevStay - nextStay)),
+    bonusText: '护卫失败，商队提前收摊，未触发额外赏金',
+  };
+}
+
+export interface ControlPanelQuickActionState {
+  canAddWater: boolean;
+  waterReason: string;
+  canAddDiner: boolean;
+  dinerReason: string;
+  canShutIndustry: boolean;
+  industryReason: string;
+  canRecallIdle: boolean;
+  idleReason: string;
+  activeIndustryCount: number;
+  idleCount: number;
+}
+
+export function getControlPanelQuickActionState(state: GameState): ControlPanelQuickActionState {
+  const rooms = state.rooms || [];
+  const dwellers = (state.dwellers || []).filter(d => d.status === 'vault' && !d.downed && !d.detained && !d.medbayPatient);
+  const waterRooms = rooms.filter(r => r.type === 'water' && !r.manualOff);
+  const dinerRooms = rooms.filter(r => r.type === 'diner' && !r.manualOff);
+  const activeIndustry = rooms.filter(r => (r.type === 'mining' || r.type === 'datacenter') && !r.manualOff);
+  const freeWaterSlot = waterRooms.some(r => dwellers.filter(d => d.homeRoomId === r.id || d.roomId === r.id).length < (r.width || 1) * 2);
+  const freeDinerSlot = dinerRooms.some(r => dwellers.filter(d => d.homeRoomId === r.id || d.roomId === r.id).length < (r.width || 1) * 2);
+  const idleDwellers = dwellers.filter(d => {
+    if (d.homeRoomId == null) return true;
+    const hr = rooms.find(r => r.id === d.homeRoomId);
+    return !hr || hr.type === 'quarters' || hr.type === 'storage' || hr.type === 'door';
+  });
+  const anySpare = dwellers.some(d => {
+    const hr = rooms.find(r => r.id === d.homeRoomId);
+    return !hr || (hr.type !== 'water' && hr.type !== 'power' && hr.type !== 'medbay');
+  });
+  return {
+    canAddWater: waterRooms.length > 0 && freeWaterSlot && anySpare,
+    waterReason: !waterRooms.length ? '暂无净水站' : !freeWaterSlot ? '净水岗已满员' : !anySpare ? '无可用人手' : '',
+    canAddDiner: dinerRooms.length > 0 && freeDinerSlot && anySpare,
+    dinerReason: !dinerRooms.length ? '暂无食堂' : !freeDinerSlot ? '食堂岗已满员' : !anySpare ? '无可用人手' : '',
+    canShutIndustry: activeIndustry.length > 0,
+    industryReason: activeIndustry.length === 0 ? '无运行中的高耗工业房' : '',
+    canRecallIdle: idleDwellers.length > 0,
+    idleReason: idleDwellers.length === 0 ? '当前无闲置居民' : '',
+    activeIndustryCount: activeIndustry.length,
+    idleCount: idleDwellers.length,
+  };
+}
+
 
 
 
