@@ -237,26 +237,29 @@ export function createInitialRooms(startId = 1): { rooms: InitialRoomRecord[]; n
     { id: id++, type: 'farm',       row: 1, col: 5, width: 1, level: 1, progress: 4, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'growing', wilted: false, droughtSec: 0 },
     { id: id++, type: 'storage',    row: 1, col: 6, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0 },
 
-    // B2 (row 2): quarters, medbay, radio + science, gym
+    // B2 (row 2): quarters, medbay, radio + science, gym, emergency
     { id: id++, type: 'elevator',   row: 2, col: 0, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0 },
     { id: id++, type: 'quarters',   row: 2, col: 1, width: 2, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0 },
     { id: id++, type: 'medbay',     row: 2, col: 3, width: 1, level: 1, progress: 7, ready: false, incident: null, rushRisk: 22, rushCool: 0 },
     { id: id++, type: 'radio',      row: 2, col: 4, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0 },
     { id: id++, type: 'science',    row: 2, col: 5, width: 1, level: 1, progress: 6, ready: false, incident: null, rushRisk: 22, rushCool: 0 },
     { id: id++, type: 'gym',        row: 2, col: 6, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0 },
+    { id: id++, type: 'emergency',  row: 2, col: 7, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'patrol' },
 
-    // B3 (row 3): armory, workshop, recycling, bathhouse, prison
+    // B3 (row 3): armory, workshop, recycling, bathhouse, prison, repair
     { id: id++, type: 'elevator',   row: 3, col: 0, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0 },
     { id: id++, type: 'armory',     row: 3, col: 1, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'training', armoryFocus: 'balanced' },
     { id: id++, type: 'workshop',   row: 3, col: 2, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'normal', craftRecipeId: 'ammo9mm' },
     { id: id++, type: 'recycling',  row: 3, col: 3, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'auto' },
     { id: id++, type: 'bathhouse',  row: 3, col: 4, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'open', hygiene: 100 },
     { id: id++, type: 'prison',     row: 3, col: 5, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'guard' },
+    { id: id++, type: 'repair',     row: 3, col: 6, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'routine' },
 
-    // B4 (row 4): deep shale datacenter + mining
+    // B4 (row 4): deep shale datacenter + mining + hvac
     { id: id++, type: 'elevator',   row: 4, col: 0, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0 },
     { id: id++, type: 'datacenter', row: 4, col: 1, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'normal' },
     { id: id++, type: 'mining',     row: 4, col: 2, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'full' },
+    { id: id++, type: 'hvac',       row: 4, col: 3, width: 1, level: 1, progress: 0, ready: false, incident: null, rushRisk: 0, rushCool: 0, mode: 'standby' },
   ];
   return { rooms, nextId: id };
 }

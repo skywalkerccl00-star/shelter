@@ -25,6 +25,7 @@ import {
   RADIO_GACHA_CONFIG,
   ROOM_TYPES,
   STRATA_POWER_MULT,
+  VAULT_TEMP_CONFIG,
   WASTE_EVENTS,
   WASTELAND_OUTPOSTS,
   WEAPON_AMMO_KIND,
@@ -280,6 +281,7 @@ export interface RoomPowerContext {
   craftCanRun?: boolean;
   occupants?: number;
   prisoners?: number;
+  activeDispatch?: boolean;
 }
 
 /**
@@ -332,6 +334,20 @@ export function isRoomAutoCutOff(
 
   if (room.type === 'armory') {
     return workers <= 0 && room.mode !== 'alert';
+  }
+
+  if (room.type === 'emergency') {
+    if (room.mode === 'crisis' || opts?.activeDispatch) return false;
+    return workers <= 0;
+  }
+
+  if (room.type === 'repair') {
+    if (room.mode === 'dispatch' || opts?.activeDispatch) return false;
+    return workers <= 0;
+  }
+
+  if (room.type === 'hvac') {
+    return Boolean(opts?.powerZero);
   }
 
   if (room.type === 'datacenter') {
@@ -428,6 +444,12 @@ export function getRoomPowerDrainPerHour(
   if (room.type === 'prison' && room.mode === 'lockdown') total *= EXPANSION_CONFIG.prisonLockdownPowerMult;
   if (room.type === 'workshop' && room.mode === 'overdrive') total *= PHASE3_CONFIG.workshopOverdrivePowerMult;
   if (room.type === 'mining' && room.mode === 'overheat') total *= PHASE3_CONFIG.miningOverheatPowerMult;
+  if (room.type === 'hvac') {
+    const activeHvac = room.mode === 'heating' || room.mode === 'cooling';
+    total *= activeHvac ? 1.15 : cfg.standbyMult;
+  }
+  if (room.type === 'emergency' && room.mode === 'crisis') total *= 1.25;
+  if (room.type === 'repair' && room.mode === 'dispatch') total *= 1.20;
   return total;
 }
 
@@ -2031,6 +2053,216 @@ export function stepForecourtCaravan(
   }
   return result;
 }
+
+export const MANUAL_AUTO_COLLECT_SEC = 5;
+
+export function stepManualRoomAutoCollect(room: RoomState | null | undefined, dtSec: number): boolean {
+  if (!room || !room.ready || room.incident) return false;
+  if (room.type === 'power' || room.type === 'water' || room.type === 'diner') return false;
+  if (dtSec <= 0) return (Number(room.readyElapsed) || 0) >= MANUAL_AUTO_COLLECT_SEC;
+  const nextElapsed = (Number(room.readyElapsed) || 0) + dtSec;
+  room.readyElapsed = nextElapsed;
+  return nextElapsed >= MANUAL_AUTO_COLLECT_SEC;
+}
+
+export function ensureVaultTempState(state: Pick<GameState, 'tempC'>): number {
+  if (typeof state.tempC !== 'number' || !Number.isFinite(state.tempC)) {
+    state.tempC = VAULT_TEMP_CONFIG.initialTempC;
+  }
+  return Math.max(VAULT_TEMP_CONFIG.minTempC, Math.min(VAULT_TEMP_CONFIG.maxTempC, state.tempC));
+}
+
+export function getVaultTempStatus(tempC: number): {
+  zone: 'cold' | 'comfort' | 'hot';
+  label: string;
+  happyPenalty: number;
+  prodMult: number;
+} {
+  const t = Number.isFinite(tempC) ? tempC : VAULT_TEMP_CONFIG.initialTempC;
+  if (t < 16) {
+    return { zone: 'cold', label: '严寒预警', happyPenalty: 8, prodMult: 0.88 };
+  }
+  if (t < VAULT_TEMP_CONFIG.comfortMinC) {
+    return { zone: 'cold', label: '偏冷', happyPenalty: 3, prodMult: 0.95 };
+  }
+  if (t > 28) {
+    return { zone: 'hot', label: '高温预警', happyPenalty: 8, prodMult: 0.88 };
+  }
+  if (t > VAULT_TEMP_CONFIG.comfortMaxC) {
+    return { zone: 'hot', label: '偏热', happyPenalty: 3, prodMult: 0.95 };
+  }
+  return { zone: 'comfort', label: '舒适恒温', happyPenalty: 0, prodMult: 1.0 };
+}
+
+export function stepVaultTemperature(
+  state: GameState,
+  dtSec: number,
+  opts?: {
+    phase?: string;
+    rooms?: readonly RoomState[];
+    dwellers?: readonly DwellerState[];
+    poweredRoomIds?: ReadonlySet<number>;
+  },
+): { tempC: number; hvacMode: 'standby' | 'heating' | 'cooling' } {
+  let tempC = ensureVaultTempState(state);
+  const rooms = opts?.rooms ?? state.rooms ?? [];
+  const dwellers = opts?.dwellers ?? state.dwellers ?? [];
+  const poweredSet = opts?.poweredRoomIds;
+  const hvacRooms = rooms.filter(r => r.type === 'hvac');
+  const activeHvacs = hvacRooms.filter(r => !r.manualOff && !r.incident && (!poweredSet || poweredSet.has(r.id)));
+
+  if (dtSec > 0) {
+    const phase = opts?.phase ?? 'day';
+    const ambientDriftPerHour =
+      phase === 'night' ? -2.2 : phase === 'evening' ? -0.9 : phase === 'morning' ? -0.4 : 1.0;
+
+    let heatGainPerHour = 0;
+    for (const r of rooms) {
+      if (r.manualOff) continue;
+      if (poweredSet && !poweredSet.has(r.id)) continue;
+      const w = Math.max(1, r.width || 1);
+      if (r.type === 'mining') heatGainPerHour += 1.45 * w * (r.mode === 'overheat' ? 1.5 : 1.0);
+      else if (r.type === 'datacenter') heatGainPerHour += 1.05 * w * (r.mode === 'overload' ? 1.4 : 1.0);
+      else if (r.type === 'power') heatGainPerHour += 0.55 * w;
+      else if (r.type === 'workshop') heatGainPerHour += 0.45 * w;
+    }
+
+    let hvacCapacity = 0;
+    let forcedMode: 'heating' | 'cooling' | null = null;
+    for (const hr of activeHvacs) {
+      const ov = hr.hvacOverride;
+      if (ov === 'heating' || ov === 'cooling') forcedMode = ov;
+      const workers = dwellers.filter(d => d.status === 'vault' && d.roomId === hr.id && !d.downed && !d.detained);
+      const iSum = workers.reduce((s, d) => s + effStat(d, 'I'), 0);
+      const widthMult = HARDCORE_WIDTH_PROD_MULT[hr.width || 1] ?? (hr.width || 1);
+      const lvMult = 1 + Math.max(0, (hr.level || 1) - 1) * 0.45;
+      hvacCapacity += (3.8 + iSum * 0.35) * widthMult * lvMult;
+    }
+
+    let hvacDeltaPerHour = 0;
+    if (hvacCapacity > 0) {
+      if (forcedMode === 'heating') {
+        hvacDeltaPerHour = hvacCapacity;
+      } else if (forcedMode === 'cooling') {
+        hvacDeltaPerHour = -hvacCapacity;
+      } else {
+        const diff = VAULT_TEMP_CONFIG.targetTempC - tempC;
+        if (tempC < VAULT_TEMP_CONFIG.comfortMinC + 0.5) {
+          hvacDeltaPerHour = hvacCapacity * Math.min(1, Math.max(0.25, Math.abs(diff) / 4));
+        } else if (tempC > VAULT_TEMP_CONFIG.comfortMaxC - 0.5) {
+          hvacDeltaPerHour = -hvacCapacity * Math.min(1, Math.max(0.25, Math.abs(diff) / 4));
+        } else if (Math.abs(diff) > 0.6) {
+          hvacDeltaPerHour = Math.sign(diff) * hvacCapacity * 0.35;
+        }
+      }
+    }
+
+    const totalDeltaPerHour = ambientDriftPerHour + heatGainPerHour + hvacDeltaPerHour;
+    tempC = Math.max(
+      VAULT_TEMP_CONFIG.minTempC,
+      Math.min(VAULT_TEMP_CONFIG.maxTempC, tempC + (totalDeltaPerHour / HOUR_DURATION_SEC) * dtSec),
+    );
+    state.tempC = Math.round(tempC * 100) / 100;
+  }
+
+  let hvacMode: 'standby' | 'heating' | 'cooling' = 'standby';
+  if (activeHvacs.length > 0) {
+    const manualOv = activeHvacs.find(r => r.hvacOverride === 'heating' || r.hvacOverride === 'cooling')?.hvacOverride;
+    if (manualOv === 'heating' || manualOv === 'cooling') {
+      hvacMode = manualOv;
+    } else if (tempC < VAULT_TEMP_CONFIG.comfortMinC + 0.6) {
+      hvacMode = 'heating';
+    } else if (tempC > VAULT_TEMP_CONFIG.comfortMaxC - 0.6) {
+      hvacMode = 'cooling';
+    }
+  }
+  for (const hr of hvacRooms) {
+    if (hr.manualOff || hr.incident || (poweredSet && !poweredSet.has(hr.id))) {
+      hr.mode = 'standby';
+    } else if (hr.hvacOverride === 'heating' || hr.hvacOverride === 'cooling') {
+      hr.mode = hr.hvacOverride;
+    } else {
+      hr.mode = hvacMode;
+    }
+  }
+
+  return { tempC: state.tempC ?? tempC, hvacMode };
+}
+
+export function applyPostIncidentRoomDamage(
+  room: RoomState | null | undefined,
+  incType: IncidentType | string,
+  isElite = false,
+): { damaged: boolean; hpLoss: number; hp: number; maxHp: number } {
+  if (!room || room.type === 'door' || room.type === 'elevator') {
+    const maxHp = room?.maxHp ?? 100;
+    return { damaged: false, hpLoss: 0, hp: room?.hp ?? maxHp, maxHp };
+  }
+  const maxHp = typeof room.maxHp === 'number' && room.maxHp > 0 ? room.maxHp : 100;
+  room.maxHp = maxHp;
+  const curHp = typeof room.hp === 'number' && Number.isFinite(room.hp) ? room.hp : maxHp;
+  const baseLoss = incType === 'fire' ? 36 : incType === 'roach' ? 24 : 30;
+  const hpLoss = baseLoss + (isElite ? 16 : 0);
+  const nextHp = Math.max(15, curHp - hpLoss);
+  room.hp = nextHp;
+  room.damaged = nextHp < maxHp;
+  return { damaged: room.damaged, hpLoss, hp: nextHp, maxHp };
+}
+
+export function getRoomDamageEfficiencyMult(
+  room: Pick<RoomState, 'hp' | 'maxHp' | 'damaged'> | null | undefined,
+): number {
+  if (!room || !room.damaged) return 1.0;
+  const maxHp = typeof room.maxHp === 'number' && room.maxHp > 0 ? room.maxHp : 100;
+  const hp = typeof room.hp === 'number' && Number.isFinite(room.hp) ? room.hp : maxHp;
+  return Math.max(0.45, Math.min(1.0, hp / maxHp));
+}
+
+export function stepRoomRepair(
+  room: RoomState | null | undefined,
+  workers: readonly DwellerState[],
+  dtSec: number,
+  repairRoomLevel = 1,
+): { repaired: boolean; hp: number; maxHp: number } {
+  if (!room) return { repaired: false, hp: 100, maxHp: 100 };
+  const maxHp = typeof room.maxHp === 'number' && room.maxHp > 0 ? room.maxHp : 100;
+  room.maxHp = maxHp;
+  if (typeof room.hp !== 'number' || !Number.isFinite(room.hp)) room.hp = maxHp;
+  if (!room.damaged && room.hp >= maxHp) {
+    room.damaged = false;
+    return { repaired: false, hp: room.hp, maxHp };
+  }
+  if (!workers.length || dtSec <= 0) {
+    return { repaired: false, hp: room.hp, maxHp };
+  }
+  const sSum = workers.reduce((s, d) => s + effStat(d, 'S') + effStat(d, 'I') * 0.4, 0);
+  const lvMult = 1 + Math.max(0, repairRoomLevel - 1) * 0.35;
+  const repairPerSec = (6.5 + sSum * 1.1) * lvMult;
+  room.hp = Math.min(maxHp, room.hp + repairPerSec * dtSec);
+  if (room.hp >= maxHp - 0.01) {
+    room.hp = maxHp;
+    room.damaged = false;
+    return { repaired: true, hp: maxHp, maxHp };
+  }
+  room.damaged = true;
+  return { repaired: false, hp: room.hp, maxHp };
+}
+
+export function pickNextEmergencyPatrolRoomId(
+  rooms: readonly RoomState[],
+  currentRoomId: number | null,
+  cursorSeed = 0,
+): number | null {
+  const patrolStops = rooms.filter(r => r.type !== 'elevator' && r.id !== currentRoomId);
+  if (patrolStops.length > 0) {
+    const idx = Math.abs(Math.floor(cursorSeed)) % patrolStops.length;
+    return patrolStops[idx].id;
+  }
+  const fallback = rooms.find(r => r.type !== 'elevator');
+  return fallback ? fallback.id : null;
+}
+
+
 
 
 

@@ -154,6 +154,10 @@ export interface RoomState {
   computeBoost?: boolean;
   jamTimer?: number;
   overheatTimer?: number;
+  hp?: number;
+  maxHp?: number;
+  damaged?: boolean;
+  hvacOverride?: 'auto' | 'heating' | 'cooling';
   [key: string]: unknown;
 }
 
@@ -332,6 +336,7 @@ export interface GameState {
   codex?: CodexState;
   quests?: unknown[];
   forecourt?: ForecourtState;
+  tempC?: number;
   [key: string]: unknown;
 }
 

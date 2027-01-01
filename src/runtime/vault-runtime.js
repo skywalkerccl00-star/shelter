@@ -64,6 +64,7 @@ import {
   MEDBAY_REGEN_MULT,
   BASE_HP_REGEN_PER_SEC,
   STIMPAK_COOLDOWN_SEC,
+  VAULT_TEMP_CONFIG,
 } from "../core/config";
 import {
   SPECIAL_KEYS,
@@ -124,7 +125,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     recycling:{ id:'recycling', name:'回收站', icon:'♻', color:'#14b8a6', cost:190, powerUse:1.8, stat:'S', buildable:true, desc:'自动将废料转化为再生金属锭与塑料颗粒，并支持多余装备拆解。' },
     workshop: { id:'workshop', name:'武器弹药车间', icon:'⚒', color:'#d97706', cost:240, powerUse:2.4, stat:'I', buildable:true, desc:'消耗金属与塑料制造 9mm/5.56mm 弹药与各阶武器，支持赶工模式。' },
     datacenter:{ id:'datacenter', name:'数据中心', icon:'▤', color:'#06b6d4', cost:320, powerUse:4.0, stat:'I', buildable:true, desc:'液冷高耗电算力阵列，产出算力单元赋能抽卡、矿场与高端武器。' },
-    mining:   { id:'mining', name:'BTC 矿场', icon:'₿', color:'#f97316', cost:360, powerUse:5.5, stat:'I', buildable:true, desc:'高耗电 P3 挖矿设施持续产出 BTC，可兑换瓶盖或稀缺装备。' },
+    mining:   { id:'mining', name:'BTC 矿场', icon:'₿', color:'#f97316', cost:360, powerUse:5.5, stat:'I', buildable:true, desc:'高耗电挖矿设施持续产出 BTC，可兑换瓶盖或稀缺装备。' },
+    emergency:{ id:'emergency', name:'应急中心', icon:'🚨', color:'#ef4444', cost:220, powerUse:1.6, stat:'A', buildable:true, desc:'常驻巡防小队定时跨层巡逻；任意房间发生危机时自动驰援并降低全员受击伤害。' },
+    repair:   { id:'repair', name:'维修中心', icon:'🔧', color:'#f59e0b', cost:200, powerUse:1.5, stat:'S', buildable:true, desc:'灾后自动跨层赶往受损房间抢修设备，恢复 100% 生产效率与结构耐久。' },
+    hvac:     { id:'hvac', name:'温控室', icon:'🌡️', color:'#38bdf8', cost:210, powerUse:2.0, stat:'I', buildable:true, desc:'监测并自动调节全所室内温度（18–26°C 舒适区间），过冷自动供暖、过热自动通风散热。' },
   };
   const isStreamRoomType = (t) => t === 'power' || t === 'water';
   const isAutoBankRoomType = (t) => t === 'power' || t === 'water' || t === 'diner';
@@ -186,6 +190,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     gym: ['再来十组俯卧撑！','力量 +1！','流汗真爽！','目标 S10！'],
     radio: ['这里是 42 号避难所','有人收到信号吗？','放首老唱片吧～','欢迎加入我们！'],
     storage: ['箱子堆得整整齐齐','清点战前物资','这里真凉快'],
+    emergency: ['全所巡防正常！','发现火情立刻冲！','收到报警，马上赶到！','走廊安保确认！'],
+    repair: ['焊枪预热完毕！','结构加固中…','马上去修故障设备！','扳手在手，包修好！'],
+    hvac: ['全所恒温 22°C！','新风循环已校准','散热管路气压正常','寒潮供暖待命中'],
     incident: ['快拿灭火器！','开火！开火！','顶住！','别让它们跑了！']
   };
 
@@ -541,8 +548,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       d.recentWasteReturnTimer = 0;
     }
 
+    for (const rm of rooms) {
+      rm.hp = 100;
+      rm.maxHp = 100;
+      rm.damaged = false;
+    }
+
     state = {
       power: 185, food: 115, water: 115, caps: 480, btc: 0, btcRate: coreRules.getBtcExchangeRate(1), btcRateDay: 1, stim: 4, radaway: 3,
+      tempC: VAULT_TEMP_CONFIG.initialTempC,
       lunchboxes: 1,
       invWeapons: ['pistol'],
       invOutfits: ['eng'],
@@ -602,10 +616,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (!state.radioGacha || typeof state.radioGacha !== 'object') state.radioGacha = coreRules.createDefaultRadioGacha();
     if (!Array.isArray(state.radioGacha.history)) state.radioGacha.history = [];
     if (!state.prisonState || typeof state.prisonState !== 'object') state.prisonState = {};
+    if (typeof state.tempC !== 'number' || !Number.isFinite(state.tempC)) state.tempC = VAULT_TEMP_CONFIG.initialTempC;
     state.schedules = ensureSchedules(state.schedules);
     for (const r of state.rooms) {
       if (isAutoBankRoomType(r.type)) r.ready = false;
       if (typeof r.manualOff !== 'boolean') r.manualOff = false;
+      r.maxHp = (typeof r.maxHp === 'number' && r.maxHp > 0) ? r.maxHp : 100;
+      r.hp = (typeof r.hp === 'number' && Number.isFinite(r.hp)) ? r.hp : r.maxHp;
+      r.damaged = typeof r.damaged === 'boolean' ? r.damaged : (r.hp < r.maxHp);
       if (r.type === 'bathhouse' && typeof r.hygiene !== 'number') r.hygiene = 100;
       if (r.type === 'farm' && typeof r.wilted !== 'boolean') r.wilted = false;
       if (r.type === 'farm' && !r.mode) r.mode = 'growing';
@@ -618,6 +636,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       if (r.type === 'workshop' && !r.craftRecipeId) r.craftRecipeId = 'ammo9mm';
       if (r.type === 'datacenter' && !r.mode) r.mode = 'normal';
       if (r.type === 'mining' && !r.mode) r.mode = 'full';
+      if (r.type === 'emergency' && !r.mode) r.mode = 'patrol';
+      if (r.type === 'repair' && !r.mode) r.mode = 'routine';
+      if (r.type === 'hvac' && !r.mode) r.mode = 'standby';
       if (r.type === 'door') {
         const maxSlots = coreRules.getDoorMaxWeaponSlots(r);
         r.doorWeapons = Array.isArray(r.doorWeapons)
@@ -691,6 +712,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const levelOk = Boolean(recipe && (room.level || 1) >= recipe.minLevel && (!recipe.minCells || (room.width || 1) >= recipe.minCells));
       craftCanRun = Boolean(room.craftActive || (recipe && levelOk && canAffordWorkshopRecipe(recipe)));
     }
+    let activeDispatch = false;
+    if (room.type === 'emergency' && Array.isArray(state?.dwellers)) {
+      const hasHomeResponder = state.dwellers.some(d => d.status === 'vault' && d.homeRoomId === room.id && !d.downed && !d.detained);
+      const travelingOut = state.dwellers.some(d => d.status === 'vault' && d.homeRoomId === room.id && (d.travelState?.reason === 'emergency' || d.travelState?.reason === 'patrol'));
+      activeDispatch = travelingOut || (hasHomeResponder && state.rooms.some(x => x.incident));
+    } else if (room.type === 'repair' && Array.isArray(state?.dwellers)) {
+      const hasHomeRepairer = state.dwellers.some(d => d.status === 'vault' && d.homeRoomId === room.id && !d.downed && !d.detained);
+      const travelingOut = state.dwellers.some(d => d.status === 'vault' && d.homeRoomId === room.id && d.travelState?.reason === 'repair');
+      activeDispatch = travelingOut || (hasHomeRepairer && state.rooms.some(x => x.damaged && !x.incident));
+    }
     return {
       activeWorkers,
       occupants,
@@ -702,6 +733,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       rawFoodFull,
       computeFull,
       craftCanRun,
+      activeDispatch,
     };
   }
 
@@ -806,8 +838,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const waterPenalty = (waterLow && (room.type === 'diner' || room.type === 'medbay' || room.type === 'science'))
       ? DW_CONSUMPTION.waterLowProdMult
       : 1;
+    const dmgMult = coreRules.getRoomDamageEfficiencyMult(room);
+    const tempMult = coreRules.getVaultTempStatus(coreRules.ensureVaultTempState(state)).prodMult;
     // Match active-room workers (excludes traveling & detained dwellers)
-    return coreRules.getRoomProductionRate(room, workers, { routineMult, extraMult: waterPenalty });
+    return coreRules.getRoomProductionRate(room, workers, { routineMult, extraMult: waterPenalty * dmgMult * tempMult });
   }
 
   function getRoomProdPerHourLive(room) {
@@ -828,7 +862,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const waterPenalty = (waterLow && (room.type === 'diner' || room.type === 'medbay' || room.type === 'science'))
       ? DW_CONSUMPTION.waterLowProdMult
       : 1;
-    let ph = coreRules.getRoomProdPerHour(room, workers, { routineMult, extraMult: waterPenalty });
+    const dmgMult = coreRules.getRoomDamageEfficiencyMult(room);
+    const tempMult = coreRules.getVaultTempStatus(coreRules.ensureVaultTempState(state)).prodMult;
+    let ph = coreRules.getRoomProdPerHour(room, workers, { routineMult, extraMult: waterPenalty * dmgMult * tempMult });
     if (room.type === 'diner' && (coreRules.ensureMaterials(state).rawFood || 0) <= 0.01) {
       ph *= EXPANSION_CONFIG.dinerNoRawFoodMult;
     }
@@ -965,19 +1001,20 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   }
 
   // ==================== ACTIONS ====================
-  function collectRoom(room) {
+  function collectRoom(room, opts = {}) {
     if (!room || !room.ready || isAutoBankRoomType(room.type)) return false;
+    const isAuto = Boolean(opts && opts.auto);
     const cfg = ROOM_TYPES[room.type];
     const amt = getRoomYield(room);
     const maxR = computeCaps();
     const c = roomCenterWorld(room);
-    if (cfg.produces === 'stim') { state.stim = Math.min(maxR.stim, state.stim + amt); addFloater(c.x, c.y - 16, `+${amt} 治疗针`, '#34d399'); }
-    else if (cfg.produces === 'radaway') { state.radaway = Math.min(maxR.radaway, (state.radaway || 0) + amt); addFloater(c.x, c.y - 16, `+${amt} 消辐宁`, '#a3e635'); }
+    if (cfg.produces === 'stim') { state.stim = Math.min(maxR.stim, state.stim + amt); addFloater(c.x, c.y - 16, `+${amt} 治疗针${isAuto ? ' (自动)' : ''}`, '#34d399'); }
+    else if (cfg.produces === 'radaway') { state.radaway = Math.min(maxR.radaway, (state.radaway || 0) + amt); addFloater(c.x, c.y - 16, `+${amt} 消辐宁${isAuto ? ' (自动)' : ''}`, '#a3e635'); }
 
     const bonusCaps = randInt(5, 12) * room.width * room.level;
     state.caps += bonusCaps;
     addFloater(c.x + 20, c.y - 2, `+${bonusCaps} 瓶盖`, '#fde047');
-    addBurst(c.x, c.y, cfg.color, 14);
+    addBurst(c.x, c.y, cfg.color, isAuto ? 8 : 14);
 
     for (const d of getDwellersInRoom(room.id)) {
       d.xp += 20;
@@ -987,8 +1024,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         addFloater(c.x, c.y - 30, `升级 ${d.name} Lv.${d.level}`, '#4ade80');
       }
     }
-    room.ready = false; room.progress = 0;
-    sfx.collect();
+    room.ready = false; room.progress = 0; room.readyElapsed = 0;
+    if (!isAuto) sfx.collect();
     progressQuest('collect', 1);
     updateUI();
     return true;
@@ -2650,11 +2687,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     body.innerHTML = `
       <div class="dc-split-row">
         <div class="dc-left-col">
-          <div class="dc-left-top">
-            <div class="dc-portrait-stage${d.legend ? ' is-legend' : ''}" style="border-color:${d.legend ? '#facc15' : (d.gender === 'M' ? '#60a5fa' : '#f472b6')}">
-              ${renderDwellerFullBodySVG(d)}
-            </div>
-            <div class="dc-id-summary">
+          <div class="dc-portrait-stage${d.legend ? ' is-legend' : ''}" style="border-color:${d.legend ? '#facc15' : (d.gender === 'M' ? '#60a5fa' : '#f472b6')}">
+            ${renderDwellerFullBodySVG(d)}
+          </div>
+          <div class="dc-left-right">
+            <div class="dc-id-card">
               <div class="dc-name-row">
                 <span class="dc-name">${d.legend ? '<span class="dc-star">★</span>' : ''}${d.name}</span>
               </div>
@@ -2662,23 +2699,27 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
                 <span class="dc-subline">${d.gender === 'M' ? '♂ 男' : '♀ 女'} · Lv.${d.level}</span>
                 <span class="dc-happy">${vt.icon('smile')} ${Math.round(d.happy)}%</span>
               </div>
+              <div class="dc-id-divider"></div>
               <div class="dc-loc-line">${loc}</div>
             </div>
-          </div>
-          <div class="dc-meta-bars">
-            <div class="dc-hp-bar">
-              <div class="dc-hp-fill" style="width:${hpPct}%"></div>
-              ${radPct > 0 ? `<div class="dc-rad-fill" style="width:${radPct}%"></div>` : ''}
+            <div class="dc-stats-card">
+              <div class="dc-stat-row">
+                <span class="dc-stat-line dc-stat-hp">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · RAD ${Math.round(d.rad)}%` : ''}</span>
+                <span class="dc-stat-line dc-stat-pct">${Math.round(hpPct)}%</span>
+              </div>
+              <div class="dc-hp-bar">
+                <div class="dc-hp-fill" style="width:${hpPct}%"></div>
+                ${radPct > 0 ? `<div class="dc-rad-fill" style="width:${radPct}%"></div>` : ''}
+              </div>
+              <div class="dc-stat-row">
+                <span class="dc-stat-line dc-stat-exp">EXP ${Math.round(d.xp)}/${d.level * 50}</span>
+              </div>
+              <div class="dc-xp-bar" title="升级经验进度">
+                <div class="dc-xp-fill" style="width:${xpPct}%"></div>
+              </div>
+              <div class="dc-stat-line dc-stat-drain">预计日耗: 粮 ${dayFood.toFixed(0)} · 水 ${dayWater.toFixed(0)}${d.missedMeals ? ` · 错餐 ${d.missedMeals}` : ''}</div>
+              ${statusTagsHtml}
             </div>
-            <div class="dc-xp-bar" title="升级经验进度">
-              <div class="dc-xp-fill" style="width:${xpPct}%"></div>
-            </div>
-            <div class="dc-stat-row">
-              <span class="dc-stat-line dc-stat-hp">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · RAD ${Math.round(d.rad)}%` : ''}</span>
-              <span class="dc-stat-line dc-stat-exp">EXP ${Math.round(d.xp)}/${d.level * 50}</span>
-            </div>
-            <div class="dc-stat-line dc-stat-drain">预计日耗: 粮 ${dayFood.toFixed(0)} · 水 ${dayWater.toFixed(0)}${d.missedMeals ? ` · 错餐 ${d.missedMeals}` : ''}</div>
-            ${statusTagsHtml}
           </div>
         </div>
 
@@ -3191,10 +3232,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (!state.pauseDrain && nextShed !== prevShed) {
       if (nextShed > prevShed) {
         const msg = nextShed === 1
-          ? '低电预警 (<15%)：已自动切断 P3（健身房/无线电）'
+          ? '低电预警 (<15%)：已自动切断部分辅助设施'
           : nextShed === 2
-            ? '严重限电 (<5%)：已切断 P2（宿舍/实验室/仓库）'
-            : '全网断电：仅保留 P0 应急供电，请派人进发电厂冷启动！';
+            ? '严重限电 (<5%)：已切断非核心生产与居住设施'
+            : '全网断电：仅保留核心应急供电，请派人进发电厂冷启动！';
         toast(msg, 'danger');
       } else if (nextShed === 0) {
         toast('电网已恢复正常供电！', 'ok');
@@ -3239,11 +3280,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         if (noAmmoWarnCooldown > 0) noAmmoWarnCooldown -= sdt;
         const mountedDoorIds = r.type === 'door' ? coreRules.getDoorMountedWeapons(r) : [];
         const doorTurretActive = r.type === 'door' && mountedDoorIds.length > 0 && isRoomPoweredNow(r);
+        const poweredEmergencyExists = state.rooms.some(x => x.type === 'emergency' && !x.manualOff && isRoomPoweredNow(x));
         const workerDps = workers.reduce((s, d) => {
           const cs = getCombatStats(d);
           const ammoKind = WEAPON_AMMO_KIND[d.weapon] ?? null;
           const noAmmoMult = (ammoKind && incMat[ammoKind] <= 0.01) ? PHASE3_CONFIG.noAmmoDamageMult : 1.0;
-          return s + cs.atk * noAmmoMult * getTypeCounterMult(cs.atkType, r.incident.type) * 1.8;
+          const isEmergCrew = getRoomById(d.homeRoomId)?.type === 'emergency';
+          const emergMult = isEmergCrew ? VAULT_TEMP_CONFIG.emergencyDpsMult : (poweredEmergencyExists ? 1.12 : 1.0);
+          return s + cs.atk * noAmmoMult * getTypeCounterMult(cs.atkType, r.incident.type) * emergMult * 1.8;
         }, 0);
         const dps = workerDps > 0 ? workerDps : (doorTurretActive ? 0 : (r.type === 'door' ? 1.5 : 4));
         r.incident.hp -= dps * sdt;
@@ -3334,9 +3378,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const rawBase = r.incident.type === 'raider' ? (r.incident.elite ? 4.4 : 3.2) : 2.1;
         const incScale = 1 + Math.max(0, (state.day || 1) - 1) * 0.05;
         const hasArmoryAlert = state.rooms.some(x => x.type === 'armory' && x.mode === 'alert' && !x.manualOff && isRoomPoweredNow(x));
+        const emergDmgMult = poweredEmergencyExists ? (1 - VAULT_TEMP_CONFIG.emergencyDmgReduction) : 1.0;
         for (const d of workers) {
           const cs = getCombatStats(d);
-          const raw = rawBase * incScale * (fcDefBonus && r.incident.type === 'raider' ? (1 - fcDefBonus.raiderDmgReduction) : 1);
+          const raw = rawBase * incScale * emergDmgMult * (fcDefBonus && r.incident.type === 'raider' ? (1 - fcDefBonus.raiderDmgReduction) : 1);
           const baseDef = r.incident.type === 'raider' ? cs.pdef : cs.mdef;
           const defVal = hasArmoryAlert ? baseDef * (1 + EXPANSION_CONFIG.armoryAlertDefBonus) : baseDef;
           d.hp = Math.max(0, d.hp - Math.max(0.5, raw * 100 / (100 + defVal * 4)) * sdt);
@@ -3374,8 +3419,12 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           if (enemyCodexId && typeof unlockEnemyCodexEntry === 'function') unlockEnemyCodexEntry(enemyCodexId);
           if (typeof ensureCodex === 'function') ensureCodex();
           addFloater(c.x, c.y - 14, `${isElite ? '精英击破' : '危机解除'} +${reward}💰${extra}`, isElite ? '#c084fc' : '#4ade80');
+          const dmgRes = coreRules.applyPostIncidentRoomDamage(r, r.incident.type, isElite);
+          if (dmgRes.damaged) {
+            addFloater(c.x, c.y + 6, `结构受损 ${Math.round(dmgRes.hp)}%`, '#f59e0b');
+          }
           r.incident = null; sfx.upgrade();
-          toast(`${cfg.name} 的危机已解除！+${reward} 瓶盖${extra ? '，缴获 ' + extra : ''}`, 'warn');
+          toast(`${cfg.name} 的危机已解除！+${reward} 瓶盖${extra ? '，缴获 ' + extra : ''}${dmgRes.damaged ? `（设施受损至 ${Math.round(dmgRes.hp)}%，等待维修）` : ''}`, 'warn');
         }
         continue;
       }
@@ -3507,8 +3556,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         const rate = getRoomRate(r);
         if (rate > 0) {
           r.progress += rate * sdt;
-          if (r.progress >= cfg.baseTime) { r.progress = cfg.baseTime; r.ready = true; }
+          if (r.progress >= cfg.baseTime) { r.progress = cfg.baseTime; r.ready = true; r.readyElapsed = 0; }
         }
+      } else if (cfg.produces && !isAutoBankRoomType(r.type) && r.ready && !r.incident) {
+        if (coreRules.stepManualRoomAutoCollect(r, sdt)) collectRoom(r, { auto: true });
       }
 
       // Gym stat training (S / E)
@@ -3678,6 +3729,82 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       }
     }
 
+    // PRD7-08: Vault Temperature & HVAC Regulation
+    const poweredRoomIdSet = new Set(state.rooms.filter(rm => isRoomPoweredNow(rm)).map(rm => rm.id));
+    const simClk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+    coreRules.stepVaultTemperature(state, sdt, {
+      phase: simClk.phase,
+      rooms: state.rooms,
+      dwellers: state.dwellers,
+      poweredRoomIds: poweredRoomIdSet,
+    });
+
+    // PRD7-08: Emergency Center auto-dispatch & patrol
+    const activeIncRooms = state.rooms.filter(rm => rm.incident);
+    for (const er of state.rooms) {
+      if (er.type === 'emergency') {
+        er.mode = activeIncRooms.length > 0 ? 'crisis' : 'patrol';
+      }
+    }
+    for (const d of state.dwellers) {
+      if (d.status !== 'vault' || d.downed || d.detained || d.medbayPatient) continue;
+      const homeRm = getRoomById(d.homeRoomId);
+      if (homeRm?.type !== 'emergency') continue;
+      const curRm = getRoomById(d.roomId);
+      if (activeIncRooms.length > 0) {
+        if (!curRm?.incident && d.travelState?.reason !== 'emergency' && d.travelState?.reason !== 'manual') {
+          startDwellerTravel(d, activeIncRooms[0].id, 'emergency');
+          d.say = '应急驰援！';
+          d.sayTimer = 2.4;
+        }
+      } else if (d.scheduleActivity === 'work' && !d.travelState) {
+        d._patrolTimer = (d._patrolTimer || 0) + sdt;
+        if (d._patrolTimer >= 14) {
+          d._patrolTimer = 0;
+          const nextPatrolId = coreRules.pickNextEmergencyPatrolRoomId(state.rooms, d.roomId, Math.floor(globalT) + d.id);
+          if (nextPatrolId != null && nextPatrolId !== d.roomId) {
+            startDwellerTravel(d, nextPatrolId, 'patrol');
+          }
+        }
+      }
+    }
+
+    // PRD7-08: Repair Center auto-dispatch & post-incident repair progression
+    const damagedRooms = state.rooms.filter(rm => rm.damaged && !rm.incident);
+    const repairRooms = state.rooms.filter(rm => rm.type === 'repair');
+    const maxRepairLv = repairRooms.length ? Math.max(...repairRooms.map(rm => rm.level || 1)) : 1;
+    for (const rr of repairRooms) {
+      rr.mode = damagedRooms.length > 0 ? 'dispatch' : 'routine';
+    }
+    for (const dr of damagedRooms) {
+      const onSiteRepWorkers = getDwellersInRoom(dr.id).filter(
+        d => !d.downed && !d.detained && getRoomById(d.homeRoomId)?.type === 'repair',
+      );
+      if (onSiteRepWorkers.length > 0) {
+        const rep = coreRules.stepRoomRepair(dr, onSiteRepWorkers, sdt, maxRepairLv);
+        if (rep.repaired) {
+          const c = roomCenterWorld(dr);
+          addFloater(c.x, c.y - 16, '修复完成 100%', '#4ade80');
+          sfx.collect();
+          toast(`${ROOM_TYPES[dr.type]?.name || '房间'} 已修复完毕，恢复 100% 效率！`, 'ok');
+          if (selectedRoomId === dr.id) renderInspector();
+        }
+      }
+    }
+    if (damagedRooms.length > 0 && repairRooms.some(rr => !rr.manualOff)) {
+      for (const d of state.dwellers) {
+        if (d.status !== 'vault' || d.downed || d.detained || d.medbayPatient) continue;
+        if (getRoomById(d.homeRoomId)?.type !== 'repair') continue;
+        const curRm = getRoomById(d.roomId);
+        if (curRm?.incident || d.travelState?.reason === 'manual') continue;
+        if (!curRm?.damaged && d.travelState?.reason !== 'repair' && d.scheduleActivity === 'work') {
+          startDwellerTravel(d, damagedRooms[0].id, 'repair');
+          d.say = '赶往抢修！';
+          d.sayTimer = 2.4;
+        }
+      }
+    }
+
     const consumeDwellerMeal = (d, dinerRoom) => {
       if (!d || d.status !== 'vault' || d.downed) return;
       if (state.pauseDrain) {
@@ -3772,12 +3899,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
             d.rad = Math.max(0, d.rad - 0.5 * sdt);
           }
 
+          const tempStatusNow = coreRules.getVaultTempStatus(coreRules.ensureVaultTempState(state));
           const foodCrisis = !state.pauseDrain && (missed >= 2 || state.food <= 0.1);
           const crisisCount = (powerCrisis ? 1 : 0) + (foodCrisis ? 1 : 0) + (waterZero ? 1 : 0);
           const happyCap = waterZero ? 42 : (powerCrisis ? 65 : 100);
           const buffHappyBonus = ((d.fedTimer || 0) > 0 ? 4 : 0) + ((d.restedTimer || 0) > 0 ? 4 : 0);
-          const rawTargetH = (state.pauseDrain || crisisCount === 0) ? (hasRadio ? 95 : 88) : (waterZero ? 36 : 52);
-          const targetH = Math.min(happyCap, rawTargetH + buffHappyBonus);
+          const rawTargetH = ((state.pauseDrain || crisisCount === 0) ? (hasRadio ? 95 : 88) : (waterZero ? 36 : 52)) - tempStatusNow.happyPenalty;
+          const targetH = Math.min(happyCap, Math.max(15, rawTargetH + buffHappyBonus));
           const hSpeed = (crisisCount >= 2 && targetH < d.happy) ? 0.12 : 0.06;
           d.happy += (targetH - d.happy) * Math.min(1, sdt * hSpeed);
           if (d.happy > happyCap) d.happy = happyCap;
@@ -3878,7 +4006,17 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           }
 
           const effectiveAct = d.mealPending ? 'eat' : curAct;
-          if (!d.medbayPatient && !inIncidentRoom && !(d.travelState && d.travelState.reason === 'manual')) {
+          const homeTypeNow = getRoomById(d.homeRoomId)?.type;
+          const activeOpsTrip = Boolean(d.travelState && (
+            d.travelState.reason === 'emergency' ||
+            d.travelState.reason === 'repair' ||
+            (d.travelState.reason === 'patrol' && curAct === 'work')
+          ));
+          const onActiveOpsJob =
+            (homeTypeNow === 'emergency' && state.rooms.some(x => x.incident)) ||
+            (homeTypeNow === 'repair' && curRoomObj?.damaged && curAct === 'work') ||
+            (homeTypeNow === 'emergency' && curAct === 'work' && curRoomObj && curRoomObj.id !== d.homeRoomId);
+          if (!d.medbayPatient && !inIncidentRoom && !activeOpsTrip && !onActiveOpsJob && !(d.travelState && d.travelState.reason === 'manual')) {
             const wantRoomId = resolveTargetRoomForActivity(
               effectiveAct,
               state.rooms,
@@ -4385,6 +4523,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     loadCustomGLBFromFile,
     loadYuukaGLB,
     isYuukaGLBReady,
+    loadZombieGLB,
+    isZombieGLBReady,
     VAULT_FLOOR_THICK,
     VAULT_CEIL_THICK,
     VAULT_WALL_THICK,
@@ -5342,6 +5482,50 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         ctx.fillStyle = '#b45309'; ctx.fillRect(bx + 22, y + 52, 22, h - 61);
         ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1; ctx.strokeRect(bx + 22, y + 52, 22, h - 61);
       }
+    } else if (room.type === 'emergency') {
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW, cx = bx + cellW * 0.5;
+        ctx.fillStyle = '#1f161b'; ctx.fillRect(bx + 6, y + 20, cellW - 12, h - 30);
+        ctx.fillStyle = '#7f1d1d'; ctx.fillRect(bx + 10, y + 24, cellW - 20, 4);
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(cx - 22, y + 31, 44, 22);
+        ctx.strokeStyle = room.mode === 'crisis' ? '#ef4444' : '#38bdf8';
+        ctx.lineWidth = 1.2; ctx.strokeRect(cx - 22, y + 31, 44, 22);
+        ctx.fillStyle = '#1e293b'; ctx.fillRect(cx - 24, y + h - 24, 48, 15);
+        if (hasPower) {
+          const beaconOn = room.mode === 'crisis' ? Math.sin(globalT * 12) > 0 : Math.sin(globalT * 3 + i) > 0.3;
+          ctx.fillStyle = beaconOn ? '#ef4444' : '#7f1d1d';
+          ctx.beginPath(); ctx.arc(cx, y + 14, 4.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    } else if (room.type === 'repair') {
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW, cx = bx + cellW * 0.5;
+        ctx.fillStyle = '#1c1917'; ctx.fillRect(bx + 6, y + 20, cellW - 12, h - 30);
+        ctx.fillStyle = '#b45309'; ctx.fillRect(bx + 8, y + 20, cellW - 16, 4);
+        ctx.fillStyle = '#991b1b'; ctx.fillRect(bx + 10, y + 30, 16, h - 42);
+        ctx.fillStyle = '#f59e0b'; ctx.fillRect(bx + 12, y + 34, 12, 3);
+        ctx.fillStyle = '#475569'; ctx.fillRect(cx - 6, y + h - 24, 34, 15);
+        ctx.fillStyle = '#fbbf24'; ctx.fillRect(cx - 4, y + h - 27, 28, 3);
+        if (hasPower && room.mode === 'dispatch') {
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath(); ctx.arc(cx + 10, y + h - 29, 2.5 + Math.sin(globalT * 14) * 1, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    } else if (room.type === 'hvac') {
+      const ovCol = room.mode === 'heating' ? '#fb923c' : (room.mode === 'cooling' ? '#38bdf8' : '#4ade80');
+      for (let i = 0; i < room.width; i++) {
+        const bx = x + i * cellW, cx = bx + cellW * 0.5;
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(bx + 6, y + 20, cellW - 12, h - 30);
+        ctx.fillStyle = '#334155'; ctx.fillRect(bx + 8, y + 20, cellW - 16, 7);
+        ctx.fillStyle = '#ef4444'; ctx.fillRect(bx + 10, y + 32, 3, h - 44);
+        ctx.fillStyle = '#0ea5e9'; ctx.fillRect(bx + 16, y + 32, 3, h - 44);
+        ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.arc(cx + 6, y + h * 0.56, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = hasPower ? ovCol : '#475569'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.save(); ctx.translate(cx + 6, y + h * 0.56); ctx.rotate(globalT * (hasPower ? (room.mode === 'standby' ? 2 : 5.5) : 0));
+        ctx.strokeStyle = hasPower ? ovCol : '#64748b'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(10, 0); ctx.moveTo(0, -10); ctx.lineTo(0, 10); ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Label
@@ -5366,15 +5550,71 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ctx.fillStyle = `rgba(239,68,68,${flash})`;
       ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
       const cx = x + w * 0.5, cy = y + h * 0.54;
-      ctx.font = `${Math.round(Math.min(cellH, 42) * 0.6)}px sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      if (room.incident.type === 'fire') ctx.fillText('🔥', cx + Math.sin(globalT*18)*3, cy);
-      else if (room.incident.type === 'roach') ctx.fillText('🪳', cx + Math.sin(globalT*9)*(w*0.22), y + h - 18);
-      else ctx.fillText('🦹', cx + Math.sin(globalT*6)*12, y + h - 22);
-      ctx.textBaseline = 'alphabetic';
+      if (room.incident.type === 'fire') {
+        ctx.font = `${Math.round(Math.min(cellH, 42) * 0.6)}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('🔥', cx + Math.sin(globalT * 18) * 3, cy);
+        ctx.textBaseline = 'alphabetic';
+      } else {
+        const isRoach = room.incident.type === 'roach';
+        const isElite = Boolean(room.incident.elite);
+        const zCount = (isElite || isRoach) ? 2 : 1;
+        const zScale = isElite ? 1.15 : (isRoach ? 0.86 : 1.0);
+        for (let zi = 0; zi < zCount; zi++) {
+          const zPhase = room.id * 1.7 + zi * 2.5;
+          const zx = cx + Math.sin(globalT * (isRoach ? 4.8 : 3.2) + zPhase) * Math.min(w * 0.28, 22);
+          const dir = Math.cos(globalT * (isRoach ? 4.8 : 3.2) + zPhase) >= 0 ? 1 : -1;
+          const zy = y + h - 8;
+          ctx.save();
+          ctx.translate(zx, zy);
+          ctx.scale(dir * zScale, zScale);
+          if (isElite) {
+            ctx.fillStyle = 'rgba(168,85,247,0.38)';
+            ctx.beginPath(); ctx.ellipse(0, 0, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
+          }
+          const stride = Math.sin(globalT * 9 + zPhase) * 3;
+          // Indigo pants & dark boots
+          ctx.fillStyle = '#3b3c8a';
+          ctx.fillRect(-4 + stride * 0.4, -12, 4, 9);
+          ctx.fillRect(0 - stride * 0.4, -12, 4, 9);
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(-4 + stride * 0.4, -3, 4, 3);
+          ctx.fillRect(0 - stride * 0.4, -3, 4, 3);
+          // Cyan-teal torso shirt
+          ctx.fillStyle = '#149cb8';
+          ctx.fillRect(-5, -24, 10, 12);
+          // Extended zombie arm forward (+X)
+          ctx.fillStyle = '#149cb8';
+          ctx.fillRect(2, -23, 5, 4);
+          ctx.fillStyle = '#5a8c45';
+          ctx.fillRect(7, -23, 8, 4);
+          // Pixel zombie head + dark eyes
+          ctx.fillStyle = '#5a8c45';
+          ctx.fillRect(-5, -34, 10, 10);
+          ctx.fillStyle = '#436d32';
+          ctx.fillRect(-5, -34, 10, 2);
+          ctx.fillStyle = '#162112';
+          ctx.fillRect(0, -30, 3, 2);
+          ctx.fillStyle = '#233b1a';
+          ctx.fillRect(-1, -26, 4, 1.5);
+          ctx.restore();
+        }
+      }
       const pct = clamp(room.incident.hp / room.incident.maxHp, 0, 1);
       ctx.fillStyle = '#450a0a'; ctx.fillRect(x + 12, y + 22, w - 24, 5);
       ctx.fillStyle = '#ef4444'; ctx.fillRect(x + 12, y + 22, (w - 24) * pct, 5);
+    } else if (room.damaged) {
+      const dmgPct = clamp((room.hp ?? 100) / Math.max(1, room.maxHp || 100), 0, 1);
+      ctx.strokeStyle = 'rgba(245,158,11,0.55)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 12, y + 26); ctx.lineTo(x + 26, y + 40); ctx.lineTo(x + 20, y + 52);
+      ctx.moveTo(x + w - 16, y + h - 32); ctx.lineTo(x + w - 28, y + h - 18);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fillRect(x + 8, y + h - 13, w - 16, 6);
+      ctx.fillStyle = '#f59e0b'; ctx.fillRect(x + 8, y + h - 13, (w - 16) * dmgPct, 6);
+      ctx.fillStyle = 'rgba(120,53,15,0.9)'; ctx.fillRect(x + 6, y + 21, 56, 13);
+      ctx.fillStyle = '#fde68a'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(`受损 ${Math.round(dmgPct * 100)}%`, x + 9, y + 30.5);
     }
 
     // Live status overlay: only actionable power alerts (manualOff / shed) and collect-ready bubbles
@@ -5407,7 +5647,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const bob = Math.sin(globalT * 6.5) * 4;
       const cx = x + w * 0.5, cy = y + h * 0.42 + bob;
       ctx.fillStyle = cfg.color; ctx.beginPath(); ctx.arc(cx, cy, 17, 0, Math.PI * 2); ctx.fill();
-      ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.stroke();
+      const autoPct = clamp((room.readyElapsed || 0) / coreRules.MANUAL_AUTO_COLLECT_SEC, 0, 1);
+      if (autoPct > 0.01) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 17, -Math.PI * 0.5, -Math.PI * 0.5 + autoPct * Math.PI * 2);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#fde047';
+        ctx.stroke();
+      }
       ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(cfg.icon, cx, cy + 1);
       ctx.textBaseline = 'alphabetic';
@@ -6824,6 +7072,15 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x + 8, y + h - 9, bw, 4);
       ctx.fillStyle = cfg.color || '#4ade80'; ctx.fillRect(x + 8, y + h - 9, bw * clamp(room.progress / cfg.baseTime, 0, 1), 4);
     }
+    if (room.damaged && !room.incident) {
+      const dmgPct = clamp((room.hp ?? 100) / Math.max(1, room.maxHp || 100), 0, 1);
+      ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fillRect(x + 8, y + h - 14, w - 16, 4.5);
+      ctx.fillStyle = '#f59e0b'; ctx.fillRect(x + 8, y + h - 14, (w - 16) * dmgPct, 4.5);
+      ctx.fillStyle = 'rgba(120,53,15,0.88)'; ctx.fillRect(x + 5, y + 4, 54, 13);
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1; ctx.strokeRect(x + 5, y + 4, 54, 13);
+      ctx.fillStyle = '#fde68a'; ctx.font = 'bold 8.5px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(`受损 ${Math.round(dmgPct * 100)}%`, x + 32, y + 13.5);
+    }
 
     // Live overlay: only actionable power alerts (manualOff / shed) and collect-ready bubbles
     const pStatus = getRoomPowerStatusNow(room);
@@ -6853,10 +7110,19 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       }
     } else if (!isAutoBankRoomType(room.type) && room.ready) {
       const bob = Math.sin(globalT * 6) * 3;
+      const cx = x + w * 0.5, cy = y + h * 0.28 + bob;
       ctx.fillStyle = 'rgba(250,204,21,0.95)';
-      ctx.beginPath(); ctx.arc(x + w * 0.5, y + h * 0.28 + bob, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.fill();
+      const autoPct = clamp((room.readyElapsed || 0) / coreRules.MANUAL_AUTO_COLLECT_SEC, 0, 1);
+      if (autoPct > 0.01) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 15, -Math.PI * 0.5, -Math.PI * 0.5 + autoPct * Math.PI * 2);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.stroke();
+      }
       ctx.fillStyle = '#111827'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(cfg.icon, x + w * 0.5, y + h * 0.28 + bob + 0.5);
+      ctx.fillText(cfg.icon, cx, cy + 0.5);
       ctx.textBaseline = 'alphabetic';
     } else if (!room.incident && room.type !== 'door' && room.type !== 'elevator' && room.type !== 'power') {
       if (pStatus === 'manualOff' || pStatus === 'shed') {
@@ -7162,7 +7428,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const wasteN = state.dwellers.filter(d => d.status === 'wasteland').length;
       const incN = state.rooms.filter(r => r.incident).length;
       const shedLv = state.powerShedLevel || 0;
-      const shedTxt = state.pauseDrain ? '正常（调试暂停耗尽）' : (shedLv === 0 ? '正常运转' : shedLv === 1 ? '低电预警 (断P3)' : shedLv === 2 ? '严重限电 (断P2)' : '全网断电 (仅P0)');
+      const shedTxt = state.pauseDrain ? '正常（调试暂停耗尽）' : (shedLv === 0 ? '正常运转' : shedLv === 1 ? '低电预警 (节电)' : shedLv === 2 ? '严重限电 (限电)' : '全网断电 (应急)');
       const shedCol = (state.pauseDrain || shedLv === 0) ? '#4ade80' : (shedLv === 1 ? '#facc15' : '#f87171');
       pop.innerHTML = `
         <div class="rp-head"><span style="display:inline-flex;align-items:center;gap:5px">${vt.phase(clk.phase)} ${clk.phaseLabel} · 第 ${state.day || 1} 天 ${clk.text}</span><span class="rp-head-right"><span style="color:var(--pip)">${avgHappy}% 幸福</span>${rpCloseHtml}</span></div>
@@ -7252,7 +7518,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const m = getMaxResources();
     const flows = getHardcoreHourlyFlows();
     const shedLv = state.powerShedLevel || 0;
-    const shedLbl = state.pauseDrain ? '已暂停' : (shedLv === 0 ? '正常' : shedLv === 1 ? 'L1 断P3' : shedLv === 2 ? 'L2 断P2' : 'L3 全黑');
+    const shedLbl = state.pauseDrain ? '已暂停' : (shedLv === 0 ? '正常' : shedLv === 1 ? 'L1 节电' : shedLv === 2 ? 'L2 限电' : 'L3 断电');
     const shedCol = (state.pauseDrain || shedLv === 0) ? '#4ade80' : (shedLv === 1 ? '#facc15' : '#f87171');
     const netP = flows.net.power;
     const etaP = (netP < -0.05 && state.power > 0) ? `${(state.power / Math.abs(netP)).toFixed(1)}h` : '稳定';
@@ -7266,10 +7532,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     `;
 
     const prioTitles = {
-      0: 'P0 · 核心维生（大门/发电/净水/医务/监狱）',
-      1: 'P1 · 生存保障（餐厅/菜园/电梯）',
-      2: 'P2 · 居住工业（宿舍/实验室/仓库/浴室/车间/数据中心/回收站）',
-      3: 'P3 · 优先限电（健身房/武器库/无线电/BTC矿场）',
+      0: '核心维生（大门/发电/净水/医务/监狱/应急）',
+      1: '生存保障（餐厅/菜园/电梯/维修/温控）',
+      2: '居住工业（宿舍/实验室/仓库/浴室/车间/数据中心/回收站）',
+      3: '辅助设施（健身房/武器库/无线电/BTC矿场）',
     };
     const prioCols = { 0: '#4ade80', 1: '#38bdf8', 2: '#facc15', 3: '#f87171' };
     const grouped = { 0: [], 1: [], 2: [], 3: [] };
@@ -7770,6 +8036,16 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     document.getElementById('txtPop').textContent = `${curPop}/${m.pop}`;
     document.getElementById('txtHappy').textContent = `${avgHappy}%`;
     document.getElementById('txtStim').textContent = state.stim;
+    const chipTempEl = document.getElementById('chipTemp');
+    const txtTempEl = document.getElementById('txtTemp');
+    if (chipTempEl && txtTempEl) {
+      const curTempC = coreRules.ensureVaultTempState(state);
+      const tSt = coreRules.getVaultTempStatus(curTempC);
+      txtTempEl.textContent = `${curTempC.toFixed(1)}°C`;
+      chipTempEl.classList.remove('temp-comfort', 'temp-cold', 'temp-hot');
+      chipTempEl.classList.add(`temp-${tSt.zone}`);
+      chipTempEl.title = `避难所室温：${curTempC.toFixed(1)}°C (${tSt.label}) · 点击定位温控室`;
+    }
     const dayEl = document.getElementById('txtDayPhase');
     const clk = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
     if (dayEl) {
@@ -7884,8 +8160,6 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       inspectorCrewExpanded = false;
     }
     const cfg = ROOM_TYPES[room.type];
-    const prio = coreRules.getRoomPriority(room.type);
-    const prioCol = prio === 0 ? '#4ade80' : prio === 1 ? '#38bdf8' : prio === 2 ? '#facc15' : '#f87171';
     const pCtx = getRoomPowerContextNow(room);
     const pStatus = getRoomPowerStatusNow(room);
     const rPowered = pStatus === 'on';
@@ -7898,7 +8172,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const canBreaker = room.type !== 'door' && room.type !== 'power';
 
     const upCostHead = coreRules.getRoomUpgradeCost(room);
-    document.getElementById('inspTitle').innerHTML = `${vt.room(room.type)} ${cfg.name} ${pCtrlPill} <span style="font-size:10px;padding:1px 5px;border:1px solid ${prioCol};color:${prioCol};border-radius:3px;margin-left:2px;font-family:var(--font-mono)">P${prio}</span><button type="button" class="insp-cube-btn" id="btnInspElev3D" title="3D 检视" aria-label="3D 检视">${vt.icon('cube')}</button>`;
+    document.getElementById('inspTitle').innerHTML = `${vt.room(room.type)} ${cfg.name} ${pCtrlPill}<button type="button" class="insp-cube-btn" id="btnInspElev3D" title="3D 检视" aria-label="3D 检视">${vt.icon('cube')}</button>`;
     const upSlot = document.getElementById('inspUpgradeSlot');
     if (upSlot) {
       upSlot.innerHTML = upCostHead
@@ -7911,6 +8185,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const maxW = getRoomMaxWorkers(room);
 
     let html = `<div class="insp-desc">${cfg.desc}</div>`;
+    if (room.damaged) {
+      const curHpPct = Math.round(room.hp ?? 100);
+      const effPct = Math.round(coreRules.getRoomDamageEfficiencyMult(room) * 100);
+      html += `<div class="insp-dmg-banner">
+        <span>⚠ 设施结构受损：耐久 <b>${curHpPct}%</b> · 效率 <b>${effPct}%</b></span>
+        <button type="button" class="insp-btn warn" id="btnQuickRepair" ${state.caps < VAULT_TEMP_CONFIG.quickRepairCapsCost ? 'disabled' : ''}>紧急抢修 (${VAULT_TEMP_CONFIG.quickRepairCapsCost} 💰)</button>
+      </div>`;
+    }
     const renderCrewBlock = (withStat) => {
       if (room.type === 'medbay') {
         const patCap = getRoomMaxOccupants(room, 'patient');
@@ -8228,6 +8510,39 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           <button class="insp-btn ${room.computeBoost ? 'warn' : ''}" id="btnMineBoost">${room.computeBoost ? '关闭算力协同' : '算力协同 (+35% BTC)'}</button>
           <button class="insp-btn" id="btnOpenBtcPop">${vt.icon('coinBtc')} BTC 交易所</button>
         </div>`;
+      } else if (room.type === 'emergency') {
+        const incNow = state.rooms.filter(x => x.incident).length;
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">值守状态<b>${incNow > 0 ? `危机驰援中 (${incNow})` : '全所巡逻待命'}</b></div>
+          <div class="insp-stat">防线减伤<b>${rPowered ? `-${Math.round(VAULT_TEMP_CONFIG.emergencyDmgReduction * 100)}% 伤 · 1.35×输出` : '未通电'}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn warn" id="btnEmergencyPatrol">${vt.icon('alert')} 立即跨层巡逻</button>
+        </div>`;
+      } else if (room.type === 'repair') {
+        const dmgList = state.rooms.filter(x => x.damaged && !x.incident);
+        const targetLabel = dmgList.length ? `${ROOM_TYPES[dmgList[0].type]?.name || '房间'} (${Math.round(dmgList[0].hp ?? 100)}%)` : '全所设施完好';
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">受损待修<b>${dmgList.length} 间</b></div>
+          <div class="insp-stat">当前目标<b>${targetLabel}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn warn" id="btnRepairDispatch" ${dmgList.length === 0 ? 'disabled' : ''}>${vt.icon('wrench')} 立即派修</button>
+        </div>`;
+      } else if (room.type === 'hvac') {
+        const curTemp = coreRules.ensureVaultTempState(state);
+        const tSt = coreRules.getVaultTempStatus(curTemp);
+        const curOv = room.hvacOverride || 'auto';
+        const modeTxt = room.mode === 'heating' ? '供暖中' : (room.mode === 'cooling' ? '散热通风中' : '待机恒温');
+        html += `<div class="insp-stats" style="margin-bottom:6px">
+          <div class="insp-stat">室内温度<b>${curTemp.toFixed(1)}°C · ${tSt.label}</b></div>
+          <div class="insp-stat">当前工况<b>${rPowered ? modeTxt : '已停机'}</b></div>
+        </div>
+        <div class="insp-btns" style="margin-bottom:6px">
+          <button class="insp-btn ${curOv === 'auto' ? 'warn' : ''}" data-hvac-ov="auto">自动恒温</button>
+          <button class="insp-btn ${curOv === 'heating' ? 'warn' : ''}" data-hvac-ov="heating">强制供暖</button>
+          <button class="insp-btn ${curOv === 'cooling' ? 'warn' : ''}" data-hvac-ov="cooling">强制通风</button>
+        </div>`;
       }
       html += `<div class="insp-foot-row${canBreaker ? '' : ' single'}">${canBreaker ? `<button class="insp-btn ${room.manualOff ? '' : 'danger'}" id="btnInspBreaker">${vt.icon('bolt')} ${room.manualOff ? '合闸供电' : '拉闸断电'}</button>` : ''}<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
     }
@@ -8262,6 +8577,57 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const bDO = document.getElementById('btnDataOverload'); if (bDO) bDO.onclick = () => { room.manualOverload = !room.manualOverload; room.mode = room.manualOverload ? 'overload' : 'normal'; sfx.click(); renderInspector(); updateUI(); saveGame(); };
     const bMB = document.getElementById('btnMineBoost'); if (bMB) bMB.onclick = () => { room.computeBoost = !room.computeBoost; if (!room.computeBoost && room.mode === 'boost') room.mode = 'full'; sfx.click(); renderInspector(); updateUI(); saveGame(); };
     const bOB = document.getElementById('btnOpenBtcPop'); if (bOB) bOB.onclick = () => { activeResPopover = 'materials'; renderResPopover('materials'); document.getElementById('resPopover')?.classList.add('show'); };
+    const bQR = document.getElementById('btnQuickRepair'); if (bQR) bQR.onclick = () => {
+      if (state.caps < VAULT_TEMP_CONFIG.quickRepairCapsCost) return;
+      state.caps -= VAULT_TEMP_CONFIG.quickRepairCapsCost;
+      room.hp = room.maxHp || 100;
+      room.damaged = false;
+      const c = roomCenterWorld(room);
+      addFloater(c.x, c.y - 16, '抢修完成 100%', '#4ade80');
+      sfx.upgrade();
+      toast(`${cfg.name} 已完成紧急抢修，恢复 100% 耐久与效率！`, 'ok');
+      renderInspector(); updateUI(); saveGame();
+    };
+    const bEP = document.getElementById('btnEmergencyPatrol'); if (bEP) bEP.onclick = () => {
+      const emCrew = state.dwellers.filter(d => d.status === 'vault' && d.homeRoomId === room.id && !d.downed && !d.detained);
+      if (!emCrew.length) { toast('应急中心暂无可派遣的驻守人员！', 'warn'); return; }
+      emCrew.forEach((d, idx) => {
+        const nextId = coreRules.pickNextEmergencyPatrolRoomId(state.rooms, d.roomId, Math.floor(globalT) + d.id + idx);
+        if (nextId != null) {
+          d._patrolTimer = 0;
+          startDwellerTravel(d, nextId, 'patrol');
+          d.say = '出发巡逻！';
+          d.sayTimer = 2.4;
+        }
+      });
+      sfx.click();
+      toast(`已派出 ${emCrew.length} 名应急队员进行跨层巡逻`, 'ok');
+      updateUI(); saveGame();
+    };
+    const bRD = document.getElementById('btnRepairDispatch'); if (bRD) bRD.onclick = () => {
+      const dmg = state.rooms.filter(x => x.damaged && !x.incident);
+      if (!dmg.length) { toast('当前避难所设施均完好无损！', 'ok'); return; }
+      const repCrew = state.dwellers.filter(d => d.status === 'vault' && d.homeRoomId === room.id && !d.downed && !d.detained);
+      if (!repCrew.length) { toast('维修中心暂无可派遣的维修人员！', 'warn'); return; }
+      repCrew.forEach((d, idx) => {
+        const target = dmg[idx % dmg.length];
+        startDwellerTravel(d, target.id, 'repair');
+        d.say = '立即赶往抢修！';
+        d.sayTimer = 2.4;
+      });
+      sfx.click();
+      toast(`已调派 ${repCrew.length} 名维修工前往抢修`, 'ok');
+      updateUI(); saveGame();
+    };
+    body.querySelectorAll('[data-hvac-ov]').forEach(b => b.onclick = () => {
+      room.hvacOverride = b.dataset.hvacOv;
+      const pSet = new Set(state.rooms.filter(rm => isRoomPoweredNow(rm)).map(rm => rm.id));
+      const simClkNow = dayTimeToClock(state.dayTime || 0, DAY_DURATION_SEC);
+      coreRules.stepVaultTemperature(state, 0, { phase: simClkNow.phase, rooms: state.rooms, dwellers: state.dwellers, poweredRoomIds: pSet });
+      sfx.click();
+      toast(`温控室已切换为「${b.textContent}」`, 'ok');
+      renderInspector(); updateUI(); saveGame();
+    });
     const bCF = document.getElementById('btnCaravanFood'); if (bCF) bCF.onclick = () => callCaravanSupply('food');
     const bCW = document.getElementById('btnCaravanWater'); if (bCW) bCW.onclick = () => callCaravanSupply('water');
     const bFC = document.getElementById('btnOpenForecourt'); if (bFC) bFC.onclick = () => { closeInspector(); openForecourtModal('loading'); };
@@ -9522,8 +9888,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       if (coreRules.getRoomPriority(r.type) === 3 && !r.manualOff) { r.manualOff = true; n++; }
     }
     sfx.click();
-    if (n > 0) { progressQuest('breaker', 1); toast(`已拉闸 ${n} 间 P3 辅助房间`, 'warn'); }
-    else toast('当前没有运行中的 P3 房间', 'info');
+    if (n > 0) { progressQuest('breaker', 1); toast(`已拉闸 ${n} 间辅助房间`, 'warn'); }
+    else toast('当前没有运行中的辅助房间', 'info');
     renderPowerGridModal(); if (selectedRoomId) renderInspector(); updateUI(); saveGame();
   });
   document.getElementById('btnPgAllOn')?.addEventListener('click', () => {
@@ -11074,6 +11440,19 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       _resPopover.classList.remove('show');
     }
   });
+  document.getElementById('chipTemp')?.addEventListener('click', () => {
+    sfx.click();
+    const hvacRm = state?.rooms?.find(r => r.type === 'hvac');
+    if (hvacRm) {
+      focusRoomInView(hvacRm);
+      selectedRoomId = hvacRm.id;
+      selectedDwellerId = null;
+      renderInspector();
+      updateUI();
+    } else {
+      toast('尚未建造温控室，可在建造栏中建造', 'warn');
+    }
+  });
   document.getElementById('btnReset').addEventListener('click', () => document.getElementById('confirmModal').classList.add('show'));
   document.getElementById('btnCloseConfirm').addEventListener('click', () => document.getElementById('confirmModal').classList.remove('show'));
   document.getElementById('btnCancelReset').addEventListener('click', () => document.getElementById('confirmModal').classList.remove('show'));
@@ -11677,6 +12056,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     // Lazy-load Spine & GLB assets after first frame paints so initial boot stays instantaneous
     setTimeout(initSeeleSpine, 60);
     setTimeout(() => { if (!isYuukaGLBReady?.()) loadYuukaGLB?.(); }, 120);
+    setTimeout(() => { if (!isZombieGLBReady?.()) loadZombieGLB?.(); }, 180);
     const initSettings = saveRepo.loadSettings();
     sfx.muted = Boolean(initSettings.muted);
     const muteBtn = document.getElementById('btnMute');

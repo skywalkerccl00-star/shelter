@@ -3,6 +3,7 @@ import type { CharacterAction } from '../types/game';
 import { resolvePublicAsset } from '../utils/asset-url';
 
 export const YUUKA_MODEL_URL = resolvePublicAsset('assets/models/Yuuka.glb');
+export const ZOMBIE_MODEL_URL = resolvePublicAsset('assets/models/zombie.glb');
 
 const YUUKA_ANIM_PRIORITIES: Record<CharacterAction, readonly string[]> = {
   idle: ['Cafe_Idle', 'Normal_Idle', 'Formation_Idle', 'Stand_Idle'],
@@ -207,6 +208,26 @@ export interface GLBActorInstance {
   currentAction: string | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   actions: Map<string, any>;
+  dispose: () => void;
+}
+
+export type ZombieVariant = 'raider' | 'raider_elite' | 'roach';
+
+export interface ZombieActorInstance {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  root: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  headNode: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  armL: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  armR: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  legL: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  legR: any;
+  fromGlb: boolean;
+  variant: ZombieVariant;
   dispose: () => void;
 }
 
@@ -587,12 +608,290 @@ export function createGLBCharacterManager(
     actor.mixer.update(Math.min(0.08, Math.max(0, dt)));
   }
 
+  let zombieTemplate: ThreeLike | null = null;
+  let zombieLoading = false;
+  let zombieFailed = false;
+  let zombieFallbackAssets: {
+    headMat: ThreeLike;
+    skinMat: ThreeLike;
+    shirtMat: ThreeLike;
+    pantsMat: ThreeLike;
+    bootMat: ThreeLike;
+    auraGeo: ThreeLike;
+    auraMat: ThreeLike;
+  } | null = null;
+
+  function makeZombieFaceTexture(THREE: ThreeLike): ThreeLike {
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 16;
+    const g = c.getContext('2d');
+    if (g) {
+      g.fillStyle = '#5a8c45';
+      g.fillRect(0, 0, 16, 16);
+      g.fillStyle = '#436d32';
+      g.fillRect(0, 0, 16, 4);
+      g.fillStyle = '#162112';
+      g.fillRect(2, 6, 4, 2);
+      g.fillRect(10, 6, 4, 2);
+      g.fillStyle = '#3d642e';
+      g.fillRect(6, 8, 4, 2);
+      g.fillStyle = '#233b1a';
+      g.fillRect(4, 12, 8, 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.userData = { isSharedGLBAsset: true };
+    return tex;
+  }
+
+  function ensureZombieFallbackAssets() {
+    if (zombieFallbackAssets) return zombieFallbackAssets;
+    const faceTex = makeZombieFaceTexture(THREE);
+    const sideSkin = new THREE.MeshBasicMaterial({ color: 0x5a8c45 });
+    const frontFace = new THREE.MeshBasicMaterial({ map: faceTex });
+    const headMats = [sideSkin, sideSkin, sideSkin, sideSkin, frontFace, sideSkin];
+    const skinMat = new THREE.MeshBasicMaterial({ color: 0x52823f });
+    const shirtMat = new THREE.MeshBasicMaterial({ color: 0x149cb8 });
+    const pantsMat = new THREE.MeshBasicMaterial({ color: 0x3b3c8a });
+    const bootMat = new THREE.MeshBasicMaterial({ color: 0x263142 });
+    const auraGeo = new THREE.RingGeometry(0.32, 0.44, 18);
+    auraGeo.rotateX(-Math.PI / 2);
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (const obj of [faceTex, sideSkin, frontFace, skinMat, shirtMat, pantsMat, bootMat, auraGeo, auraMat]) {
+      obj.userData = { isSharedGLBAsset: true };
+    }
+    zombieFallbackAssets = { headMat: headMats, skinMat, shirtMat, pantsMat, bootMat, auraGeo, auraMat };
+    return zombieFallbackAssets;
+  }
+
+  function tuneZombieTemplate(scene: ThreeLike) {
+    scene.traverse((node: ThreeLike) => {
+      if (!node.isMesh) return;
+      node.castShadow = true;
+      node.receiveShadow = false;
+      node.frustumCulled = false;
+      const convertMat = (orig: ThreeLike): ThreeLike => {
+        if (!orig) return orig;
+        const hasMap = Boolean(orig.map);
+        if (hasMap) {
+          orig.map.magFilter = THREE.NearestFilter;
+          orig.map.minFilter = THREE.NearestFilter;
+          orig.map.generateMipmaps = false;
+          orig.map.encoding = THREE.sRGBEncoding;
+          orig.map.needsUpdate = true;
+        }
+        const mat = new THREE.MeshBasicMaterial({
+          color: hasMap ? 0xffffff : 0x5a8c45,
+          map: hasMap ? orig.map : null,
+        });
+        mat.userData = { isSharedGLBAsset: true };
+        return mat;
+      };
+      if (Array.isArray(node.material)) {
+        node.material = node.material.map(convertMat);
+      } else if (node.material) {
+        node.material = convertMat(node.material);
+      }
+      if (node.geometry) {
+        node.geometry.userData = Object.assign({}, node.geometry.userData, { isSharedGLBAsset: true });
+      }
+    });
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(scene);
+    const sz = new THREE.Vector3();
+    const ctr = new THREE.Vector3();
+    box.getSize(sz);
+    box.getCenter(ctr);
+    const targetH = 1.66;
+    const sc = targetH / Math.max(0.01, sz.y);
+    scene.scale.setScalar(sc);
+    scene.position.set(-ctr.x * sc, -box.min.y * sc, -ctr.z * sc);
+  }
+
+  function loadZombie(url = ZOMBIE_MODEL_URL): Promise<ThreeLike | null> {
+    if (zombieTemplate) return Promise.resolve(zombieTemplate);
+    if (zombieLoading || zombieFailed) return Promise.resolve(null);
+    if (!THREE || !THREE.GLTFLoader) {
+      zombieFailed = true;
+      return Promise.resolve(null);
+    }
+    zombieLoading = true;
+    const loader = new THREE.GLTFLoader();
+    return new Promise(resolve => {
+      loader.load(
+        url,
+        (gltf: ThreeLike) => {
+          try {
+            const scene = gltf.scene;
+            tuneZombieTemplate(scene);
+            zombieTemplate = scene;
+            zombieLoading = false;
+            if (opts.onReady) opts.onReady('zombie');
+            resolve(zombieTemplate);
+          } catch (err) {
+            console.warn('Zombie GLB init failed:', err);
+            zombieLoading = false;
+            zombieFailed = true;
+            resolve(null);
+          }
+        },
+        undefined,
+        (err: unknown) => {
+          console.warn('Zombie GLB load failed:', err);
+          zombieLoading = false;
+          zombieFailed = true;
+          resolve(null);
+        }
+      );
+    });
+  }
+
+  function buildProceduralZombieRoot(): {
+    group: ThreeLike;
+    headNode: ThreeLike;
+    armL: ThreeLike;
+    armR: ThreeLike;
+    legL: ThreeLike;
+    legR: ThreeLike;
+  } {
+    const a = ensureZombieFallbackAssets();
+    const g = new THREE.Group();
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.64, 0.22), a.shirtMat);
+    torso.position.set(0, 0.96, 0);
+    g.add(torso);
+
+    const headNode = new THREE.Group();
+    headNode.position.set(0, 1.28, 0);
+    const headMesh = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.44), a.headMat);
+    headMesh.position.set(0, 0.22, 0);
+    headNode.add(headMesh);
+    g.add(headNode);
+
+    const makeArm = (sx: number) => {
+      const piv = new THREE.Group();
+      piv.position.set(sx * 0.33, 1.22, 0);
+      piv.rotation.x = -Math.PI * 0.45;
+      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.22, 0.20), a.shirtMat);
+      sleeve.position.set(0, -0.08, 0);
+      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.42, 0.20), a.skinMat);
+      forearm.position.set(0, -0.38, 0);
+      piv.add(sleeve, forearm);
+      g.add(piv);
+      return piv;
+    };
+    const armL = makeArm(1);
+    const armR = makeArm(-1);
+
+    const makeLeg = (sx: number) => {
+      const piv = new THREE.Group();
+      piv.position.set(sx * 0.11, 0.64, 0);
+      const pant = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.50, 0.21), a.pantsMat);
+      pant.position.set(0, -0.25, 0);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.14, 0.21), a.bootMat);
+      boot.position.set(0, -0.57, 0);
+      piv.add(pant, boot);
+      g.add(piv);
+      return piv;
+    };
+    const legL = makeLeg(1);
+    const legR = makeLeg(-1);
+
+    return { group: g, headNode, armL, armR, legL, legR };
+  }
+
+  function spawnZombieActor(optsSpawn: { variant?: ZombieVariant } = {}): ZombieActorInstance {
+    const variant: ZombieVariant = optsSpawn.variant || 'raider';
+    const holder = new THREE.Group();
+    const assets = ensureZombieFallbackAssets();
+    let headNode: ThreeLike = null;
+    let armL: ThreeLike = null;
+    let armR: ThreeLike = null;
+    let legL: ThreeLike = null;
+    let legR: ThreeLike = null;
+    let fromGlb = false;
+
+    if (zombieTemplate) {
+      fromGlb = true;
+      const cloned = zombieTemplate.clone(true);
+      cloned.traverse((n: ThreeLike) => {
+        if (n.name === 'Head') headNode = n;
+        else if (n.name === 'LeftArm') armL = n;
+        else if (n.name === 'RightArm') armR = n;
+        else if (n.name === 'LeftLeg') legL = n;
+        else if (n.name === 'RightLeg') legR = n;
+      });
+      holder.add(cloned);
+    } else {
+      const proc = buildProceduralZombieRoot();
+      headNode = proc.headNode;
+      armL = proc.armL;
+      armR = proc.armR;
+      legL = proc.legL;
+      legR = proc.legR;
+      holder.add(proc.group);
+    }
+
+    if (variant === 'raider_elite') {
+      const aura = new THREE.Mesh(assets.auraGeo, assets.auraMat);
+      aura.position.set(0, 0.02, 0);
+      aura.userData = { isSharedGLBAsset: true };
+      holder.add(aura);
+    }
+    const baseScale = variant === 'raider_elite' ? 1.14 : (variant === 'roach' ? 0.84 : 1.0);
+    holder.scale.setScalar(baseScale);
+    holder.add(ensureShadowDisc());
+    holder.userData = { isZombieActor: true, isSharedGLBAsset: true, variant };
+
+    return {
+      root: holder,
+      headNode,
+      armL,
+      armR,
+      legL,
+      legR,
+      fromGlb,
+      variant,
+      dispose() {
+        // Shared materials/geometries for zombie GLB & fallback
+      },
+    };
+  }
+
+  function updateZombieAnimation(actor: ZombieActorInstance | null | undefined, t: number, phase = 0) {
+    if (!actor) return;
+    const spd = actor.variant === 'roach' ? 9.5 : (actor.variant === 'raider_elite' ? 7.8 : 6.6);
+    const swing = Math.sin(t * spd + phase);
+    if (actor.legL) actor.legL.rotation.x = swing * 0.55;
+    if (actor.legR) actor.legR.rotation.x = -swing * 0.55;
+    const baseArm = -Math.PI * 0.45;
+    if (actor.armL) actor.armL.rotation.x = baseArm + Math.sin(t * spd * 0.85 + phase) * 0.22;
+    if (actor.armR) actor.armR.rotation.x = baseArm - Math.sin(t * spd * 0.85 + phase) * 0.22;
+    if (actor.headNode) {
+      actor.headNode.rotation.z = Math.sin(t * 2.4 + phase) * 0.08;
+      actor.headNode.rotation.x = Math.sin(t * 3.1 + phase) * 0.06;
+    }
+  }
+
   return {
     loadYuuka,
     isYuukaReady: () => Boolean(yuukaTemplate),
     spawnYuukaActor,
     updateActorAnimation,
     getYuukaTemplate: () => yuukaTemplate,
+    loadZombie,
+    isZombieReady: () => Boolean(zombieTemplate),
+    spawnZombieActor,
+    updateZombieAnimation,
     createPortraitClone: () => {
       if (!yuukaTemplate) return null;
       const cloned = SkeletonUtils.clone(yuukaTemplate.scene);

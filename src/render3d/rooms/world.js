@@ -1686,6 +1686,66 @@ export function createWorld3D(THREE, ctx) {
 
   const _roomMap = new Map();
   const _activeDwellerIds = new Set();
+  const _activeMonsterIds = new Set();
+
+  function syncVault3DMonsters(rooms, dg, nowT, visBounds, scaleX, cullInline) {
+    if (!elev3d.monsterMeshes) elev3d.monsterMeshes = new Map();
+    const mm = elev3d.monsterMeshes;
+    const activeIds = _activeMonsterIds;
+    activeIds.clear();
+    const zombieGlbReady = glbChars.isZombieReady();
+
+    for (const r of rooms) {
+      if (!r || !r.incident || r.incident.type === 'fire') continue;
+      const variant = r.incident.elite ? 'raider_elite' : (r.incident.type === 'roach' ? 'roach' : 'raider');
+      const count = variant === 'raider' ? Math.min(2, r.width || 1) : 2;
+      const roomCx = (r.col + (r.width || 1) * 0.5 - COLS * 0.5) * elev3d.UNIT_W;
+      const halfW = Math.max(0.45, (r.width || 1) * elev3d.UNIT_W * 0.5 - 0.65);
+      const yFloor = roomCellBounds3D(r.row).yBot + 0.12;
+      const wxWorld = roomCx * scaleX;
+      const isVisible = !cullInline || (
+        wxWorld + halfW + 2 >= visBounds.minX &&
+        wxWorld - halfW - 2 <= visBounds.maxX &&
+        yFloor + 3.5 >= visBounds.minY &&
+        yFloor - 1.5 <= visBounds.maxY
+      );
+
+      for (let i = 0; i < count; i++) {
+        const key = `${r.id}:${i}`;
+        activeIds.add(key);
+        let mEntry = mm.get(key);
+        if (!mEntry || mEntry.variant !== variant || (zombieGlbReady && !mEntry.actor.fromGlb)) {
+          if (mEntry) {
+            dg.remove(mEntry.actor.root);
+            mEntry.actor.dispose();
+          }
+          const actor = glbChars.spawnZombieActor({ variant });
+          dg.add(actor.root);
+          mEntry = { actor, variant };
+          mm.set(key, mEntry);
+        }
+        mEntry.actor.root.visible = isVisible;
+        if (!isVisible) continue;
+
+        const phase = r.id * 1.9 + i * 2.4;
+        const patrolFreq = variant === 'roach' ? 1.8 : 1.15;
+        const offsetX = Math.sin(nowT * patrolFreq + phase) * Math.min(halfW, 1.35);
+        const velX = Math.cos(nowT * patrolFreq + phase);
+        const zLane = count > 1 ? (i === 0 ? 0.36 : -0.34) : 0.25;
+        mEntry.actor.root.position.set(roomCx + offsetX, yFloor, zLane);
+        mEntry.actor.root.rotation.y = velX >= 0 ? Math.PI * 0.42 : -Math.PI * 0.42;
+        glbChars.updateZombieAnimation(mEntry.actor, nowT, phase);
+      }
+    }
+
+    for (const [key, mEntry] of mm) {
+      if (!activeIds.has(key)) {
+        dg.remove(mEntry.actor.root);
+        mEntry.actor.dispose();
+        mm.delete(key);
+      }
+    }
+  }
 
   function syncVault3DDwellers(visBounds = null) {
     if (!elev3d.dwellersGroup) return;
@@ -1903,6 +1963,7 @@ export function createWorld3D(THREE, ctx) {
         elev3d.dwellerMeshes.delete(id);
       }
     }
+    syncVault3DMonsters(rooms, dg, nowT, visBounds, scaleX, cullInline);
   }
 
   return {
@@ -1915,6 +1976,8 @@ export function createWorld3D(THREE, ctx) {
     syncVault3DDwellers,
     loadYuukaGLB: () => glbChars.loadYuuka(),
     isYuukaGLBReady: () => glbChars.isYuukaReady(),
+    loadZombieGLB: () => glbChars.loadZombie(),
+    isZombieGLBReady: () => glbChars.isZombieReady(),
     createYuukaPortraitClone: () => glbChars.createPortraitClone(),
   };
 }

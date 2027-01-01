@@ -187,6 +187,18 @@
   .stat-chip.clickable { cursor: pointer; }
   .stat-chip.clickable:hover { border-color: var(--amber); background: #131B2E; }
   .day-chip { border-color: rgba(252, 211, 77, 0.42); color: var(--amber); }
+  #chipTemp { color: #38bdf8; }
+  #chipTemp.temp-comfort { color: var(--pip); }
+  #chipTemp.temp-cold { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.65); background: rgba(12, 74, 110, 0.42); }
+  #chipTemp.temp-hot { color: #fb923c; border-color: rgba(249, 115, 22, 0.65); background: rgba(124, 45, 18, 0.45); }
+  .insp-dmg-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 8px; margin-bottom: 8px; border-radius: 6px;
+    border: 1px solid rgba(245, 158, 11, 0.65);
+    background: rgba(120, 53, 15, 0.32);
+    font-size: 11px; color: #fde68a;
+  }
+  .insp-dmg-banner .insp-btn { flex: 0 0 auto; padding: 4px 8px; font-size: 11px; }
 
   .top-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .icon-btn {
@@ -704,25 +716,21 @@
   }
   .dc-left-col {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 10px;
     min-width: 0;
     border-radius: 14px;
     border: 1px solid rgba(148, 163, 184, 0.24);
     background: rgba(15, 23, 42, 0.72);
     padding: 10px;
   }
-  .dc-left-top {
-    display: flex;
-    align-items: stretch;
-    gap: 10px;
-    min-width: 0;
-    flex: 1 1 auto;
-  }
   .dc-portrait-stage {
-    width: 142px;
-    flex: 0 0 142px;
-    min-height: 142px;
+    width: 152px;
+    flex: 0 0 152px;
+    align-self: stretch;
+    height: auto;
+    min-height: 204px;
     border-radius: 12px;
     border: 1.5px solid var(--panel-border);
     background:
@@ -730,7 +738,7 @@
       radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.18), transparent 68%);
     box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.55);
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: center;
     position: relative;
     overflow: hidden;
@@ -756,20 +764,33 @@
     position: relative;
     z-index: 1;
     width: auto;
-    height: 100%;
+    height: 92%;
     max-width: 100%;
-    max-height: 168px;
-    padding: 5px 4px 2px;
+    max-height: 100%;
+    padding: 6px 4px 2px;
     animation: dc-idle 2.6s ease-in-out infinite;
   }
-  .dc-id-summary {
+  .dc-left-right {
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 6px;
-    padding: 4px 2px;
+    gap: 8px;
+  }
+  .dc-id-card {
+    background: rgba(9, 13, 22, 0.62);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 11px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+  .dc-id-divider {
+    height: 1px;
+    background: rgba(148, 163, 184, 0.16);
+    margin: 2px 0;
   }
   .dc-star { color: #facc15; margin-right: 2px; }
   .dc-id-badges {
@@ -782,7 +803,7 @@
   .dc-loc-line {
     font-size: 12px;
     color: #cbd5e1;
-    background: rgba(9, 13, 22, 0.65);
+    background: rgba(15, 23, 42, 0.72);
     border: 1px solid rgba(148, 163, 184, 0.22);
     border-radius: 7px;
     padding: 4px 8px;
@@ -790,14 +811,21 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .dc-meta-bars {
-    flex: 0 0 auto;
+  .dc-stats-card {
+    flex: 1 1 auto;
     min-width: 0;
-    border-top: 1px solid rgba(148, 163, 184, 0.16);
-    padding-top: 8px;
+    background: rgba(9, 13, 22, 0.62);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 11px;
+    padding: 10px 12px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    justify-content: center;
+    gap: 5px;
+  }
+  .dc-stat-pct {
+    color: #34d399;
+    font-weight: 800;
   }
   .dc-gear-row-full {
     display: grid;
@@ -1174,46 +1202,74 @@
     margin-top: 2px;
     gap: 6px;
   }
-  /* Preserve sleek 2-column layout in rotated mobile landscape mode */
+  @media (max-width: 780px) and (orientation: portrait) {
+    .dc-modal-card { padding: 10px 11px; border-radius: 14px; }
+    .dc-split-row { grid-template-columns: 1fr; gap: 9px; }
+    .dc-portrait-stage { width: 120px; flex: 0 0 120px; min-height: 150px; }
+    .dc-gear-row-full { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .dc-name { font-size: 20px; }
+    .dc-switcher { max-width: 170px; }
+    .dc-switch-btn { padding: 3px 9px; font-size: 11px; }
+    .dc-sp-content { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+    .dc-sp-bars { padding-left: 8px; gap: 4px; }
+    .dc-sp-bar-row { grid-template-columns: 28px minmax(0, 1fr) 18px; gap: 5px; font-size: 11px; }
+  }
+  @media (max-width: 460px) and (orientation: portrait) {
+    .dc-sp-content { grid-template-columns: 1fr; }
+    .dc-sp-bars { border-left: none; border-top: 1px solid rgba(148, 163, 184, 0.2); padding-left: 0; padding-top: 8px; }
+    .dc-sp-help-box { grid-template-columns: 1fr; }
+    .dc-combat-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+    .dc-ch-val { font-size: 14px; }
+    .dc-gear-row { gap: 6px; }
+    .dc-gear-slot { padding: 7px 9px; border-radius: 12px; gap: 8px; }
+    .dc-gear-ico { width: 32px; height: 32px; }
+    .dc-head-right { gap: 5px; }
+    .dc-switcher { max-width: 124px; }
+  }
+  /* Preserve Option A 2-column layout in native mobile landscape without vertical scroll */
   @media (orientation: landscape) and (max-height: 520px) {
     .dc-modal-card {
-      max-width: 816px;
-      padding: 5px 9px;
-      border-radius: 10px;
+      max-width: 820px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      max-height: calc(100dvh - 14px);
     }
     #dwellerCardModal .modal-card > .insp-head {
-      top: -5px;
+      top: -6px;
       padding-top: 3px;
       padding-bottom: 3px;
-      margin-top: -5px;
+      margin-top: -6px;
       margin-bottom: 4px;
     }
     .dc-title { font-size: 12.5px; }
     .dc-switcher { max-width: 340px; gap: 3px; padding-bottom: 2px; }
-    .dc-switch-btn { padding: 1px 6px; font-size: 9.5px; }
+    .dc-switch-btn { padding: 1.5px 7px; font-size: 9.5px; }
     .dc-split-row {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-      gap: 6px;
-      margin-bottom: 4px;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+      gap: 7px;
+      margin-bottom: 5px;
+      align-items: stretch;
     }
-    .dc-left-col { gap: 4px; padding: 5px 7px; border-radius: 9px; }
-    .dc-left-top { gap: 6px; }
-    .dc-portrait-stage { width: 88px; flex: 0 0 88px; min-height: 82px; max-height: 98px; border-radius: 8px; }
+    .dc-left-col { gap: 6px; padding: 6px; border-radius: 10px; }
+    .dc-portrait-stage { width: 112px; flex: 0 0 112px; min-height: 0; align-self: stretch; height: auto; border-radius: 8px; }
     .dc-fullbody-svg,
-    .dc-portrait-svg { max-height: 92px; padding: 2px; }
-    .dc-id-summary { gap: 2px; padding: 0; }
-    .dc-loc-line { font-size: 9px; padding: 1.5px 5px; border-radius: 4px; }
-    .dc-meta-bars { padding-top: 3px; gap: 1.5px; }
-    .dc-name { font-size: 13px; }
-    .dc-happy { font-size: 10.5px; }
-    .dc-subline { font-size: 9px; }
-    .dc-hp-bar { height: 4.5px; margin-top: 0; }
-    .dc-xp-bar { height: 2px; margin-bottom: 0; }
+    .dc-portrait-svg { max-height: 100%; height: 94%; padding: 2px; }
+    .dc-left-right { gap: 4px; }
+    .dc-id-card { padding: 5px 7px; border-radius: 8px; gap: 2px; }
+    .dc-id-divider { margin: 1px 0; }
+    .dc-loc-line { font-size: 9.5px; padding: 2px 5px; border-radius: 5px; }
+    .dc-stats-card { padding: 5px 7px; border-radius: 8px; gap: 2px; }
+    .dc-name { font-size: 14px; }
+    .dc-happy { font-size: 11px; }
+    .dc-subline { font-size: 9.5px; }
+    .dc-hp-bar { height: 5px; margin-top: 0; }
+    .dc-xp-bar { height: 2.5px; margin-bottom: 1px; }
     .dc-stat-row { gap: 6px; }
-    .dc-stat-line { font-size: 9px; line-height: 1.15; }
-    .dc-stat-drain { font-size: 8.5px; }
-    .dc-special-card { padding: 4px 7px; gap: 2px; border-radius: 9px; }
-    .dc-sp-heading { font-size: 11px; gap: 3px; }
+    .dc-stat-line { font-size: 9.5px; line-height: 1.15; }
+    .dc-stat-drain { font-size: 9px; }
+    .dc-buffs { gap: 3px; }
+    .dc-special-card { padding: 6px 8px; gap: 3px; border-radius: 10px; }
+    .dc-sp-heading { font-size: 11.5px; gap: 3px; }
     .dc-sp-controls { gap: 3px; }
     .dc-sp-help-btn { min-width: 18px; height: 18px; font-size: 9.5px; border-radius: 4px; }
     .dc-sp-tab-btn { padding: 0 5px; font-size: 9px; }
@@ -1226,47 +1282,20 @@
     .dc-cbox { padding: 2px 4px; font-size: 8.5px; border-radius: 4px; }
     .dc-cbox b { font-size: 9px; }
     .dc-sp-content { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 5px; }
-    .dc-radar-svg { max-width: 92px; max-height: 92px; }
-    .dc-sp-bars { border-left: 1px solid rgba(148, 163, 184, 0.2); border-top: none; padding-left: 6px; padding-top: 0; gap: 1px; }
-    .dc-sp-bar-row { grid-template-columns: 20px minmax(0, 1fr) 14px; gap: 3px; font-size: 8.5px; line-height: 1.1; }
+    .dc-radar-svg { max-width: 104px; max-height: 104px; }
+    .dc-sp-bars { border-left: 1px solid rgba(148, 163, 184, 0.2); border-top: none; padding-left: 6px; padding-top: 0; gap: 1.5px; }
+    .dc-sp-bar-row { grid-template-columns: 22px minmax(0, 1fr) 15px; gap: 3px; font-size: 9px; line-height: 1.1; }
     .dc-sp-bar-track { height: 3px; }
-    .dc-sp-bar-val { font-size: 9px; }
+    .dc-sp-bar-val { font-size: 9.5px; }
     .dc-sp-foot { font-size: 8.5px; padding-top: 0; }
-    .dc-gear-row.dc-gear-row-full { gap: 4px; margin-bottom: 4px; }
-    .dc-gear-slot { padding: 3px 5px; border-radius: 7px; gap: 4px; }
+    .dc-gear-row.dc-gear-row-full { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; }
+    .dc-gear-slot { padding: 3px 6px; border-radius: 8px; gap: 5px; }
     .dc-gear-ico { width: 22px; height: 22px; border-radius: 5px; }
     .dc-gear-lbl { font-size: 8px; }
     .dc-gear-val { font-size: 9.5px; }
     .dc-actions { gap: 4px; margin-top: 0; }
-    .dc-actions .insp-btn { padding: 3px 5px; font-size: 9.5px; min-width: 0; }
+    .dc-actions .insp-btn { padding: 3.5px 5px; font-size: 9.5px; min-width: 0; }
     .dc-sp-help-box { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 8.5px; padding: 2px 4px; gap: 2px 5px; }
-  }
-
-  @media (max-width: 780px) {
-    .dc-modal-card { padding: 10px 11px; border-radius: 14px; }
-    .dc-split-row { grid-template-columns: 1fr; gap: 9px; }
-    .dc-portrait-stage { width: 120px; flex: 0 0 120px; min-height: 120px; max-height: 152px; }
-    .dc-fullbody-svg,
-    .dc-portrait-svg { max-height: 144px; }
-    .dc-gear-row-full { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-    .dc-name { font-size: 20px; }
-    .dc-switcher { max-width: 170px; }
-    .dc-switch-btn { padding: 3px 9px; font-size: 11px; }
-    .dc-sp-content { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-    .dc-sp-bars { padding-left: 8px; gap: 4px; }
-    .dc-sp-bar-row { grid-template-columns: 28px minmax(0, 1fr) 18px; gap: 5px; font-size: 11px; }
-  }
-  @media (max-width: 460px) {
-    .dc-sp-content { grid-template-columns: 1fr; }
-    .dc-sp-bars { border-left: none; border-top: 1px solid rgba(148, 163, 184, 0.2); padding-left: 0; padding-top: 8px; }
-    .dc-sp-help-box { grid-template-columns: 1fr; }
-    .dc-combat-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-    .dc-ch-val { font-size: 14px; }
-    .dc-gear-row { gap: 6px; }
-    .dc-gear-slot { padding: 7px 9px; border-radius: 12px; gap: 8px; }
-    .dc-gear-ico { width: 32px; height: 32px; }
-    .dc-head-right { gap: 5px; }
-    .dc-switcher { max-width: 124px; }
   }
 
   /* Lunchbox Reveal Cards */

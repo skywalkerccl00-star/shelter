@@ -14,6 +14,7 @@ import { createRecycling3D } from "./rooms/exp-recycling";
 import { createWorkshop3D } from "./rooms/exp-workshop";
 import { createDataCenter3D } from "./rooms/exp-datacenter";
 import { createMining3D } from "./rooms/exp-mining";
+import { createOpsRooms3D } from "./rooms/exp-ops";
 import { createWorld3D } from "./rooms/world";
 import { ROOM_SPEC, getSharedAdapterMats, getSharedBoxGeo, getSharedPlaneGeo } from "./rooms/room-adapter";
 import {
@@ -118,6 +119,7 @@ export function createVault3DEngine(THREE, deps) {
     available: false,
     dwellersGroup: null,
     dwellerMeshes: new Map(),
+    monsterMeshes: new Map(),
     customGLBTemplate: null,
     customGLBName: '',
     renderer: null,
@@ -555,6 +557,7 @@ export function createVault3DEngine(THREE, deps) {
   const buildRoomWorkshop3D = createWorkshop3D(THREE, roomCtx);
   const buildRoomDataCenter3D = createDataCenter3D(THREE, roomCtx);
   const buildRoomMining3D = createMining3D(THREE, roomCtx);
+  const { buildRoomEmergency3D, buildRoomRepair3D, buildRoomHvac3D } = createOpsRooms3D(THREE, roomCtx);
 
   const ROOM_BUILDER_REGISTRY = {
     door: coreRooms.buildRoomDoor3D,
@@ -575,6 +578,9 @@ export function createVault3DEngine(THREE, deps) {
     workshop: buildRoomWorkshop3D,
     datacenter: buildRoomDataCenter3D,
     mining: buildRoomMining3D,
+    emergency: buildRoomEmergency3D,
+    repair: buildRoomRepair3D,
+    hvac: buildRoomHvac3D,
   };
 
   const {
@@ -587,6 +593,8 @@ export function createVault3DEngine(THREE, deps) {
     syncVault3DDwellers,
     loadYuukaGLB,
     isYuukaGLBReady,
+    loadZombieGLB,
+    isZombieGLBReady,
     createYuukaPortraitClone,
   } = world3d;
 
@@ -1014,6 +1022,7 @@ export function createVault3DEngine(THREE, deps) {
       const incType = r.incident ? r.incident.type : '';
       const pwrState = checkRoomPowerStatus(r);
       const manFlag = r.manualOff ? 1 : 0;
+      const dmgFlag = r.damaged ? 1 : 0;
       const dw = Array.isArray(r.doorWeapons) ? r.doorWeapons.join(',') : '';
       if (
         p.id !== r.id ||
@@ -1025,6 +1034,7 @@ export function createVault3DEngine(THREE, deps) {
         p.inc !== incType ||
         p.pwr !== pwrState ||
         p.man !== manFlag ||
+        p.dmg !== dmgFlag ||
         p.mode !== (r.mode || '') ||
         p.dw !== dw
       ) {
@@ -1048,12 +1058,13 @@ export function createVault3DEngine(THREE, deps) {
       inc: r.incident ? r.incident.type : '',
       pwr: checkRoomPowerStatus(r),
       man: r.manualOff ? 1 : 0,
+      dmg: r.damaged ? 1 : 0,
       mode: r.mode || '',
       dw: Array.isArray(r.doorWeapons) ? r.doorWeapons.join(',') : '',
     }));
 
     const adjFlag = r => `${hasAdjacentRoom(r, 'left') ? 1 : 0}${hasAdjacentRoom(r, 'right') ? 1 : 0}`;
-    const sig = rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${checkRoomPowerStatus(r)}:${r.manualOff ? 1 : 0}:${r.mode || ''}:${Array.isArray(r.doorWeapons) ? r.doorWeapons.join(',') : ''}:${adjFlag(r)}`).join('|');
+    const sig = rooms.map(r => `${r.id}:${r.type}:${r.col}:${r.row}:${r.width}:${r.level}:${r.incident ? r.incident.type : ''}:${checkRoomPowerStatus(r)}:${r.manualOff ? 1 : 0}:${r.damaged ? 1 : 0}:${r.mode || ''}:${Array.isArray(r.doorWeapons) ? r.doorWeapons.join(',') : ''}:${adjFlag(r)}`).join('|');
     if (sig === elev3d.roomSig) return;
     elev3d.roomSig = sig;
 
@@ -1098,8 +1109,9 @@ export function createVault3DEngine(THREE, deps) {
       activeIds.add(room.id);
       const pwrState = checkRoomPowerStatus(room);
       const manFlag = room.manualOff ? 1 : 0;
+      const dmgFlag = room.damaged ? 1 : 0;
       const dwFlag = Array.isArray(room.doorWeapons) ? room.doorWeapons.join(',') : '';
-      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${pwrState}:${manFlag}:${room.mode || ''}:${dwFlag}:${adjFlag(room)}`;
+      const rKey = `${room.type}:${room.col}:${room.row}:${room.width}:${room.level}:${room.incident ? room.incident.type : ''}:${pwrState}:${manFlag}:${dmgFlag}:${room.mode || ''}:${dwFlag}:${adjFlag(room)}`;
       const existing = elev3d.roomEntries.get(room.id);
       if (existing && existing.key === rKey) continue;
       if (existing) {
@@ -1570,6 +1582,8 @@ export function createVault3DEngine(THREE, deps) {
     loadCustomGLBFromFile,
     loadYuukaGLB,
     isYuukaGLBReady,
+    loadZombieGLB,
+    isZombieGLBReady,
     ROOM_BUILDER_REGISTRY,
     VAULT_FLOOR_THICK,
     VAULT_CEIL_THICK,

@@ -119,6 +119,9 @@ export const HARDCORE_ROOM_ENERGY: Record<string, HardcoreRoomEnergyCfg> = {
   datacenter:{ perCell: [4.0, 6.8, 10.5], standbyMult: 0.75, priority: 2 },
   mining:    { perCell: [5.5, 9.2, 14.0], standbyMult: 0.60, priority: 3 },
   recycling: { perCell: [1.8, 3.0, 4.6], standbyMult: 0.30, priority: 2 },
+  emergency: { perCell: [1.6, 2.7, 4.1], standbyMult: 0.30, priority: 0 },
+  repair:    { perCell: [1.5, 2.5, 3.8], standbyMult: 0.30, priority: 1 },
+  hvac:      { perCell: [2.0, 3.4, 5.2], standbyMult: 0.35, priority: 1 },
 };
 
 export const HARDCORE_ROOM_WATER_IND: Record<string, number> = {
@@ -134,7 +137,20 @@ export const HARDCORE_ROOM_WATER_IND: Record<string, number> = {
   datacenter: 1.6,
   mining: 1.2,
   recycling: 0.6,
+  hvac: 0.8,
 };
+
+export const VAULT_TEMP_CONFIG = {
+  initialTempC: 22,
+  comfortMinC: 18,
+  comfortMaxC: 26,
+  targetTempC: 22,
+  minTempC: 6,
+  maxTempC: 42,
+  quickRepairCapsCost: 25,
+  emergencyDmgReduction: 0.25,
+  emergencyDpsMult: 1.35,
+} as const;
 
 export const RADIO_GACHA_CONFIG = {
   singleCost: 120,
@@ -370,7 +386,10 @@ export const ROOM_TYPES: Record<string, RoomTypeConfig> = {
   recycling:{ id:'recycling', name:'回收站', icon:'♻', color:'#14b8a6', cost:190, powerUse:1.8, stat:'S', buildable:true, desc:'自动将废料转化为再生金属锭与塑料颗粒，并支持多余装备拆解。' },
   workshop: { id:'workshop', name:'武器弹药车间', icon:'⚒', color:'#d97706', cost:240, powerUse:2.4, stat:'I', buildable:true, desc:'消耗金属与塑料制造 9mm/5.56mm 弹药与各阶武器，支持赶工模式。' },
   datacenter:{ id:'datacenter', name:'数据中心', icon:'▤', color:'#06b6d4', cost:320, powerUse:4.0, stat:'I', buildable:true, desc:'液冷高耗电算力阵列，产出算力单元赋能抽卡、矿场与高端武器。' },
-  mining:   { id:'mining', name:'BTC 矿场', icon:'₿', color:'#f97316', cost:360, powerUse:5.5, stat:'I', buildable:true, desc:'高耗电 P3 挖矿设施持续产出 BTC，可兑换瓶盖或稀缺装备。' },
+  mining:   { id:'mining', name:'BTC 矿场', icon:'₿', color:'#f97316', cost:360, powerUse:5.5, stat:'I', buildable:true, desc:'高耗电挖矿设施持续产出 BTC，可兑换瓶盖或稀缺装备。' },
+  emergency:{ id:'emergency', name:'应急中心', icon:'🚨', color:'#ef4444', cost:220, powerUse:1.6, stat:'A', buildable:true, desc:'常驻巡防小队定时跨层巡逻；任意房间发生危机时自动驰援并降低全员受击伤害。' },
+  repair:   { id:'repair', name:'维修中心', icon:'🔧', color:'#f59e0b', cost:200, powerUse:1.5, stat:'S', buildable:true, desc:'灾后自动跨层赶往受损房间抢修设备，恢复 100% 生产效率与结构耐久。' },
+  hvac:     { id:'hvac', name:'温控室', icon:'🌡️', color:'#38bdf8', cost:210, powerUse:2.0, stat:'I', buildable:true, desc:'监测并自动调节全所室内温度（18–26°C 舒适区间），过冷自动供暖、过热自动通风散热。' },
 };
 
 export const WEAPONS: WeaponConfig[] = [

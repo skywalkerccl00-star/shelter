@@ -159,10 +159,19 @@ export function migrateSaveState(rawState: unknown, fromVersion: number): GameSt
       if (r.type === 'recycling' && !r.mode) r.mode = 'auto';
     }
   }
+  if (typeof s.tempC !== 'number' || !Number.isFinite(s.tempC)) {
+    s.tempC = 22;
+  }
   for (const r of s.rooms) {
     if (r.type === 'door' && !Array.isArray(r.doorWeapons)) {
       r.doorWeapons = [];
     }
+    if (typeof r.maxHp !== 'number' || !Number.isFinite(r.maxHp) || r.maxHp <= 0) r.maxHp = 100;
+    if (typeof r.hp !== 'number' || !Number.isFinite(r.hp)) r.hp = r.maxHp;
+    if (typeof r.damaged !== 'boolean') r.damaged = r.hp < r.maxHp;
+    if (r.type === 'emergency' && !r.mode) r.mode = 'patrol';
+    if (r.type === 'repair' && !r.mode) r.mode = 'routine';
+    if (r.type === 'hvac' && !r.mode) r.mode = 'standby';
   }
   ensureForecourtState(s);
   backfillCodex(s);
