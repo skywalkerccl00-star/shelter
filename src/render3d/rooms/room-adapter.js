@@ -140,7 +140,8 @@ export function getSharedAdapterMats(THREE, elev3d) {
     doorGlass: new THREE.MeshStandardMaterial({
       color: 0x93c5fd,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.32,
+      depthWrite: false,
       roughness: 0.12,
       metalness: 0.1,
     }),

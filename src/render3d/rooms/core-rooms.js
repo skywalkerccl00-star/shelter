@@ -644,6 +644,224 @@ export function createCoreRooms(THREE, ctx) {
     pLight.position.set(innerW * 0.5, clearH - 0.45, depth * 0.55);
     root.add(pLight);
 
+    // PRD6-04: Vault Door roof decorations (circular H helipad + 3 rotary turbine ventilators)
+    if (cells >= 3) {
+      const roofY = clearH + 0.08;
+      const roofGrp = new THREE.Group();
+      roofGrp.position.set(0, roofY, 0);
+
+      // Shared procedural helipad texture (weathered asphalt, double yellow/white ring, bold H)
+      if (!dt.helipadMat) {
+        const padTex = makeCanvasTex(THREE, 512, 512, (ctx, w, h) => {
+          const cx = w * 0.5, cy = h * 0.5;
+          ctx.fillStyle = '#262b33';
+          ctx.fillRect(0, 0, w, h);
+          // Subtle concrete/asphalt weathering speckles
+          for (let i = 0; i < 900; i++) {
+            const px = (i * 197.3) % w;
+            const py = (i * 353.7) % h;
+            const sz = 1 + (i % 4);
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.09)';
+            ctx.fillRect(px, py, sz, sz);
+          }
+          // Outer weathered concrete rim
+          ctx.beginPath();
+          ctx.arc(cx, cy, 246, 0, Math.PI * 2);
+          ctx.fillStyle = '#313742';
+          ctx.fill();
+          // Main dark tarmac circle
+          ctx.beginPath();
+          ctx.arc(cx, cy, 224, 0, Math.PI * 2);
+          ctx.fillStyle = '#20242c';
+          ctx.fill();
+          // Outer safety yellow ring
+          ctx.beginPath();
+          ctx.arc(cx, cy, 206, 0, Math.PI * 2);
+          ctx.strokeStyle = '#eab308';
+          ctx.lineWidth = 22;
+          ctx.stroke();
+          // Inner crisp white aiming ring
+          ctx.beginPath();
+          ctx.arc(cx, cy, 168, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(241,245,249,0.88)';
+          ctx.lineWidth = 10;
+          ctx.stroke();
+          // Bold H landing mark
+          ctx.fillStyle = '#f8fafc';
+          const barW = 38, barH = 196, crossH = 34, gapX = 58;
+          ctx.fillRect(cx - gapX - barW * 0.5, cy - barH * 0.5, barW, barH);
+          ctx.fillRect(cx + gapX - barW * 0.5, cy - barH * 0.5, barW, barH);
+          ctx.fillRect(cx - gapX, cy - crossH * 0.5, gapX * 2, crossH);
+          // Subtle yellow accent strips flanking H
+          ctx.fillStyle = 'rgba(234,179,8,0.85)';
+          ctx.fillRect(cx - 128, cy - 16, 18, 32);
+          ctx.fillRect(cx + 110, cy - 16, 18, 32);
+          // Subtle wear scuffs across paint
+          ctx.strokeStyle = 'rgba(24,28,34,0.28)';
+          ctx.lineWidth = 3;
+          for (let k = 0; k < 14; k++) {
+            const ang = (k / 14) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(ang) * 70, cy + Math.sin(ang) * 70);
+            ctx.lineTo(cx + Math.cos(ang + 0.25) * 195, cy + Math.sin(ang + 0.25) * 195);
+            ctx.stroke();
+          }
+        });
+        dt.helipadMat = new THREE.MeshStandardMaterial({
+          map: padTex,
+          roughness: 0.86,
+          metalness: 0.08,
+        });
+        dt.padRimMat = new THREE.MeshStandardMaterial({
+          color: 0x3f4652,
+          roughness: 0.72,
+          metalness: 0.35,
+        });
+        dt.padRailMat = new THREE.MeshStandardMaterial({
+          color: 0x64748b,
+          roughness: 0.45,
+          metalness: 0.65,
+        });
+        dt.padLightMat = new THREE.MeshStandardMaterial({
+          color: 0xfde047,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 0.55,
+          roughness: 0.28,
+          metalness: 0.15,
+        });
+        dt.ventBladeMat = new THREE.MeshStandardMaterial({
+          color: 0x94a3b8,
+          roughness: 0.36,
+          metalness: 0.78,
+        });
+        dt.ventDuctMat = new THREE.MeshStandardMaterial({
+          color: 0x334155,
+          roughness: 0.58,
+          metalness: 0.62,
+        });
+        dt.ventBaseGeo = new THREE.CylinderGeometry(0.46, 0.52, 0.22, 16);
+        dt.ventNeckGeo = new THREE.CylinderGeometry(0.32, 0.38, 0.24, 14);
+        dt.ventCoreGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.34, 10);
+        dt.ventBladeGeo = new THREE.BoxGeometry(0.032, 0.36, 0.20);
+        dt.ventCapGeo = new THREE.CylinderGeometry(0.22, 0.42, 0.12, 14);
+        dt.ventRingGeo = new THREE.TorusGeometry(0.42, 0.022, 6, 18);
+      }
+
+      // 1. Circular H Helipad (centered safely inside cols 1..3 roof slab, clear of col-0 elevator & highway)
+      const helX = innerW * 0.54;
+      const helZ = depth * 0.50;
+      const padR = 1.76;
+      const padGrp = new THREE.Group();
+      padGrp.position.set(helX, 0, helZ);
+
+      const padBase = new THREE.Mesh(new THREE.CylinderGeometry(padR + 0.08, padR + 0.14, 0.08, 32), dt.padRimMat);
+      padBase.position.y = 0.04;
+      padBase.receiveShadow = true;
+      padBase.castShadow = true;
+      padGrp.add(padBase);
+
+      const padTop = new THREE.Mesh(new THREE.CylinderGeometry(padR, padR, 0.025, 32), dt.helipadMat);
+      padTop.position.y = 0.085;
+      padTop.receiveShadow = true;
+      padGrp.add(padTop);
+
+      // Perimeter safety guardrail with one open boarding gap on the +Z front edge
+      const railR = padR + 0.03;
+      const segCount = 18;
+      const postGeo = new THREE.BoxGeometry(0.045, 0.34, 0.045);
+      const barSegLen = (2 * Math.PI * railR) / segCount + 0.02;
+      const barGeo = new THREE.BoxGeometry(barSegLen, 0.035, 0.035);
+      for (let i = 0; i < segCount; i++) {
+        const ang = (i / segCount) * Math.PI * 2;
+        // Skip front boarding gap around +Z (ang ≈ PI/2)
+        const dGap = Math.abs(Math.atan2(Math.sin(ang - Math.PI * 0.5), Math.cos(ang - Math.PI * 0.5)));
+        if (dGap < 0.38) continue;
+        const px = Math.cos(ang) * railR;
+        const pz = Math.sin(ang) * railR;
+        const post = new THREE.Mesh(postGeo, dt.padRailMat);
+        post.position.set(px, 0.24, pz);
+        padGrp.add(post);
+
+        const nextAng = ((i + 1) / segCount) * Math.PI * 2;
+        const dNextGap = Math.abs(Math.atan2(Math.sin(nextAng - Math.PI * 0.5), Math.cos(nextAng - Math.PI * 0.5)));
+        if (dNextGap >= 0.38) {
+          const midAng = (ang + nextAng) * 0.5;
+          const railTop = new THREE.Mesh(barGeo, dt.padRailMat);
+          railTop.position.set(Math.cos(midAng) * railR, 0.39, Math.sin(midAng) * railR);
+          railTop.rotation.y = -midAng + Math.PI * 0.5;
+          const railMid = new THREE.Mesh(barGeo, dt.padRailMat);
+          railMid.position.set(Math.cos(midAng) * railR, 0.23, Math.sin(midAng) * railR);
+          railMid.rotation.y = -midAng + Math.PI * 0.5;
+          padGrp.add(railTop, railMid);
+        }
+      }
+
+      // 4 subtle corner aviation lights (breathing amber glow)
+      const lampHousingGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.14, 8);
+      const lampBulbGeo = new THREE.SphereGeometry(0.062, 10, 8);
+      [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75].forEach((la) => {
+        const lx = Math.cos(la) * (padR - 0.04);
+        const lz = Math.sin(la) * (padR - 0.04);
+        const housing = new THREE.Mesh(lampHousingGeo, am.darkSteel);
+        housing.position.set(lx, 0.15, lz);
+        const bulb = new THREE.Mesh(lampBulbGeo, dt.padLightMat);
+        bulb.position.set(lx, 0.24, lz);
+        padGrp.add(housing, bulb);
+      });
+      elev3d.animRefs.push({ type: 'beaconBreath', mat: dt.padLightMat, base: 0.38, amp: 0.36, spd: 2.0, phase: 0 });
+      roofGrp.add(padGrp);
+
+      // 2. Three Rotary Roof Ventilators (spinning turbines with staggered speeds/phases)
+      const addRoofVent = (vx, vz, scale, speed, phase) => {
+        const vg = new THREE.Group();
+        vg.position.set(vx, 0, vz);
+        vg.scale.setScalar(scale);
+
+        const base = new THREE.Mesh(dt.ventBaseGeo, dt.ventDuctMat);
+        base.position.y = 0.11;
+        base.castShadow = true;
+        base.receiveShadow = true;
+        const neck = new THREE.Mesh(dt.ventNeckGeo, am.darkSteel);
+        neck.position.y = 0.33;
+        const core = new THREE.Mesh(dt.ventCoreGeo, am.darkSteel);
+        core.position.y = 0.56;
+        const guard = new THREE.Mesh(dt.ventRingGeo, am.midSteel);
+        guard.rotation.x = Math.PI * 0.5;
+        guard.position.y = 0.58;
+        vg.add(base, neck, core, guard);
+
+        const rotor = new THREE.Group();
+        rotor.position.y = 0.56;
+        rotor.rotation.y = phase;
+        const bladeCount = 10;
+        for (let b = 0; b < bladeCount; b++) {
+          const ba = (b / bladeCount) * Math.PI * 2;
+          const bPivot = new THREE.Group();
+          bPivot.rotation.y = ba;
+          const blade = new THREE.Mesh(dt.ventBladeGeo, dt.ventBladeMat);
+          blade.position.set(0.30, 0, 0);
+          blade.rotation.y = 0.42;
+          blade.rotation.z = 0.12;
+          bPivot.add(blade);
+          rotor.add(bPivot);
+        }
+        const cap = new THREE.Mesh(dt.ventCapGeo, dt.ventBladeMat);
+        cap.position.y = 0.22;
+        cap.castShadow = true;
+        rotor.add(cap);
+        vg.add(rotor);
+
+        elev3d.animRefs.push({ type: 'spinY', mesh: rotor, spd: speed });
+        roofGrp.add(vg);
+      };
+
+      addRoofVent(2.10, 1.35, 1.05, 2.35, 0.2);
+      addRoofVent(3.65, 2.55, 0.90, -1.75, 1.4);
+      addRoofVent(10.85, 1.85, 1.12, 2.85, 2.7);
+
+      root.add(roofGrp);
+    }
+
     mountRoomModel3D(THREE, g, root, {
       originMode: 'corner', modelInnerW: innerW, modelOuterW: outerW, gameW: w, gameH: h, gameD: d,
     });

@@ -2486,6 +2486,51 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     </svg>`;
   }
 
+  function renderDwellerMiniAvatar(d) {
+    if (!d) return '';
+    const borderCol = d.legend ? '#facc15' : (d.gender === 'M' ? '#60a5fa' : '#f472b6');
+    const cls = `dw-avatar${d.legend ? ' is-legend' : ''}`;
+    let inner = '';
+    if (d.uniqueLook === 'yuuka' || d.name === '优香') {
+      const portraitUrl = typeof captureDwellerPortrait === 'function' ? captureDwellerPortrait(d) : null;
+      if (portraitUrl) {
+        inner = `<img class="dw-avatar-img" src="${portraitUrl}" alt="${d.name || '优香'}" />`;
+      } else {
+        inner = `<div class="dw-avatar-svg-wrap is-special">${renderYuukaFullBodySVG()}</div>`;
+      }
+    } else if (d.uniqueLook === 'dark_seele' || d.name === '黑希儿' || d.uniqueLook === 'seele' || d.name === '希儿') {
+      inner = `<div class="dw-avatar-svg-wrap is-special">${renderSeeleFullBodySVG(d)}</div>`;
+    } else if (d.uniqueLook === 'ellen' || d.name === '艾莲') {
+      inner = `<div class="dw-avatar-svg-wrap is-special">${renderEllenFullBodySVG(d)}</div>`;
+    } else {
+      const o = getOutfit(d.outfit);
+      const isFemale = d.gender === 'F';
+      const hairBack = isFemale
+        ? `<path d="M29,28 Q26,45 33,49 L57,49 Q64,45 61,28 Z" fill="${d.hair}"/>`
+        : '';
+      const starSvg = d.legend ? `<text x="46" y="13" font-size="11" fill="#facc15" text-anchor="middle">★</text>` : '';
+      inner = `<svg class="dw-avatar-svg" viewBox="18 8 56 56" aria-hidden="true">
+        ${starSvg}
+        ${hairBack}
+        <rect x="23" y="44" width="9" height="22" rx="4.5" fill="${o.color}"/>
+        <rect x="60" y="44" width="9" height="22" rx="4.5" fill="${o.color}"/>
+        <rect x="30" y="42" width="32" height="28" rx="7" fill="${o.color}"/>
+        <rect x="42.5" y="42" width="7" height="28" fill="${o.stripe}"/>
+        <path d="M36,42 L46,49 L56,42" fill="none" stroke="${o.stripe}" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="46" cy="28" r="15" fill="${d.skin}"/>
+        <ellipse cx="37.5" cy="31.5" rx="2.6" ry="1.5" fill="rgba(244,114,182,0.28)"/>
+        <ellipse cx="54.5" cy="31.5" rx="2.6" ry="1.5" fill="rgba(244,114,182,0.28)"/>
+        <path d="M30.5,27 A15.5,15.5 0 0,1 61.5,27 L61.5,21 Q46,9 30.5,21 Z" fill="${d.hair}"/>
+        <circle cx="41" cy="28.5" r="2.1" fill="#0f172a"/>
+        <circle cx="51" cy="28.5" r="2.1" fill="#0f172a"/>
+        <circle cx="41.7" cy="27.8" r="0.7" fill="#ffffff"/>
+        <circle cx="51.7" cy="27.8" r="0.7" fill="#ffffff"/>
+        <path d="M42,35.5 Q46,38.8 50,35.5" stroke="#7c2d12" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+      </svg>`;
+    }
+    return `<div class="${cls}" style="border-color:${borderCol}">${inner}</div>`;
+  }
+
   let dcCardTab = 'special';
   let dcSpecialHelpOpen = false;
   let lastDcDwellerId = null;
@@ -2605,127 +2650,130 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     body.innerHTML = `
       <div class="dc-split-row">
         <div class="dc-left-col">
-          <div class="dc-portrait-stage${d.legend ? ' is-legend' : ''}" style="border-color:${d.legend ? '#facc15' : (d.gender === 'M' ? '#60a5fa' : '#f472b6')}">
-            ${renderDwellerFullBodySVG(d)}
-          </div>
-          <div class="dc-meta-card">
-            <div class="dc-info-top">
+          <div class="dc-left-top">
+            <div class="dc-portrait-stage${d.legend ? ' is-legend' : ''}" style="border-color:${d.legend ? '#facc15' : (d.gender === 'M' ? '#60a5fa' : '#f472b6')}">
+              ${renderDwellerFullBodySVG(d)}
+            </div>
+            <div class="dc-id-summary">
               <div class="dc-name-row">
-                <span class="dc-name">${d.name}</span>
+                <span class="dc-name">${d.legend ? '<span class="dc-star">★</span>' : ''}${d.name}</span>
+              </div>
+              <div class="dc-id-badges">
+                <span class="dc-subline">${d.gender === 'M' ? '♂ 男' : '♀ 女'} · Lv.${d.level}</span>
                 <span class="dc-happy">${vt.icon('smile')} ${Math.round(d.happy)}%</span>
               </div>
-              <div class="dc-subline">${d.gender === 'M' ? '♂' : '♀'} Lv.${d.level} · ${loc}</div>
-              <div class="dc-hp-bar">
-                <div class="dc-hp-fill" style="width:${hpPct}%"></div>
-                ${radPct > 0 ? `<div class="dc-rad-fill" style="width:${radPct}%"></div>` : ''}
-              </div>
-              <div class="dc-xp-bar" title="升级经验进度">
-                <div class="dc-xp-fill" style="width:${xpPct}%"></div>
-              </div>
-              <div class="dc-stat-row">
-                <span class="dc-stat-line dc-stat-hp">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · RAD ${Math.round(d.rad)}%` : ''}</span>
-                <span class="dc-stat-line dc-stat-exp">EXP ${Math.round(d.xp)}/${d.level * 50}</span>
-              </div>
-              <div class="dc-stat-line dc-stat-drain">预计日耗: 粮 ${dayFood.toFixed(0)} · 水 ${dayWater.toFixed(0)}${d.missedMeals ? ` · 错餐 ${d.missedMeals}` : ''}</div>
-              ${statusTagsHtml}
+              <div class="dc-loc-line">${loc}</div>
             </div>
+          </div>
+          <div class="dc-meta-bars">
+            <div class="dc-hp-bar">
+              <div class="dc-hp-fill" style="width:${hpPct}%"></div>
+              ${radPct > 0 ? `<div class="dc-rad-fill" style="width:${radPct}%"></div>` : ''}
+            </div>
+            <div class="dc-xp-bar" title="升级经验进度">
+              <div class="dc-xp-fill" style="width:${xpPct}%"></div>
+            </div>
+            <div class="dc-stat-row">
+              <span class="dc-stat-line dc-stat-hp">HP ${Math.round(d.hp)}/${d.maxHp}${d.rad > 0 ? ` · RAD ${Math.round(d.rad)}%` : ''}</span>
+              <span class="dc-stat-line dc-stat-exp">EXP ${Math.round(d.xp)}/${d.level * 50}</span>
+            </div>
+            <div class="dc-stat-line dc-stat-drain">预计日耗: 粮 ${dayFood.toFixed(0)} · 水 ${dayWater.toFixed(0)}${d.missedMeals ? ` · 错餐 ${d.missedMeals}` : ''}</div>
+            ${statusTagsHtml}
           </div>
         </div>
 
-        <div class="dc-right-col">
-          <div class="dc-special-card">
-            <div class="dc-sp-head">
-              <div class="dc-sp-heading">${isCombatTab ? `${vt.icon('sword', 'ico-amber')}<span>战斗属性</span>` : `${vt.icon('star', 'ico-amber')}<span>SPECIAL 属性</span>`}</div>
-              <div class="dc-sp-controls" role="tablist" aria-label="属性面板切换">
-                <button type="button" class="dc-sp-help-btn dc-sp-tab-btn${!isCombatTab ? ' active' : ''}" id="dcTabSpecialBtn" role="tab" aria-selected="${!isCombatTab ? 'true' : 'false'}" title="切换到 SPECIAL 属性">SPECIAL</button>
-                <button type="button" class="dc-sp-help-btn dc-sp-tab-btn${isCombatTab ? ' active' : ''}" id="dcTabCombatBtn" role="tab" aria-selected="${isCombatTab ? 'true' : 'false'}" title="切换到战斗属性">战斗属性</button>
-                <button type="button" class="dc-sp-help-btn${dcSpecialHelpOpen ? ' active' : ''}" id="dcSpHelpBtn" aria-expanded="${dcSpecialHelpOpen ? 'true' : 'false'}" aria-label="${isCombatTab ? '战斗属性说明' : 'SPECIAL 属性说明'}">?</button>
+        <div class="dc-special-card">
+          <div class="dc-sp-head">
+            <div class="dc-sp-heading">${isCombatTab ? `${vt.icon('sword', 'ico-amber')}<span>战斗属性</span>` : `${vt.icon('star', 'ico-amber')}<span>SPECIAL 属性</span>`}</div>
+            <div class="dc-sp-controls" role="tablist" aria-label="属性面板切换">
+              <button type="button" class="dc-sp-help-btn dc-sp-tab-btn${!isCombatTab ? ' active' : ''}" id="dcTabSpecialBtn" role="tab" aria-selected="${!isCombatTab ? 'true' : 'false'}" title="切换到 SPECIAL 属性">SPECIAL</button>
+              <button type="button" class="dc-sp-help-btn dc-sp-tab-btn${isCombatTab ? ' active' : ''}" id="dcTabCombatBtn" role="tab" aria-selected="${isCombatTab ? 'true' : 'false'}" title="切换到战斗属性">战斗属性</button>
+              <button type="button" class="dc-sp-help-btn${dcSpecialHelpOpen ? ' active' : ''}" id="dcSpHelpBtn" aria-expanded="${dcSpecialHelpOpen ? 'true' : 'false'}" aria-label="${isCombatTab ? '战斗属性说明' : 'SPECIAL 属性说明'}">?</button>
+            </div>
+          </div>
+          ${dcSpecialHelpOpen ? (isCombatTab
+            ? `<div class="dc-sp-help-box"><div><b>攻击</b>基础 + 武器 + 力量/武器加成</div><div><b>防御</b>物防抗实体伤，魔防抗能量伤</div><div><b>攻速</b>受敏捷与武器类型共同影响</div><div><b>暴击</b>受幸运影响，暴伤倍率结算</div></div>`
+            : `<div class="dc-sp-help-box">${SPECIAL_KEYS.map(k => `<div><b>${k}</b>${SPECIAL_DESC[k]}</div>`).join('')}</div>`) : ''}
+          ${isCombatTab ? `
+            <div class="dc-combat-panel">
+              <div class="dc-combat-hero">
+                <div class="dc-ch-box atk">
+                  <span class="dc-ch-lbl">${vt.icon('sword')} 攻击</span>
+                  <b class="dc-ch-val">${cs.atk}</b>
+                </div>
+                <div class="dc-ch-box def">
+                  <span class="dc-ch-lbl">${vt.icon('shield')} 防御 (物/魔)</span>
+                  <b class="dc-ch-val">${cs.pdef}<span class="dc-ch-sep">/</span>${cs.mdef}</b>
+                </div>
+                <div class="dc-ch-box hp">
+                  <span class="dc-ch-lbl">${vt.icon('medkit')} 生命</span>
+                  <b class="dc-ch-val">${Math.round(d.hp)}<span class="dc-ch-sep">/</span>${d.maxHp}</b>
+                </div>
+              </div>
+              <div class="dc-combat-panel-grid">
+                <div class="dc-cbox"><span>${vt.icon('sparkles')} 攻击属性</span><b style="color:${tColor}">${cs.atkType}</b></div>
+                <div class="dc-cbox"><span>${vt.icon('crosshair')} 攻击方式</span><b class="dc-range-tag ${rCls}">${cs.rangeType}</b></div>
+                <div class="dc-cbox"><span>${vt.icon('bolt')} 攻击速度</span><b style="color:#6ee7b7">${cs.atkSpeed.toFixed(2)}次/s</b></div>
+                <div class="dc-cbox"><span>${vt.icon('target')} 暴击率</span><b style="color:#f472b6">${cs.critRate}%</b></div>
+                <div class="dc-cbox"><span>${vt.icon('flame')} 暴击伤害</span><b style="color:#fb923c">${cs.critDmg}%</b></div>
+                <div class="dc-cbox"><span>${vt.icon('radiation')} 辐射占比</span><b style="color:${(d.rad || 0) > 0 ? '#f87171' : '#a3e635'}">${Math.round(d.rad || 0)}%</b></div>
               </div>
             </div>
-            ${dcSpecialHelpOpen ? (isCombatTab
-              ? `<div class="dc-sp-help-box"><div><b>攻击</b>基础 + 武器 + 力量/武器加成</div><div><b>防御</b>物防抗实体伤，魔防抗能量伤</div><div><b>攻速</b>受敏捷与武器类型共同影响</div><div><b>暴击</b>受幸运影响，暴伤倍率结算</div></div>`
-              : `<div class="dc-sp-help-box">${SPECIAL_KEYS.map(k => `<div><b>${k}</b>${SPECIAL_DESC[k]}</div>`).join('')}</div>`) : ''}
-            ${isCombatTab ? `
-              <div class="dc-combat-panel">
-                <div class="dc-combat-hero">
-                  <div class="dc-ch-box atk">
-                    <span class="dc-ch-lbl">${vt.icon('sword')} 攻击</span>
-                    <b class="dc-ch-val">${cs.atk}</b>
+            <div class="dc-sp-foot">
+              <span>预计 DPS <b>${estDps}</b></span>
+              <span>·</span>
+              <span class="dc-sp-bonus">${w.name}</span>
+            </div>
+          ` : `
+            <div class="dc-sp-content">
+              <div class="dc-radar-wrap">${renderSpecialRadarSvg(radar)}</div>
+              <div class="dc-sp-bars">
+                ${radar.points.map(p => `
+                  <div class="dc-sp-bar-row" title="${p.label}（${p.key}）：基础 ${p.base} / 含装备 ${p.eff}">
+                    <span class="dc-sp-bar-lbl">${p.label}</span>
+                    <div class="dc-sp-bar-track"><div class="dc-sp-bar-fill${p.boosted ? ' boosted' : ''}" style="width:${(p.eff / radar.maxStat) * 100}%"></div></div>
+                    <span class="dc-sp-bar-val${p.boosted ? ' boosted' : ''}">${p.eff}</span>
                   </div>
-                  <div class="dc-ch-box def">
-                    <span class="dc-ch-lbl">${vt.icon('shield')} 防御 (物/魔)</span>
-                    <b class="dc-ch-val">${cs.pdef}<span class="dc-ch-sep">/</span>${cs.mdef}</b>
-                  </div>
-                  <div class="dc-ch-box hp">
-                    <span class="dc-ch-lbl">${vt.icon('medkit')} 生命</span>
-                    <b class="dc-ch-val">${Math.round(d.hp)}<span class="dc-ch-sep">/</span>${d.maxHp}</b>
-                  </div>
-                </div>
-                <div class="dc-combat-panel-grid">
-                  <div class="dc-cbox"><span>${vt.icon('sparkles')} 攻击属性</span><b style="color:${tColor}">${cs.atkType}</b></div>
-                  <div class="dc-cbox"><span>${vt.icon('crosshair')} 攻击方式</span><b class="dc-range-tag ${rCls}">${cs.rangeType}</b></div>
-                  <div class="dc-cbox"><span>${vt.icon('bolt')} 攻击速度</span><b style="color:#6ee7b7">${cs.atkSpeed.toFixed(2)}次/s</b></div>
-                  <div class="dc-cbox"><span>${vt.icon('target')} 暴击率</span><b style="color:#f472b6">${cs.critRate}%</b></div>
-                  <div class="dc-cbox"><span>${vt.icon('flame')} 暴击伤害</span><b style="color:#fb923c">${cs.critDmg}%</b></div>
-                  <div class="dc-cbox"><span>${vt.icon('radiation')} 辐射占比</span><b style="color:${(d.rad || 0) > 0 ? '#f87171' : '#a3e635'}">${Math.round(d.rad || 0)}%</b></div>
-                </div>
+                `).join('')}
               </div>
-              <div class="dc-sp-foot">
-                <span>预计 DPS <b>${estDps}</b></span>
-                <span>·</span>
-                <span class="dc-sp-bonus">${w.name}</span>
-              </div>
-            ` : `
-              <div class="dc-sp-content">
-                <div class="dc-radar-wrap">${renderSpecialRadarSvg(radar)}</div>
-                <div class="dc-sp-bars">
-                  ${radar.points.map(p => `
-                    <div class="dc-sp-bar-row" title="${p.label}（${p.key}）：基础 ${p.base} / 含装备 ${p.eff}">
-                      <span class="dc-sp-bar-lbl">${p.label}</span>
-                      <div class="dc-sp-bar-track"><div class="dc-sp-bar-fill${p.boosted ? ' boosted' : ''}" style="width:${(p.eff / radar.maxStat) * 100}%"></div></div>
-                      <span class="dc-sp-bar-val${p.boosted ? ' boosted' : ''}">${p.eff}</span>
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-              <div class="dc-sp-foot">
-                <span>总属性 <b>${radar.totalEff}</b>/70</span>
-                ${radar.totalBonus > 0 ? `<span>·</span><span class="dc-sp-bonus">装备加成 +${radar.totalBonus}</span>` : ''}
-              </div>
-            `}
-          </div>
-
-          <div class="dc-gear-row">
-            <button type="button" class="dc-gear-slot slot-w" id="dcGearW">
-              <span class="dc-gear-ico">${vt.gear('weapon', w.id, 'vt-ico-md')}</span>
-              <span class="dc-gear-txt">
-                <span class="dc-gear-lbl" style="display:block">武器</span>
-                <span class="dc-gear-val" style="display:block;color:var(--amber)">${w.name}</span>
-              </span>
-            </button>
-            <button type="button" class="dc-gear-slot slot-o" id="dcGearO">
-              <span class="dc-gear-ico">${vt.gear('outfit', o.id, 'vt-ico-md')}</span>
-              <span class="dc-gear-txt">
-                <span class="dc-gear-lbl" style="display:block">服装</span>
-                <span class="dc-gear-val" style="display:block;color:#34d399">${o.name}</span>
-              </span>
-            </button>
-            <button type="button" class="dc-gear-slot slot-p" id="dcGearP">
-              <span class="dc-gear-ico">${vt.gear('pet', pt.id, 'vt-ico-md')}</span>
-              <span class="dc-gear-txt">
-                <span class="dc-gear-lbl" style="display:block">宠物</span>
-                <span class="dc-gear-val" style="display:block;color:#f472b6">${pt.name}</span>
-              </span>
-            </button>
-            <button type="button" class="dc-gear-slot slot-x" id="dcGearX">
-              <span class="dc-gear-ico">${vt.gear('other', ot.id, 'vt-ico-md')}</span>
-              <span class="dc-gear-txt">
-                <span class="dc-gear-lbl" style="display:block">其他</span>
-                <span class="dc-gear-val" style="display:block;color:#38bdf8">${ot.name}</span>
-              </span>
-            </button>
-          </div>
+            </div>
+            <div class="dc-sp-foot">
+              <span>总属性 <b>${radar.totalEff}</b>/70</span>
+              ${radar.totalBonus > 0 ? `<span>·</span><span class="dc-sp-bonus">装备加成 +${radar.totalBonus}</span>` : ''}
+            </div>
+          `}
         </div>
+      </div>
+
+      <div class="dc-gear-row dc-gear-row-full">
+        <button type="button" class="dc-gear-slot slot-w" id="dcGearW">
+          <span class="dc-gear-ico">${vt.gear('weapon', w.id, 'vt-ico-md')}</span>
+          <span class="dc-gear-txt">
+            <span class="dc-gear-lbl" style="display:block">武器</span>
+            <span class="dc-gear-val" style="display:block;color:var(--amber)">${w.name}</span>
+          </span>
+        </button>
+        <button type="button" class="dc-gear-slot slot-o" id="dcGearO">
+          <span class="dc-gear-ico">${vt.gear('outfit', o.id, 'vt-ico-md')}</span>
+          <span class="dc-gear-txt">
+            <span class="dc-gear-lbl" style="display:block">服装</span>
+            <span class="dc-gear-val" style="display:block;color:#34d399">${o.name}</span>
+          </span>
+        </button>
+        <button type="button" class="dc-gear-slot slot-p" id="dcGearP">
+          <span class="dc-gear-ico">${vt.gear('pet', pt.id, 'vt-ico-md')}</span>
+          <span class="dc-gear-txt">
+            <span class="dc-gear-lbl" style="display:block">宠物</span>
+            <span class="dc-gear-val" style="display:block;color:#f472b6">${pt.name}</span>
+          </span>
+        </button>
+        <button type="button" class="dc-gear-slot slot-x" id="dcGearX">
+          <span class="dc-gear-ico">${vt.gear('other', ot.id, 'vt-ico-md')}</span>
+          <span class="dc-gear-txt">
+            <span class="dc-gear-lbl" style="display:block">其他</span>
+            <span class="dc-gear-val" style="display:block;color:#38bdf8">${ot.name}</span>
+          </span>
+        </button>
       </div>
 
       ${(d.uniqueLook === 'seele' || d.name === '希儿') && d.uniqueLook !== 'dark_seele' && d.name !== '黑希儿' ? `
@@ -5412,6 +5460,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     elevBarKey: '',
     bounds: { xMin: -2, xMax: 2, zMin: -2, zMax: 1.0, yFloor: 0.16, yCeil: 2.86 },
     keys: { f: false, b: false, l: false, r: false },
+    joy: { x: 0, y: 0 },
     inited: false,
     prevHost: null
   };
@@ -5605,18 +5654,70 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     host.addEventListener('pointerup', endDrag);
     host.addEventListener('pointercancel', endDrag);
 
-    // Virtual D-pad touch/mouse controls
-    document.querySelectorAll('#fpsMovePad .fps-dir-btn').forEach(btn => {
-      const dir = btn.dataset.dir;
-      const setOn = v => {
-        fpsState.keys[dir] = v;
-        btn.classList.toggle('pressed', v);
+    // 360° Analog virtual joystick (multi-touch safe with pointer capture)
+    const joyPad = document.getElementById('fpsMovePad');
+    const joyKnob = document.getElementById('fpsJoyKnob');
+    if (joyPad && joyKnob) {
+      let joyPtr = null;
+      const DEADZONE = 0.12;
+      const resetJoy = () => {
+        joyPtr = null;
+        fpsState.joy.x = 0;
+        fpsState.joy.y = 0;
+        joyKnob.style.transform = 'translate3d(0, 0, 0)';
+        joyPad.classList.remove('active');
       };
-      btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); setOn(true); try { btn.setPointerCapture(e.pointerId); } catch (err) {} });
-      btn.addEventListener('pointerup', e => { e.stopPropagation(); setOn(false); });
-      btn.addEventListener('pointercancel', e => { e.stopPropagation(); setOn(false); });
-      btn.addEventListener('pointerleave', () => setOn(false));
-    });
+      const updateJoy = (e) => {
+        const rect = joyPad.getBoundingClientRect();
+        const maxR = Math.max(18, Math.min(rect.width, rect.height) * 0.42);
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        let dx = e.clientX - cx;
+        let dy = e.clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR && dist > 0) {
+          const s = maxR / dist;
+          dx *= s;
+          dy *= s;
+        }
+        joyKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+        const norm = Math.min(1, dist / maxR);
+        if (norm < DEADZONE) {
+          fpsState.joy.x = 0;
+          fpsState.joy.y = 0;
+        } else {
+          const scaled = (norm - DEADZONE) / (1 - DEADZONE);
+          const dirX = dist > 0 ? dx / Math.min(dist, maxR) : 0;
+          const dirY = dist > 0 ? dy / Math.min(dist, maxR) : 0;
+          fpsState.joy.x = dirX * scaled;
+          fpsState.joy.y = dirY * scaled;
+        }
+      };
+      joyPad.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (joyPtr !== null) return;
+        joyPtr = e.pointerId;
+        joyPad.classList.add('active');
+        try { joyPad.setPointerCapture(e.pointerId); } catch (err) {}
+        updateJoy(e);
+      });
+      joyPad.addEventListener('pointermove', e => {
+        if (e.pointerId !== joyPtr) return;
+        e.preventDefault();
+        e.stopPropagation();
+        updateJoy(e);
+      });
+      const endJoy = e => {
+        if (e.pointerId !== joyPtr) return;
+        e.stopPropagation();
+        resetJoy();
+      };
+      joyPad.addEventListener('pointerup', endJoy);
+      joyPad.addEventListener('pointercancel', endJoy);
+      joyPad.addEventListener('lostpointercapture', endJoy);
+      window.addEventListener('blur', resetJoy);
+    }
 
     // Keyboard WASD / Arrow / C crouch / Esc exit
     window.addEventListener('keydown', e => {
@@ -5753,16 +5854,21 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     syncVault3DDwellers(null);
     stepElev3DRig(nowMs, null);
 
-    // First-person horizontal movement along camera yaw
+    // First-person horizontal movement along camera yaw (blends keyboard + analog joystick)
     const spd = (fpsState.crouch ? 1.35 : 2.15) * dt;
     const sinY = Math.sin(fpsState.yaw);
     const cosY = Math.cos(fpsState.yaw);
-    let moveX = 0, moveZ = 0;
-    if (fpsState.keys.f) { moveX -= sinY; moveZ -= cosY; }
-    if (fpsState.keys.b) { moveX += sinY; moveZ += cosY; }
-    if (fpsState.keys.l) { moveX -= cosY; moveZ += sinY; }
-    if (fpsState.keys.r) { moveX += cosY; moveZ -= sinY; }
-    const len = Math.hypot(moveX, moveZ);
+    let inForward = (fpsState.keys.f ? 1 : 0) - (fpsState.keys.b ? 1 : 0) - (fpsState.joy?.y || 0);
+    let inRight = (fpsState.keys.r ? 1 : 0) - (fpsState.keys.l ? 1 : 0) + (fpsState.joy?.x || 0);
+    const rawMag = Math.hypot(inForward, inRight);
+    if (rawMag > 1) {
+      inForward /= rawMag;
+      inRight /= rawMag;
+    }
+    const moveMag = Math.min(1, rawMag);
+    const moveX = -sinY * inForward + cosY * inRight;
+    const moveZ = -cosY * inForward - sinY * inRight;
+    const len = moveMag;
 
     let curRoom = getRoomById(fpsState.roomId) || state.rooms[0];
     const rig = elev3d.elevRig;
@@ -5775,8 +5881,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       state.elevatorTargetRow = targetRow;
       // Gently allow looking around and micro-stepping inside the moving cab
       if (len > 0.01) {
-        fpsState.x = clamp(fpsState.x + (moveX / len) * spd * 0.5, shaftX - 0.56, shaftX + 0.56);
-        fpsState.z = clamp(fpsState.z + (moveZ / len) * spd * 0.5, -1.04, 0.36);
+        fpsState.x = clamp(fpsState.x + moveX * spd * 0.5, shaftX - 0.56, shaftX + 0.56);
+        fpsState.z = clamp(fpsState.z + moveZ * spd * 0.5, -1.04, 0.36);
       } else {
         fpsState.x = clamp(fpsState.x, shaftX - 0.56, shaftX + 0.56);
         fpsState.z = clamp(fpsState.z, -1.04, 0.36);
@@ -5805,9 +5911,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       let candX = oldX;
       let candZ = fpsState.z;
       if (len > 0.01) {
-        candX = clamp(oldX + (moveX / len) * spd, floorXMin, floorXMax);
-        candZ += (moveZ / len) * spd;
-        fpsState.bobT += dt * (fpsState.crouch ? 6.5 : 9.5);
+        candX = clamp(oldX + moveX * spd, floorXMin, floorXMax);
+        candZ += moveZ * spd;
+        fpsState.bobT += dt * (fpsState.crouch ? 6.5 : 9.5) * len;
       }
 
       // Check outer automatic airlock doors between adjacent rooms on the same floor
@@ -7791,7 +7897,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       : (pStatus === 'shed' ? '<span class="pg-state-pill" style="color:#f87171">限电断</span>' : '');
     const canBreaker = room.type !== 'door' && room.type !== 'power';
 
-    document.getElementById('inspTitle').innerHTML = `${vt.room(room.type)} ${cfg.name} ${pCtrlPill} <span style="font-size:10px;padding:1px 5px;border:1px solid ${prioCol};color:${prioCol};border-radius:3px;margin-left:2px;font-family:var(--font-mono)">P${prio}</span>`;
+    const upCostHead = coreRules.getRoomUpgradeCost(room);
+    document.getElementById('inspTitle').innerHTML = `${vt.room(room.type)} ${cfg.name} ${pCtrlPill} <span style="font-size:10px;padding:1px 5px;border:1px solid ${prioCol};color:${prioCol};border-radius:3px;margin-left:2px;font-family:var(--font-mono)">P${prio}</span><button type="button" class="insp-cube-btn" id="btnInspElev3D" title="3D 检视" aria-label="3D 检视">${vt.icon('cube')}</button>`;
+    const upSlot = document.getElementById('inspUpgradeSlot');
+    if (upSlot) {
+      upSlot.innerHTML = upCostHead
+        ? `<button type="button" class="insp-head-upgrade" id="btnInspUpgrade" ${state.caps < upCostHead ? 'disabled' : ''}>${vt.icon('arrowUp')} 升级 (${upCostHead})</button>`
+        : '';
+    }
     const allInRoom = getDwellersInRoom(room.id);
     const workers = room.type === 'medbay' ? allInRoom.filter(d => !d.medbayPatient) : allInRoom;
     const medPatients = room.type === 'medbay' ? allInRoom.filter(d => d.medbayPatient) : [];
@@ -7845,7 +7958,6 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     };
 
     if (cfg.produces) {
-      const upCost = coreRules.getRoomUpgradeCost(room);
       const isStream = isStreamRoomType(room.type);
       const isDiner = room.type === 'diner';
       const prodIco = cfg.produces === 'power' ? vt.icon('bolt') : cfg.produces === 'food' ? vt.icon('utensils') : cfg.produces === 'water' ? vt.icon('droplet') : cfg.produces === 'stim' ? vt.icon('syringe') : vt.icon('radiation');
@@ -7868,16 +7980,18 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           <button class="insp-btn warn" id="btnEatRawFood" ${mat.rawFood < 1 ? 'disabled' : ''}>${vt.icon('leaf')} 应急生食 (1食材→+3粮 · 心情-2)</button>
         </div>`;
       }
-      html += `<div class="insp-btns">`;
-      html += `<button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button>`;
-      if (!isAutoBankRoomType(room.type) && room.ready) html += `<button class="insp-btn" id="btnInspCollect">${vt.icon('sparkles')} 收集</button>`;
-      if (!isStream) html += `<button class="insp-btn warn" id="btnInspRush">${vt.icon('bolt')} 极速生产</button>`;
+      const showTopRow = (!isAutoBankRoomType(room.type) && room.ready) || !isStream;
+      if (showTopRow) {
+        html += `<div class="insp-btns">`;
+        if (!isAutoBankRoomType(room.type) && room.ready) html += `<button class="insp-btn" id="btnInspCollect">${vt.icon('sparkles')} 收集</button>`;
+        if (!isStream) html += `<button class="insp-btn warn" id="btnInspRush">${vt.icon('bolt')} 极速生产</button>`;
+        html += `</div>`;
+      }
+      html += `<div class="insp-foot-row${canBreaker ? '' : ' single'}">`;
       if (canBreaker) html += `<button class="insp-btn ${room.manualOff ? '' : 'danger'}" id="btnInspBreaker">${vt.icon('bolt')} ${room.manualOff ? '合闸供电' : '拉闸断电'}</button>`;
-      if (upCost) html += `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>${vt.icon('arrowUp')} 升级 (${upCost})</button>`;
       html += `<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
     } else if (room.type === 'door') {
       const visitors = state.dwellers.filter(d => d.status === 'door');
-      const upCost = coreRules.getRoomUpgradeCost(room);
       const mat = coreRules.ensureMaterials(state);
       const defSum = coreRules.getDoorDefenseSummary(room, mat, room.incident?.type);
       const availWeapons = (state.invWeapons || []).filter(id => id && id !== 'fist');
@@ -7926,9 +8040,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
 
       html += renderCrewBlock(false);
       if (visitors.length) html += `<div class="insp-btns">` + visitors.map(v => `<button class="insp-btn" data-accept="${v.id}">接收 ${v.name}</button>`).join('') + `</div>`;
-      html += `<div class="insp-btns" style="margin-top:6px"><button class="insp-btn warn" id="btnOpenWaste">${vt.icon('compass')} 派遣废土探险</button><button class="insp-btn" id="btnOpenForecourt">${vt.icon('truck')} 空地协同</button><button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button>${upCost ? `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>${vt.icon('arrowUp')} 升级 (${upCost})</button>` : ''}</div>`;
+      html += `<div class="insp-btns" style="margin-top:6px"><button class="insp-btn warn" id="btnOpenWaste">${vt.icon('compass')} 派遣废土探险</button><button class="insp-btn" id="btnOpenForecourt">${vt.icon('truck')} 空地协同</button></div>`;
     } else {
-      const upCost = coreRules.getRoomUpgradeCost(room);
       html += `<div class="insp-stats">
         <div class="insp-stat">功耗<b>${renderDrainChip('power', pDrain)}</b></div>
         ${wDrain > 0 ? `<div class="insp-stat">水耗<b>${renderDrainChip('water', wDrain)}</b></div>` : ''}
@@ -8116,7 +8229,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           <button class="insp-btn" id="btnOpenBtcPop">${vt.icon('coinBtc')} BTC 交易所</button>
         </div>`;
       }
-      html += `<div class="insp-btns"><button class="insp-btn warn" id="btnInspElev3D">${vt.icon('cube')} 3D 检视</button>${canBreaker ? `<button class="insp-btn ${room.manualOff ? '' : 'danger'}" id="btnInspBreaker">${vt.icon('bolt')} ${room.manualOff ? '合闸供电' : '拉闸断电'}</button>` : ''}${upCost ? `<button class="insp-btn" id="btnInspUpgrade" ${state.caps < upCost ? 'disabled' : ''}>${vt.icon('arrowUp')} 升级 (${upCost})</button>` : ''}<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
+      html += `<div class="insp-foot-row${canBreaker ? '' : ' single'}">${canBreaker ? `<button class="insp-btn ${room.manualOff ? '' : 'danger'}" id="btnInspBreaker">${vt.icon('bolt')} ${room.manualOff ? '合闸供电' : '拉闸断电'}</button>` : ''}<button class="insp-btn danger" id="btnInspDestroy">拆除</button></div>`;
     }
 
     body.innerHTML = html; panel.classList.add('show');
@@ -8266,17 +8379,22 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       const spHtml = ['S', 'P', 'E', 'C', 'I', 'A'].map(k => `<span class="dw-sp-cell">${k}<b>${effStat(d, k)}</b></span>`).join('');
       const cls = `dw-card${d.legend ? ' is-legend' : ''}${d.status === 'door' ? ' is-door' : ''}${d.status === 'wasteland' ? ' is-out' : ''}`;
       return `<div class="${cls}" data-dwcard="${d.id}">
-        <div class="dw-card-top">
-          <span class="dw-name" style="color:${d.legend ? '#facc15' : (d.gender === 'M' ? '#93c5fd' : '#f9a8d4')}">${d.legend ? '★' : (d.gender === 'M' ? '♂' : '♀')} ${d.name}<span class="dw-lv">Lv.${d.level}</span></span>
-          <span class="dw-loc-badge">${loc}${schedTag}</span>
+        <div class="dw-card-main">
+          ${renderDwellerMiniAvatar(d)}
+          <div class="dw-card-info">
+            <div class="dw-card-top">
+              <span class="dw-name" style="color:${d.legend ? '#facc15' : (d.gender === 'M' ? '#93c5fd' : '#f9a8d4')}">${d.legend ? '★' : (d.gender === 'M' ? '♂' : '♀')} ${d.name}<span class="dw-lv">Lv.${d.level}</span></span>
+              <span class="dw-loc-badge">${loc}${schedTag}</span>
+            </div>
+            <div class="dw-hp-row">
+              <div class="dw-hp-track"><div class="dw-hp-fill${hpPct < 45 ? ' low' : ''}" style="width:${hpPct}%"></div></div>
+              <span>${Math.round(d.hp)}/${d.maxHp}</span>
+              ${(d.missedMeals || 0) >= 2 ? `<b style="color:#f87171">饿${d.missedMeals}</b>` : ''}
+            </div>
+            <div class="dw-special-strip">${spHtml}</div>
+            <div class="dw-gear-line">${vt.gear('weapon', w.id)} ${w.name} · ${vt.gear('outfit', o.id)} ${o.name}</div>
+          </div>
         </div>
-        <div class="dw-hp-row">
-          <div class="dw-hp-track"><div class="dw-hp-fill${hpPct < 45 ? ' low' : ''}" style="width:${hpPct}%"></div></div>
-          <span>${Math.round(d.hp)}/${d.maxHp}</span>
-          ${(d.missedMeals || 0) >= 2 ? `<b style="color:#f87171">饿${d.missedMeals}</b>` : ''}
-        </div>
-        <div class="dw-special-strip">${spHtml}</div>
-        <div class="dw-gear-line">${vt.gear('weapon', w.id)} ${w.name} · ${vt.gear('outfit', o.id)} ${o.name}</div>
         <div class="dw-actions">
           ${d.status === 'door' ? `<button type="button" class="insp-btn" data-act="accept" data-did="${d.id}">接收</button>` : ''}
           ${d.status === 'vault' ? `<button type="button" class="insp-btn warn" data-act="gear" data-did="${d.id}">档案/装备</button>` : ''}

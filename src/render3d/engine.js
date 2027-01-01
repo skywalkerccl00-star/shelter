@@ -913,27 +913,34 @@ export function createVault3DEngine(THREE, deps) {
     const isManual = powerState === 'manualOff';
     const isAutoOff = powerState === 'autoOff';
     const rw = (room.width || 1) * unitW;
-    const { h, yMid } = roomCellBounds3D(room.row);
-    const cx = (room.col + (room.width || 1) * 0.5 - COLS * 0.5) * unitW;
+    const { h } = roomCellBounds3D(room.row);
     if (!elev3d._blackoutMatShed) {
       elev3d._blackoutMatShed = new THREE.MeshBasicMaterial({
-        color: 0x09040a,
+        color: 0x100509,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.38,
         depthWrite: false,
       });
     }
     if (!elev3d._blackoutMatManual) {
       elev3d._blackoutMatManual = new THREE.MeshBasicMaterial({
-        color: 0x04070d,
+        color: 0x060a12,
         transparent: true,
-        opacity: 0.58,
+        opacity: 0.44,
         depthWrite: false,
       });
     }
     if (!elev3d._blackoutMatAuto) {
       elev3d._blackoutMatAuto = new THREE.MeshBasicMaterial({
-        color: 0x050914,
+        color: 0x0b1526,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+      });
+    }
+    if (!elev3d._sleepStripMat) {
+      elev3d._sleepStripMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
         transparent: true,
         opacity: 0.34,
         depthWrite: false,
@@ -943,34 +950,51 @@ export function createVault3DEngine(THREE, deps) {
       elev3d._emergMatRed = new THREE.MeshBasicMaterial({
         color: 0xef4444,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.88,
+        depthWrite: false,
       });
     }
     if (!elev3d._emergMatAmber) {
       elev3d._emergMatAmber = new THREE.MeshBasicMaterial({
         color: 0xf59e0b,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.84,
+        depthWrite: false,
       });
     }
-    const zFront = unitD * 0.47;
-    const dimGeo = getSharedPlaneGeo(THREE, elev3d, Math.max(0.5, rw - 0.14), Math.max(0.5, h - 0.12));
+    // Note: built.obj is already positioned at (cx, yMid, 0), so use local coordinates!
+    const zFront = unitD * 0.5 - 0.015;
+    const innerW = Math.max(0.5, rw - 0.06);
+    const innerH = Math.max(0.5, h - 0.20);
+    const innerY = 0.02; // matches floorTop (+0.12) .. ceilBot (-0.08) midpoint
+    const dimGeo = getSharedPlaneGeo(THREE, elev3d, innerW, innerH);
     const dimMat = isAutoOff
       ? elev3d._blackoutMatAuto
       : (isManual ? elev3d._blackoutMatManual : elev3d._blackoutMatShed);
     const dimMesh = new THREE.Mesh(dimGeo, dimMat);
-    dimMesh.position.set(cx, yMid, zFront);
+    dimMesh.position.set(0, innerY, zFront);
     dimMesh.renderOrder = 6;
     dimMesh.matrixAutoUpdate = false;
     dimMesh.updateMatrix();
     built.obj.add(dimMesh);
 
-    if (isAutoOff) return; // Calm sleep dimming without emergency alarm bar
+    if (isAutoOff) {
+      // Subtle calm slate-blue sleep strip at top edge (non-blinking) to distinguish autoOff
+      const sleepW = Math.min(Math.max(0.7, rw * 0.44), rw - 0.5);
+      const sleepGeo = getSharedBoxGeo(THREE, elev3d, sleepW, 0.045, 0.03);
+      const sleepMesh = new THREE.Mesh(sleepGeo, elev3d._sleepStripMat);
+      sleepMesh.position.set(0, h * 0.5 - 0.14, zFront + 0.01);
+      sleepMesh.renderOrder = 7;
+      sleepMesh.matrixAutoUpdate = false;
+      sleepMesh.updateMatrix();
+      built.obj.add(sleepMesh);
+      return;
+    }
 
-    const barW = Math.min(Math.max(0.8, rw * 0.58), rw - 0.4);
-    const barGeo = getSharedBoxGeo(THREE, elev3d, barW, 0.085, 0.08);
+    const barW = Math.min(Math.max(0.8, rw * 0.54), rw - 0.45);
+    const barGeo = getSharedBoxGeo(THREE, elev3d, barW, 0.075, 0.06);
     const barMesh = new THREE.Mesh(barGeo, isManual ? elev3d._emergMatAmber : elev3d._emergMatRed);
-    barMesh.position.set(cx, yMid + h * 0.5 - 0.24, zFront + 0.03);
+    barMesh.position.set(0, h * 0.5 - 0.18, zFront + 0.02);
     barMesh.renderOrder = 7;
     built.obj.add(barMesh);
     built.anims.push({
@@ -978,9 +1002,6 @@ export function createVault3DEngine(THREE, deps) {
       mesh: barMesh,
       phase: (room.id || 0) * 1.37,
       isManual,
-      _cx: cx,
-      _cy: yMid,
-      _halfW: rw * 0.5,
     });
   }
 
@@ -1248,6 +1269,10 @@ export function createVault3DEngine(THREE, deps) {
           const wave = Math.sin(t * 5.8 + (a.phase || 0));
           const glitch = Math.sin(t * 17.3 + (a.phase || 0)) > 0.72;
           a.mesh.visible = wave > -0.35 || glitch;
+        }
+      } else if (a.type === 'beaconBreath') {
+        if (a.mat) {
+          a.mat.emissiveIntensity = (a.base ?? 0.42) + (a.amp ?? 0.34) * (0.5 + 0.5 * Math.sin(t * (a.spd || 2.0) + (a.phase || 0)));
         }
       }
     }

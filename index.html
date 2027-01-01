@@ -257,7 +257,10 @@
     <div id="inspector">
       <div class="insp-head">
         <div class="insp-title" id="inspTitle">房间</div>
-        <button class="insp-close" id="btnCloseInsp">×</button>
+        <div class="insp-head-right" id="inspHeadRight">
+          <span id="inspUpgradeSlot"></span>
+          <button class="insp-close" id="btnCloseInsp" aria-label="关闭">×</button>
+        </div>
       </div>
       <div id="inspBody"></div>
     </div>
@@ -435,13 +438,14 @@
         <button class="fps-pill-btn danger" id="fpsExitBtn">✕ 退出</button>
       </div>
     </div>
-    <div id="fpsMovePad">
-      <div></div>
-      <button class="fps-dir-btn" data-dir="f">▲</button>
-      <div></div>
-      <button class="fps-dir-btn" data-dir="l">◀</button>
-      <button class="fps-dir-btn" data-dir="b">▼</button>
-      <button class="fps-dir-btn" data-dir="r">▶</button>
+    <div id="fpsMovePad" role="application" aria-label="移动摇杆">
+      <div class="fps-joy-base">
+        <span class="fps-joy-tick up"></span>
+        <span class="fps-joy-tick down"></span>
+        <span class="fps-joy-tick left"></span>
+        <span class="fps-joy-tick right"></span>
+        <div class="fps-joy-knob" id="fpsJoyKnob"></div>
+      </div>
     </div>
     <div id="fpsElevBar" aria-label="电梯控制"></div>
     <div id="fpsRoomStrip"></div>
