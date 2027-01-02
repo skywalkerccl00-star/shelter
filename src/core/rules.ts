@@ -11,7 +11,9 @@ import {
   HARDCORE_WIDTH_DRAIN_MULT,
   HARDCORE_WIDTH_PROD_MULT,
   MEDBAY_REGEN_MULT,
+  MOTION_LIGHT_CONFIG,
   NO_STIMPAK_HP_RATIO,
+  OPS_MAINT_CONFIG,
   STIMPAK_HEAL_RATIO,
   OFFLINE_MAX_SEC,
   OFFLINE_MIN_SEC,
@@ -2448,6 +2450,189 @@ export function getControlPanelQuickActionState(state: GameState): ControlPanelQ
     idleCount: idleDwellers.length,
   };
 }
+
+/**
+ * PRD8-13: Pure visual motion-sensor lighting step (does NOT alter power drain).
+ * Rooms turn ON immediately when occupied or exempted (incident / FPS room / selected room).
+ * Empty non-exempt rooms dim smoothly after `offDelaySec` (default 5.0s).
+ */
+export function stepRoomMotionLight(
+  room: RoomState | null | undefined,
+  occupiedNow: boolean,
+  isExempt: boolean,
+  dtSec: number,
+  isPowered = true,
+): { lightOn: boolean; lightLevel: number; lightOffTimer: number } {
+  if (!room) return { lightOn: true, lightLevel: 1, lightOffTimer: 0 };
+  if (typeof room.lightOn !== 'boolean') room.lightOn = true;
+  if (typeof room.lightOffTimer !== 'number' || !Number.isFinite(room.lightOffTimer)) room.lightOffTimer = 0;
+  if (typeof room.lightLevel !== 'number' || !Number.isFinite(room.lightLevel)) room.lightLevel = room.lightOn ? 1 : 0;
+
+  if (!isPowered) {
+    // Unpowered rooms keep their blackout visuals and never mistakenly illuminate
+    room.lightOn = false;
+    room.lightOffTimer = MOTION_LIGHT_CONFIG.offDelaySec;
+    room.lightLevel = 0;
+    return { lightOn: false, lightLevel: 0, lightOffTimer: room.lightOffTimer };
+  }
+
+  const dt = Math.max(0, dtSec);
+  if (occupiedNow || isExempt) {
+    room.lightOn = true;
+    room.lightOffTimer = 0;
+  } else {
+    room.lightOffTimer = Math.min(MOTION_LIGHT_CONFIG.offDelaySec, room.lightOffTimer + dt);
+    if (room.lightOffTimer >= MOTION_LIGHT_CONFIG.offDelaySec) {
+      room.lightOn = false;
+    }
+  }
+
+  const target = room.lightOn ? 1 : 0;
+  const fadeRate = dt / Math.max(0.05, MOTION_LIGHT_CONFIG.fadeSec);
+  if (room.lightLevel < target) {
+    room.lightLevel = Math.min(target, room.lightLevel + fadeRate);
+  } else if (room.lightLevel > target) {
+    room.lightLevel = Math.max(target, room.lightLevel - fadeRate);
+  }
+  return { lightOn: room.lightOn, lightLevel: room.lightLevel, lightOffTimer: room.lightOffTimer };
+}
+
+/**
+ * PRD8-14: Independent equipment aging efficiency multiplier (distinct from post-incident `damaged`).
+ */
+export function getRoomAgingEfficiencyMult(
+  room: Pick<RoomState, 'aged'> | null | undefined,
+): number {
+  return room?.aged ? OPS_MAINT_CONFIG.agedEffMult : 1.0;
+}
+
+/**
+ * PRD8-14: Professional repair-center worker progression on an aged room.
+ */
+export function stepRoomAgingMaintenance(
+  room: RoomState | null | undefined,
+  workers: readonly DwellerState[],
+  dtSec: number,
+  repairRoomLevel = 1,
+): { completed: boolean; prog: number } {
+  if (!room || !room.aged) return { completed: false, prog: 0 };
+  if (typeof room.agedProg !== 'number' || !Number.isFinite(room.agedProg)) room.agedProg = 0;
+  if (!workers.length || dtSec <= 0) return { completed: false, prog: room.agedProg };
+  const statSum = workers.reduce((s, d) => s + effStat(d, 'S') + effStat(d, 'I') * 0.5, 0);
+  const lvMult = 1 + Math.max(0, repairRoomLevel - 1) * 0.35;
+  const rate = (OPS_MAINT_CONFIG.agedRepairBasePerSec + statSum * OPS_MAINT_CONFIG.agedRepairPerStatSec) * lvMult;
+  room.agedProg = Math.min(100, room.agedProg + rate * dtSec);
+  if (room.agedProg >= 100 - 0.01) {
+    room.aged = false;
+    room.agedProg = 0;
+    room.manualMaintCd = 0;
+    return { completed: true, prog: 0 };
+  }
+  return { completed: false, prog: room.agedProg };
+}
+
+/**
+ * PRD8-14: Free slower manual maintenance fallback when no Repair Center is built.
+ */
+export function applyManualMaintainStep(
+  room: RoomState | null | undefined,
+): { ok: boolean; completed: boolean; prog: number; cooldownSec: number } {
+  if (!room || !room.aged) {
+    return { ok: false, completed: false, prog: 0, cooldownSec: 0 };
+  }
+  if ((room.manualMaintCd || 0) > 0.01) {
+    return { ok: false, completed: false, prog: room.agedProg || 0, cooldownSec: room.manualMaintCd || 0 };
+  }
+  const nextProg = Math.min(100, (room.agedProg || 0) + OPS_MAINT_CONFIG.manualMaintStepProg);
+  room.agedProg = nextProg;
+  if (nextProg >= 100) {
+    room.aged = false;
+    room.agedProg = 0;
+    room.manualMaintCd = 0;
+    return { ok: true, completed: true, prog: 0, cooldownSec: 0 };
+  }
+  room.manualMaintCd = OPS_MAINT_CONFIG.manualMaintCooldownSec;
+  return { ok: true, completed: false, prog: nextProg, cooldownSec: room.manualMaintCd };
+}
+
+/**
+ * PRD8-14: Comfort/happiness penalty when a room accumulates >= 2 household trash units.
+ */
+export function getRoomTrashHappinessPenalty(
+  room: Pick<RoomState, 'trashCount'> | null | undefined,
+): number {
+  const cnt = Math.max(0, Math.floor(room?.trashCount || 0));
+  return cnt >= OPS_MAINT_CONFIG.trashHappyPenaltyThreshold ? OPS_MAINT_CONFIG.trashHappyPenalty : 0;
+}
+
+/**
+ * PRD8-14: Free slower manual trash cleanup fallback (1 unit per click, lower scrap yield).
+ */
+export function applyManualCleanTrashStep(
+  state: GameState,
+  room: RoomState | null | undefined,
+): { ok: boolean; remaining: number; scrapGained: number; cooldownSec: number } {
+  if (!room) return { ok: false, remaining: 0, scrapGained: 0, cooldownSec: 0 };
+  const cur = Math.max(0, Math.floor(room.trashCount || 0));
+  if (cur <= 0) {
+    room.trashCount = 0;
+    return { ok: false, remaining: 0, scrapGained: 0, cooldownSec: 0 };
+  }
+  if ((room.manualCleanCd || 0) > 0.01) {
+    return { ok: false, remaining: cur, scrapGained: 0, cooldownSec: room.manualCleanCd || 0 };
+  }
+  room.trashCount = cur - 1;
+  room.manualCleanCd = room.trashCount > 0 ? OPS_MAINT_CONFIG.manualCleanCooldownSec : 0;
+  const mat = ensureMaterials(state);
+  const maxM = getMaxMaterials(state);
+  const gain = Math.round(OPS_MAINT_CONFIG.scrapPerTrash * OPS_MAINT_CONFIG.manualCleanScrapMult * 10) / 10;
+  mat.wasteScrap = Math.min(maxM.wasteScrap, (mat.wasteScrap || 0) + gain);
+  return { ok: true, remaining: room.trashCount, scrapGained: gain, cooldownSec: room.manualCleanCd };
+}
+
+/**
+ * PRD8-14: Clear all trash in a room (used by Recycling Station workers for full scrap yield).
+ */
+export function clearRoomTrashByCrew(
+  state: GameState,
+  room: RoomState | null | undefined,
+): { clearedUnits: number; scrapGained: number } {
+  if (!room) return { clearedUnits: 0, scrapGained: 0 };
+  const units = Math.max(0, Math.min(OPS_MAINT_CONFIG.maxTrashPerRoom, Math.floor(room.trashCount || 0)));
+  if (units <= 0) return { clearedUnits: 0, scrapGained: 0 };
+  room.trashCount = 0;
+  room.manualCleanCd = 0;
+  const mat = ensureMaterials(state);
+  const maxM = getMaxMaterials(state);
+  const gain = Math.round(units * OPS_MAINT_CONFIG.scrapPerTrash * 10) / 10;
+  mat.wasteScrap = Math.min(maxM.wasteScrap, (mat.wasteScrap || 0) + gain);
+  return { clearedUnits: units, scrapGained: gain };
+}
+
+/**
+ * Helper to select rooms needing repair-center dispatch: post-incident `damaged` first, then `aged`.
+ */
+export function pickNextMaintenanceRoomId(rooms: readonly RoomState[]): number | null {
+  const dmg = rooms.find(r => r.damaged && !r.incident && r.type !== 'elevator');
+  if (dmg) return dmg.id;
+  const aged = rooms.find(r => r.aged && !r.incident && r.type !== 'elevator');
+  return aged ? aged.id : null;
+}
+
+/**
+ * Helper to select the dirtiest non-incident room for recycling-center cleanup dispatch.
+ */
+export function pickNextCleanupRoomId(rooms: readonly RoomState[]): number | null {
+  let best: RoomState | null = null;
+  for (const r of rooms) {
+    if (r.incident || r.type === 'elevator') continue;
+    const cnt = Math.max(0, Math.floor(r.trashCount || 0));
+    if (cnt <= 0) continue;
+    if (!best || cnt > (best.trashCount || 0)) best = r;
+  }
+  return best ? best.id : null;
+}
+
 
 
 

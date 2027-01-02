@@ -169,6 +169,13 @@ export function migrateSaveState(rawState: unknown, fromVersion: number): GameSt
     if (typeof r.maxHp !== 'number' || !Number.isFinite(r.maxHp) || r.maxHp <= 0) r.maxHp = 100;
     if (typeof r.hp !== 'number' || !Number.isFinite(r.hp)) r.hp = r.maxHp;
     if (typeof r.damaged !== 'boolean') r.damaged = r.hp < r.maxHp;
+    if (typeof r.aged !== 'boolean') r.aged = false;
+    if (typeof r.agedProg !== 'number' || !Number.isFinite(r.agedProg)) r.agedProg = 0;
+    if (typeof r.trashCount !== 'number' || !Number.isFinite(r.trashCount)) r.trashCount = 0;
+    r.trashCount = Math.max(0, Math.min(3, Math.floor(r.trashCount)));
+    if (typeof r.lightOn !== 'boolean') r.lightOn = true;
+    if (typeof r.lightOffTimer !== 'number' || !Number.isFinite(r.lightOffTimer)) r.lightOffTimer = 0;
+    if (typeof r.lightLevel !== 'number' || !Number.isFinite(r.lightLevel)) r.lightLevel = r.lightOn ? 1 : 0;
     if (r.type === 'emergency' && !r.mode) r.mode = 'patrol';
     if (r.type === 'repair' && !r.mode) r.mode = 'routine';
     if (r.type === 'hvac' && !r.mode) r.mode = 'standby';

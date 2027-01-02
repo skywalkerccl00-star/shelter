@@ -161,6 +161,17 @@ export interface RoomState {
   hp?: number;
   maxHp?: number;
   damaged?: boolean;
+  /** PRD8-14: Equipment aging (distinct from post-incident damaged) */
+  aged?: boolean;
+  agedProg?: number;
+  manualMaintCd?: number;
+  /** PRD8-14: Household trash level (0..3) */
+  trashCount?: number;
+  manualCleanCd?: number;
+  /** PRD8-13: Motion-sensor visual lighting state */
+  lightOn?: boolean;
+  lightOffTimer?: number;
+  lightLevel?: number;
   hvacOverride?: 'auto' | 'heating' | 'cooling';
   [key: string]: unknown;
 }

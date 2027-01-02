@@ -199,6 +199,22 @@
     font-size: 11px; color: #fde68a;
   }
   .insp-dmg-banner .insp-btn { flex: 0 0 auto; padding: 4px 8px; font-size: 11px; }
+  .insp-aged-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 8px; margin-bottom: 8px; border-radius: 6px;
+    border: 1px solid rgba(254, 240, 138, 0.52);
+    background: rgba(113, 63, 18, 0.24);
+    font-size: 11px; color: #fef9c3;
+  }
+  .insp-aged-banner .insp-btn { flex: 0 0 auto; padding: 4px 8px; font-size: 11px; }
+  .insp-trash-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 8px; margin-bottom: 8px; border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    background: rgba(30, 41, 59, 0.52);
+    font-size: 11px; color: #e2e8f0;
+  }
+  .insp-trash-banner .insp-btn { flex: 0 0 auto; padding: 4px 8px; font-size: 11px; }
 
   .top-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .icon-btn {

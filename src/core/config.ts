@@ -515,3 +515,30 @@ export const CARAVAN_ESCORT_CONFIG = {
   failStayPenaltySec: 18,
 } as const;
 
+export const MOTION_LIGHT_CONFIG = {
+  offDelaySec: 5.0,
+  fadeSec: 0.25,
+  standbyDimOpacity2D: 0.30,
+  standbyDimOpacity3D: 0.28,
+} as const;
+
+export const OPS_MAINT_CONFIG = {
+  agedEffMult: 0.80,
+  maxConcurrentAged: 2,
+  agedSpawnChancePerRoomSec: 0.0022,
+  agedSpawnChanceNoCenterMult: 0.45,
+  agedRepairBasePerSec: 14,
+  agedRepairPerStatSec: 1.8,
+  manualMaintStepProg: 35,
+  manualMaintCooldownSec: 1.2,
+  maxTrashPerRoom: 3,
+  maxTrashRooms: 3,
+  trashSpawnChancePerOccupiedSec: 0.0032,
+  trashSpawnChanceNoCenterMult: 0.5,
+  trashHappyPenaltyThreshold: 2,
+  trashHappyPenalty: 4,
+  scrapPerTrash: 1.5,
+  manualCleanScrapMult: 0.6,
+  manualCleanCooldownSec: 0.8,
+  cleanupSecPerUnit: 1.6,
+} as const;

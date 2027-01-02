@@ -350,6 +350,9 @@ export function createVault3DEngine(THREE, deps) {
 
     if (elev3d.mats) Object.values(elev3d.mats).forEach(collect);
     if (elev3d.occMat) protectedMats.add(elev3d.occMat);
+    for (const mk of ['_blackoutMatShed', '_blackoutMatManual', '_blackoutMatAuto', '_sleepStripMat', '_emergMatRed', '_emergMatAmber', '_agedStripMat', '_trashBagMat', '_trashBoxMat']) {
+      if (elev3d[mk]) protectedMats.add(elev3d[mk]);
+    }
     for (const k of Object.keys(elev3d)) {
       if (!/Tex$/i.test(k)) continue;
       const pack = elev3d[k];
@@ -777,6 +780,7 @@ export function createVault3DEngine(THREE, deps) {
           distance: node.distance || 10,
           decay: typeof node.decay === 'number' ? node.decay : 1,
           isCab,
+          roomId: entry.roomMeta?.id ?? null,
         });
         rawLights.push(node);
         return;
@@ -832,6 +836,14 @@ export function createVault3DEngine(THREE, deps) {
     const bestDist = [Infinity, Infinity, Infinity, Infinity];
     for (let i = 0; i < list.length; i++) {
       const desc = list[i];
+      let roomLightLvl = 1;
+      if (desc.roomId != null && typeof getRoomById === 'function') {
+        const rm = getRoomById(desc.roomId);
+        if (rm && typeof rm.lightLevel === 'number') {
+          roomLightLvl = Math.max(0, Math.min(1, rm.lightLevel));
+        }
+      }
+      if (roomLightLvl < 0.04) continue;
       const wx = desc.x * sx;
       const wy = desc.isCab ? (cabY + desc.y) : desc.y;
       const wz = desc.z;
@@ -872,10 +884,17 @@ export function createVault3DEngine(THREE, deps) {
         continue;
       }
       const desc = list[idx];
+      let roomLightLvl = 1;
+      if (desc.roomId != null && typeof getRoomById === 'function') {
+        const rm = getRoomById(desc.roomId);
+        if (rm && typeof rm.lightLevel === 'number') {
+          roomLightLvl = Math.max(0, Math.min(1, rm.lightLevel));
+        }
+      }
       const wy = desc.isCab ? (cabY + desc.y) : desc.y;
       pl.position.set(desc.x * sx, wy, desc.z);
       if (pl.color.getHex() !== desc.color) pl.color.setHex(desc.color);
-      pl.intensity = desc.intensity;
+      pl.intensity = desc.intensity * roomLightLvl;
       pl.distance = desc.distance;
       pl.decay = desc.decay;
     }
@@ -1013,6 +1032,122 @@ export function createVault3DEngine(THREE, deps) {
     });
   }
 
+  function attachRoomDynamicOverlays3D(built, room, unitW, unitD) {
+    if (!room || room.type === 'elevator') return;
+    const rw = (room.width || 1) * unitW;
+    const { h } = roomCellBounds3D(room.row);
+    const zFront = unitD * 0.5 - 0.022;
+    const innerW = Math.max(0.5, rw - 0.08);
+    const innerH = Math.max(0.5, h - 0.22);
+
+    // 1. Calm standby motion-sensor dim overlay (distinct from blackout warnings)
+    const sensorMat = new THREE.MeshBasicMaterial({
+      color: 0x09111e,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const sensorGeo = getSharedPlaneGeo(THREE, elev3d, innerW, innerH);
+    const sensorDimMesh = new THREE.Mesh(sensorGeo, sensorMat);
+    sensorDimMesh.position.set(0, 0.02, zFront);
+    sensorDimMesh.renderOrder = 5;
+    sensorDimMesh.visible = false;
+    sensorDimMesh.matrixAutoUpdate = false;
+    sensorDimMesh.updateMatrix();
+    built.obj.add(sensorDimMesh);
+
+    // 2. Pale-yellow calm aging strip (distinct from flashing orange/red damaged)
+    if (!elev3d._agedStripMat) {
+      elev3d._agedStripMat = new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+    }
+    const stripW = Math.min(0.65, rw * 0.26);
+    const agedGeo = getSharedBoxGeo(THREE, elev3d, stripW, 0.055, 0.035);
+    const agedStripMesh = new THREE.Mesh(agedGeo, elev3d._agedStripMat);
+    agedStripMesh.position.set(-rw * 0.5 + stripW * 0.5 + 0.16, h * 0.5 - 0.14, zFront + 0.014);
+    agedStripMesh.renderOrder = 7;
+    agedStripMesh.visible = false;
+    agedStripMesh.matrixAutoUpdate = false;
+    agedStripMesh.updateMatrix();
+    built.obj.add(agedStripMesh);
+
+    // 3. Household trash floor props (1..3 small bags/boxes)
+    if (!elev3d._trashBagMat) {
+      elev3d._trashBagMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.05 });
+    }
+    if (!elev3d._trashBoxMat) {
+      elev3d._trashBoxMat = new THREE.MeshStandardMaterial({ color: 0xb48a5a, roughness: 0.9, metalness: 0.0 });
+    }
+    const bagGeo = getSharedBoxGeo(THREE, elev3d, 0.24, 0.20, 0.22);
+    const boxGeo = getSharedBoxGeo(THREE, elev3d, 0.28, 0.18, 0.22);
+    const baseY = -h * 0.5 + 0.22;
+    const offsets = [
+      { x: -rw * 0.32, z: unitD * 0.22, box: false, rotY: 0.3 },
+      { x: -rw * 0.32 + 0.28, z: unitD * 0.26, box: true, rotY: -0.25 },
+      { x: rw * 0.30, z: unitD * 0.22, box: false, rotY: -0.4 },
+    ];
+    const trashMeshes = offsets.map(cfg => {
+      const m = new THREE.Mesh(cfg.box ? boxGeo : bagGeo, cfg.box ? elev3d._trashBoxMat : elev3d._trashBagMat);
+      m.position.set(cfg.x, baseY, cfg.z);
+      m.rotation.y = cfg.rotY;
+      m.visible = false;
+      m.castShadow = false;
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      m.updateMatrix();
+      built.obj.add(m);
+      return m;
+    });
+
+    built.dynOverlay = {
+      sensorDimMesh,
+      sensorMat,
+      agedStripMesh,
+      trashMeshes,
+    };
+  }
+
+  function syncVault3DRoomStates() {
+    if (!elev3dReady()) return;
+    for (const [id, entry] of elev3d.roomEntries) {
+      const dyn = entry?.dynOverlay;
+      if (!dyn) continue;
+      const room = typeof getRoomById === 'function' ? getRoomById(id) : null;
+      if (!room) continue;
+
+      const pwrState = checkRoomPowerStatus(room);
+      const isPowered = pwrState === 'on' || room.type === 'power' || room.type === 'door';
+      const hasIncident = Boolean(room.incident);
+      const lightLvl = (typeof room.lightLevel === 'number' && Number.isFinite(room.lightLevel))
+        ? Math.max(0, Math.min(1, room.lightLevel))
+        : 1;
+
+      // Soft sensor-off dim only for powered, non-incident rooms
+      const dimAmt = (isPowered && !hasIncident && lightLvl < 0.98) ? (1 - lightLvl) * 0.28 : 0;
+      if (dimAmt > 0.006) {
+        dyn.sensorDimMesh.visible = true;
+        if (Math.abs(dyn.sensorMat.opacity - dimAmt) > 0.004) {
+          dyn.sensorMat.opacity = dimAmt;
+        }
+      } else {
+        dyn.sensorDimMesh.visible = false;
+      }
+
+      // Aging bar (only when aged and NOT post-incident damaged or active incident)
+      dyn.agedStripMesh.visible = Boolean(room.aged && !room.damaged && !hasIncident);
+
+      // Floor trash bags/boxes (0..3)
+      const cnt = Math.max(0, Math.min(3, Math.floor(room.trashCount || 0)));
+      for (let i = 0; i < dyn.trashMeshes.length; i++) {
+        dyn.trashMeshes[i].visible = i < cnt;
+      }
+    }
+  }
+
   function isFastTopologyUnchanged(rooms) {
     const prev = elev3d._fastRoomState;
     if (!Array.isArray(prev) || prev.length !== rooms.length) return false;
@@ -1124,6 +1259,7 @@ export function createVault3DEngine(THREE, deps) {
       if (pwrState !== 'on' && room.type !== 'power' && room.type !== 'door') {
         attachRoomBlackoutOverlay3D(built, room, UNIT_W, UNIT_D, pwrState);
       }
+      attachRoomDynamicOverlays3D(built, room, UNIT_W, UNIT_D);
       rg.add(built.obj);
       extractAndOptimizeSubtree(built, 0.42);
       elev3d.roomEntries.set(room.id, built);
@@ -1217,6 +1353,7 @@ export function createVault3DEngine(THREE, deps) {
     elev3d.lastRenderT = nowMs;
     const t = nowMs * 0.001;
     const sx = elev3d._roomsScaleX || 1;
+    syncVault3DRoomStates();
 
     // Live room machinery animations (frustum-culled in inline view)
     const doorOpenVal = Math.max(

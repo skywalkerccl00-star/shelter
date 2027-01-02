@@ -65,6 +65,8 @@ import {
   BASE_HP_REGEN_PER_SEC,
   STIMPAK_COOLDOWN_SEC,
   VAULT_TEMP_CONFIG,
+  MOTION_LIGHT_CONFIG,
+  OPS_MAINT_CONFIG,
   BUILD_CATEGORIES,
   ZOMBIE_VARIANTS,
 } from "../core/config";
@@ -626,6 +628,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       r.maxHp = (typeof r.maxHp === 'number' && r.maxHp > 0) ? r.maxHp : 100;
       r.hp = (typeof r.hp === 'number' && Number.isFinite(r.hp)) ? r.hp : r.maxHp;
       r.damaged = typeof r.damaged === 'boolean' ? r.damaged : (r.hp < r.maxHp);
+      if (typeof r.aged !== 'boolean') r.aged = false;
+      if (typeof r.agedProg !== 'number' || !Number.isFinite(r.agedProg)) r.agedProg = 0;
+      if (typeof r.trashCount !== 'number' || !Number.isFinite(r.trashCount)) r.trashCount = 0;
+      r.trashCount = Math.max(0, Math.min(OPS_MAINT_CONFIG.maxTrashPerRoom, Math.floor(r.trashCount)));
+      if (typeof r.lightOn !== 'boolean') r.lightOn = true;
+      if (typeof r.lightOffTimer !== 'number' || !Number.isFinite(r.lightOffTimer)) r.lightOffTimer = 0;
+      if (typeof r.lightLevel !== 'number' || !Number.isFinite(r.lightLevel)) r.lightLevel = r.lightOn ? 1 : 0;
       if (r.type === 'bathhouse' && typeof r.hygiene !== 'number') r.hygiene = 100;
       if (r.type === 'farm' && typeof r.wilted !== 'boolean') r.wilted = false;
       if (r.type === 'farm' && !r.mode) r.mode = 'growing';
@@ -722,7 +731,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     } else if (room.type === 'repair' && Array.isArray(state?.dwellers)) {
       const hasHomeRepairer = state.dwellers.some(d => d.status === 'vault' && d.homeRoomId === room.id && !d.downed && !d.detained);
       const travelingOut = state.dwellers.some(d => d.status === 'vault' && d.homeRoomId === room.id && d.travelState?.reason === 'repair');
-      activeDispatch = travelingOut || (hasHomeRepairer && state.rooms.some(x => x.damaged && !x.incident));
+      activeDispatch = travelingOut || (hasHomeRepairer && state.rooms.some(x => (x.damaged || x.aged) && !x.incident));
     }
     return {
       activeWorkers,
@@ -841,9 +850,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ? DW_CONSUMPTION.waterLowProdMult
       : 1;
     const dmgMult = coreRules.getRoomDamageEfficiencyMult(room);
+    const agedMult = coreRules.getRoomAgingEfficiencyMult(room);
     const tempMult = coreRules.getVaultTempStatus(coreRules.ensureVaultTempState(state)).prodMult;
     // Match active-room workers (excludes traveling & detained dwellers)
-    return coreRules.getRoomProductionRate(room, workers, { routineMult, extraMult: waterPenalty * dmgMult * tempMult });
+    return coreRules.getRoomProductionRate(room, workers, { routineMult, extraMult: waterPenalty * dmgMult * agedMult * tempMult });
   }
 
   function getRoomProdPerHourLive(room) {
@@ -865,8 +875,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ? DW_CONSUMPTION.waterLowProdMult
       : 1;
     const dmgMult = coreRules.getRoomDamageEfficiencyMult(room);
+    const agedMult = coreRules.getRoomAgingEfficiencyMult(room);
     const tempMult = coreRules.getVaultTempStatus(coreRules.ensureVaultTempState(state)).prodMult;
-    let ph = coreRules.getRoomProdPerHour(room, workers, { routineMult, extraMult: waterPenalty * dmgMult * tempMult });
+    let ph = coreRules.getRoomProdPerHour(room, workers, { routineMult, extraMult: waterPenalty * dmgMult * agedMult * tempMult });
     if (room.type === 'diner' && (coreRules.ensureMaterials(state).rawFood || 0) <= 0.01) {
       ph *= EXPANSION_CONFIG.dinerNoRawFoodMult;
     }
@@ -3815,12 +3826,14 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       }
     }
 
-    // PRD7-08 / PRD8-02 / PRD8-12: Repair Center auto-dispatch, sparks & progress floaters
+    // PRD7-08 / PRD8-02 / PRD8-12 / PRD8-14: Repair Center auto-dispatch (damaged first, then aged)
     const damagedRooms = state.rooms.filter(rm => rm.damaged && !rm.incident);
+    const agedRooms = state.rooms.filter(rm => rm.aged && !rm.damaged && !rm.incident);
     const repairRooms = state.rooms.filter(rm => rm.type === 'repair');
+    const hasPoweredRepair = repairRooms.some(rr => isRoomPoweredNow(rr));
     const maxRepairLv = repairRooms.length ? Math.max(...repairRooms.map(rm => rm.level || 1)) : 1;
     for (const rr of repairRooms) {
-      rr.mode = damagedRooms.length > 0 ? 'dispatch' : 'routine';
+      rr.mode = (damagedRooms.length > 0 || agedRooms.length > 0) ? 'dispatch' : 'routine';
     }
     for (const dr of damagedRooms) {
       const onSiteRepWorkers = getDwellersInRoom(dr.id).filter(
@@ -3847,16 +3860,150 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         }
       }
     }
-    if (damagedRooms.length > 0 && repairRooms.some(rr => !rr.manualOff)) {
-      for (const d of state.dwellers) {
-        if (d.status !== 'vault' || d.downed || d.detained || d.medbayPatient) continue;
-        if (getRoomById(d.homeRoomId)?.type !== 'repair') continue;
-        const curRm = getRoomById(d.roomId);
-        if (curRm?.incident || d.travelState?.reason === 'manual') continue;
-        if (!curRm?.damaged && d.travelState?.reason !== 'repair' && d.scheduleActivity === 'work') {
-          startDwellerTravel(d, damagedRooms[0].id, 'repair');
-          d.say = '🔧 赶往抢修！';
-          d.sayTimer = 2.6;
+    for (const ar of agedRooms) {
+      const onSiteRepWorkers = getDwellersInRoom(ar.id).filter(
+        d => !d.downed && !d.detained && getRoomById(d.homeRoomId)?.type === 'repair',
+      );
+      if (onSiteRepWorkers.length > 0) {
+        const prevProg = ar.agedProg || 0;
+        const res = coreRules.stepRoomAgingMaintenance(ar, onSiteRepWorkers, sdt, maxRepairLv);
+        const c = roomCenterWorld(ar);
+        ar._sparkTimer = (ar._sparkTimer || 0) + sdt;
+        if (ar._sparkTimer >= 0.95) {
+          ar._sparkTimer = 0;
+          addBurst(c.x + rand(-12, 12), c.y + rand(-4, 6), '#fef08a', 5);
+          const gain = Math.max(1, Math.round((res.prog || 0) - prevProg));
+          if (!res.completed) addFloater(c.x, c.y - 14, `⚙ 维护 +${gain}%`, '#fef08a');
+        }
+        if (res.completed) {
+          addBurst(c.x, c.y, '#4ade80', 14);
+          addFloater(c.x, c.y - 16, '✨ 设备维护完成', '#4ade80');
+          onSiteRepWorkers.forEach(w => { w.say = '保养完毕！'; w.sayTimer = 2.0; });
+          sfx.collect();
+          toast(`${ROOM_TYPES[ar.type]?.name || '房间'} 设备维护完成，恢复 100% 效率！`, 'ok');
+          if (selectedRoomId === ar.id) renderInspector();
+        }
+      }
+    }
+    if ((damagedRooms.length > 0 || agedRooms.length > 0) && hasPoweredRepair) {
+      const nextTargetId = coreRules.pickNextMaintenanceRoomId(state.rooms);
+      if (nextTargetId != null) {
+        for (const d of state.dwellers) {
+          if (d.status !== 'vault' || d.downed || d.detained || d.medbayPatient) continue;
+          if (getRoomById(d.homeRoomId)?.type !== 'repair') continue;
+          const curRm = getRoomById(d.roomId);
+          if (curRm?.incident || d.travelState?.reason === 'manual') continue;
+          if (!curRm?.damaged && !curRm?.aged && d.travelState?.reason !== 'repair' && d.scheduleActivity === 'work') {
+            startDwellerTravel(d, nextTargetId, 'repair');
+            d.say = damagedRooms.length > 0 ? '🔧 赶往抢修！' : '⚙ 去维护老化设备';
+            d.sayTimer = 2.4;
+          }
+        }
+      }
+    }
+
+    // PRD8-13 & PRD8-14: Motion-sensor lighting (visual only), aging & trash spawning, Recycling cleanup dispatch
+    const recyclingRooms = state.rooms.filter(rm => rm.type === 'recycling');
+    const hasPoweredRecycling = recyclingRooms.some(rr => isRoomPoweredNow(rr));
+    const trashRooms = state.rooms.filter(rm => (rm.trashCount || 0) > 0 && !rm.incident);
+    const activeAgedCount = state.rooms.filter(rm => rm.aged).length;
+    const activeTrashRoomCount = trashRooms.length;
+    let spawnedAgedNow = 0;
+    let spawnedTrashNow = 0;
+
+    for (const rm of state.rooms) {
+      if ((rm.manualMaintCd || 0) > 0) rm.manualMaintCd = Math.max(0, rm.manualMaintCd - sdt);
+      if ((rm.manualCleanCd || 0) > 0) rm.manualCleanCd = Math.max(0, rm.manualCleanCd - sdt);
+
+      const rmX0 = layout.x0 + rm.col * layout.cellW;
+      const rmX1 = rmX0 + (rm.width || 1) * layout.cellW;
+      const rmCenterY = rm.row === 0 ? layout.groundY - layout.cellH * 0.42 : layout.groundY + (rm.row - 0.5) * layout.cellH;
+      const occupiedNow = state.dwellers.some(dw => {
+        if (dw.status !== 'vault' || dw.downed) return false;
+        if (dw.roomId === rm.id) return true;
+        if (typeof dw.x === 'number' && typeof dw.y === 'number') {
+          if (Math.abs(dw.y - rmCenterY) < layout.cellH * 0.48 && dw.x >= rmX0 + 4 && dw.x <= rmX1 - 4) {
+            return true;
+          }
+        }
+        return false;
+      });
+      const isExempt = Boolean(
+        rm.incident ||
+        (fpsState && fpsState.open && fpsState.roomId === rm.id) ||
+        selectedRoomId === rm.id,
+      );
+      const isLightPowered = isRoomPoweredNow(rm) || rm.type === 'power' || rm.type === 'door' || rm.type === 'elevator';
+      coreRules.stepRoomMotionLight(rm, occupiedNow, isExempt, sdt, isLightPowered);
+
+      // Periodic equipment aging trigger (distinct from post-incident damaged)
+      if (
+        !rm.aged && !rm.damaged && !rm.incident &&
+        rm.type !== 'elevator' && rm.type !== 'door' &&
+        isRoomPoweredNow(rm) &&
+        occupiedNow &&
+        (activeAgedCount + spawnedAgedNow) < OPS_MAINT_CONFIG.maxConcurrentAged
+      ) {
+        const rateMult = hasPoweredRepair ? 1.0 : OPS_MAINT_CONFIG.agedSpawnChanceNoCenterMult;
+        if (Math.random() < OPS_MAINT_CONFIG.agedSpawnChancePerRoomSec * rateMult * sdt) {
+          rm.aged = true;
+          rm.agedProg = 0;
+          spawnedAgedNow++;
+          if (selectedRoomId === rm.id) renderInspector();
+        }
+      }
+
+      // Periodic household trash spawn in occupied rooms
+      if (
+        occupiedNow && !rm.incident &&
+        rm.type !== 'elevator' && rm.type !== 'door' &&
+        (rm.trashCount || 0) < OPS_MAINT_CONFIG.maxTrashPerRoom &&
+        ((rm.trashCount || 0) > 0 || (activeTrashRoomCount + spawnedTrashNow) < OPS_MAINT_CONFIG.maxTrashRooms)
+      ) {
+        const rateMult = hasPoweredRecycling ? 1.0 : OPS_MAINT_CONFIG.trashSpawnChanceNoCenterMult;
+        if (Math.random() < OPS_MAINT_CONFIG.trashSpawnChancePerOccupiedSec * rateMult * sdt) {
+          const prev = rm.trashCount || 0;
+          rm.trashCount = prev + 1;
+          if (prev === 0) spawnedTrashNow++;
+          if (selectedRoomId === rm.id) renderInspector();
+        }
+      }
+    }
+
+    for (const tr of trashRooms) {
+      const onSiteCleaners = getDwellersInRoom(tr.id).filter(
+        d => !d.downed && !d.detained && getRoomById(d.homeRoomId)?.type === 'recycling',
+      );
+      if (onSiteCleaners.length > 0) {
+        const needSec = Math.max(0.8, (tr.trashCount || 1) * OPS_MAINT_CONFIG.cleanupSecPerUnit / Math.max(1, onSiteCleaners.length * 0.85));
+        tr._cleanProg = (tr._cleanProg || 0) + sdt;
+        if (tr._cleanProg >= needSec) {
+          tr._cleanProg = 0;
+          const res = coreRules.clearRoomTrashByCrew(state, tr);
+          if (res.clearedUnits > 0) {
+            const c = roomCenterWorld(tr);
+            addBurst(c.x, c.y + 8, '#38bdf8', 10);
+            addFloater(c.x, c.y - 12, `♻ +${res.scrapGained.toFixed(1)} 废料`, '#7dd3fc');
+            onSiteCleaners.forEach(w => { w.say = '清理完成！'; w.sayTimer = 2.0; });
+            sfx.collect();
+            if (selectedRoomId === tr.id) renderInspector();
+          }
+        }
+      }
+    }
+    if (trashRooms.length > 0 && hasPoweredRecycling) {
+      const nextTrashId = coreRules.pickNextCleanupRoomId(state.rooms);
+      if (nextTrashId != null) {
+        for (const d of state.dwellers) {
+          if (d.status !== 'vault' || d.downed || d.detained || d.medbayPatient) continue;
+          if (getRoomById(d.homeRoomId)?.type !== 'recycling') continue;
+          const curRm = getRoomById(d.roomId);
+          if (curRm?.incident || d.travelState?.reason === 'manual') continue;
+          if ((curRm?.trashCount || 0) <= 0 && d.travelState?.reason !== 'cleanup' && d.scheduleActivity === 'work') {
+            startDwellerTravel(d, nextTrashId, 'cleanup');
+            d.say = '♻ 去清理生活垃圾';
+            d.sayTimer = 2.2;
+          }
         }
       }
     }
@@ -3960,7 +4107,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           const crisisCount = (powerCrisis ? 1 : 0) + (foodCrisis ? 1 : 0) + (waterZero ? 1 : 0);
           const happyCap = waterZero ? 42 : (powerCrisis ? 65 : 100);
           const buffHappyBonus = ((d.fedTimer || 0) > 0 ? 4 : 0) + ((d.restedTimer || 0) > 0 ? 4 : 0);
-          const rawTargetH = ((state.pauseDrain || crisisCount === 0) ? (hasRadio ? 95 : 88) : (waterZero ? 36 : 52)) - tempStatusNow.happyPenalty;
+          const trashHappyPenalty = coreRules.getRoomTrashHappinessPenalty(getRoomById(d.roomId));
+          const rawTargetH = ((state.pauseDrain || crisisCount === 0) ? (hasRadio ? 95 : 88) : (waterZero ? 36 : 52)) - tempStatusNow.happyPenalty - trashHappyPenalty;
           const targetH = Math.min(happyCap, Math.max(15, rawTargetH + buffHappyBonus));
           const hSpeed = (crisisCount >= 2 && targetH < d.happy) ? 0.12 : 0.06;
           d.happy += (targetH - d.happy) * Math.min(1, sdt * hSpeed);
@@ -4066,11 +4214,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
           const activeOpsTrip = Boolean(d.travelState && (
             d.travelState.reason === 'emergency' ||
             d.travelState.reason === 'repair' ||
+            d.travelState.reason === 'cleanup' ||
             (d.travelState.reason === 'patrol' && curAct === 'work')
           ));
           const onActiveOpsJob =
             (homeTypeNow === 'emergency' && state.rooms.some(x => x.incident)) ||
-            (homeTypeNow === 'repair' && curRoomObj?.damaged && curAct === 'work') ||
+            (homeTypeNow === 'repair' && (curRoomObj?.damaged || curRoomObj?.aged) && curAct === 'work') ||
+            (homeTypeNow === 'recycling' && (curRoomObj?.trashCount || 0) > 0 && curAct === 'work') ||
             (homeTypeNow === 'emergency' && curAct === 'work' && curRoomObj && curRoomObj.id !== d.homeRoomId);
           if (!d.medbayPatient && !inIncidentRoom && !activeOpsTrip && !onActiveOpsJob && !(d.travelState && d.travelState.reason === 'manual')) {
             const wantRoomId = resolveTargetRoomForActivity(
@@ -5187,10 +5337,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     ctx.fillStyle = '#64748b';
     ctx.fillRect(x + 2, y + h - 9, w - 4, 2);
 
-    // Volumetric warm ceiling light
-    if (hasPower && room.type !== 'elevator') {
+    // Volumetric warm ceiling light (attenuated by motion-sensor lightLevel)
+    const _2dLightLvl = (typeof room.lightLevel === 'number' && Number.isFinite(room.lightLevel)) ? clamp(room.lightLevel, 0, 1) : 1;
+    if (hasPower && room.type !== 'elevator' && _2dLightLvl > 0.04) {
       const cone = ctx.createLinearGradient(0, y + 4, 0, y + h - 10);
-      cone.addColorStop(0, 'rgba(255,245,190,0.16)');
+      cone.addColorStop(0, `rgba(255,245,190,${(0.16 * _2dLightLvl).toFixed(3)})`);
       cone.addColorStop(1, 'rgba(255,245,190,0)');
       ctx.fillStyle = cone;
       ctx.fillRect(x + 6, y + 4, w - 12, h - 14);
@@ -5677,6 +5828,36 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ctx.fillStyle = 'rgba(120,53,15,0.9)'; ctx.fillRect(x + 6, y + 21, 56, 13);
       ctx.fillStyle = '#fde68a'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'left';
       ctx.fillText(`受损 ${Math.round(dmgPct * 100)}%`, x + 9, y + 30.5);
+    } else if (room.aged) {
+      ctx.fillStyle = 'rgba(113,63,18,0.88)'; ctx.fillRect(x + 6, y + 21, 44, 13);
+      ctx.strokeStyle = 'rgba(254,240,138,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(x + 6, y + 21, 44, 13);
+      ctx.fillStyle = '#fef08a'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('⚙ 老化', x + 10, y + 30.5);
+    }
+    // Soft standby sensor-off dim overlay (distinct from blackout warnings)
+    if (hasPower && !room.incident && room.type !== 'elevator' && _2dLightLvl < 0.96) {
+      const dimAlpha = (1 - _2dLightLvl) * MOTION_LIGHT_CONFIG.standbyDimOpacity2D;
+      ctx.fillStyle = `rgba(9,17,30,${dimAlpha.toFixed(3)})`;
+      ctx.fillRect(x + 3, y + 3, w - 6, h - 10);
+      // Subtle standby LED indicator dot
+      ctx.fillStyle = 'rgba(56,189,248,0.58)';
+      ctx.beginPath(); ctx.arc(x + 10, y + 10, 2, 0, Math.PI * 2); ctx.fill();
+    }
+    // Tiny household trash bags/boxes on room floor (1..3)
+    const _2dTrash = Math.max(0, Math.min(3, Math.floor(room.trashCount || 0)));
+    if (_2dTrash > 0) {
+      const tPositions = [x + 14, x + 26, x + w - 22];
+      for (let ti = 0; ti < _2dTrash; ti++) {
+        const tx = tPositions[ti];
+        const ty = y + h - 16;
+        if (ti === 1) {
+          ctx.fillStyle = '#b48a5a'; ctx.fillRect(tx, ty + 1, 9, 7);
+          ctx.strokeStyle = '#78350f'; ctx.lineWidth = 0.8; ctx.strokeRect(tx, ty + 1, 9, 7);
+        } else {
+          ctx.fillStyle = '#334155'; ctx.fillRect(tx, ty, 8, 8);
+          ctx.fillStyle = '#64748b'; ctx.fillRect(tx + 2, ty - 1, 4, 2);
+        }
+      }
     }
 
     // Live status overlay: only actionable power alerts (manualOff / shed) and collect-ready bubbles
@@ -7204,6 +7385,22 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.2; ctx.strokeRect(x + 5, y + 4, 62, 14);
       ctx.fillStyle = '#fef08a'; ctx.font = 'bold 8.5px monospace'; ctx.textAlign = 'center';
       ctx.fillText(`🔧受损${Math.round(dmgPct * 100)}%`, x + 36, y + 14);
+    } else if (room.aged && !room.incident) {
+      ctx.fillStyle = 'rgba(113,63,18,0.88)'; ctx.fillRect(x + 5, y + 4, 46, 13.5);
+      ctx.strokeStyle = 'rgba(254,240,138,0.85)'; ctx.lineWidth = 1; ctx.strokeRect(x + 5, y + 4, 46, 13.5);
+      ctx.fillStyle = '#fef08a'; ctx.font = 'bold 8.5px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('⚙老化', x + 28, y + 13.5);
+    }
+    const _ovTrash = Math.max(0, Math.min(3, Math.floor(room.trashCount || 0)));
+    if (_ovTrash > 0 && !room.incident) {
+      const tx0 = x + 6;
+      const ty0 = y + h - 19;
+      ctx.fillStyle = 'rgba(15,23,42,0.78)'; ctx.fillRect(tx0, ty0, 32, 13);
+      ctx.strokeStyle = _ovTrash >= 2 ? 'rgba(248,113,113,0.75)' : 'rgba(148,163,184,0.55)';
+      ctx.lineWidth = 1; ctx.strokeRect(tx0, ty0, 32, 13);
+      ctx.fillStyle = _ovTrash >= 2 ? '#fca5a5' : '#e2e8f0';
+      ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`🗑×${_ovTrash}`, tx0 + 16, ty0 + 9.5);
     }
 
     // Live overlay: only actionable power alerts (manualOff / shed) and collect-ready bubbles
@@ -8350,6 +8547,28 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
         <button type="button" class="insp-btn warn" id="btnQuickRepair" ${state.caps < VAULT_TEMP_CONFIG.quickRepairCapsCost ? 'disabled' : ''}>紧急抢修 (${VAULT_TEMP_CONFIG.quickRepairCapsCost} 💰)</button>
       </div>`;
     }
+    if (room.aged) {
+      const hasRepCtr = state.rooms.some(rm => rm.type === 'repair' && isRoomPoweredNow(rm));
+      const agedPct = Math.round(room.agedProg || 0);
+      const maintCd = (room.manualMaintCd || 0) > 0.05;
+      html += `<div class="insp-aged-banner">
+        <span>⚙ 设备老化（效率 -20%${!hasRepCtr && agedPct > 0 ? ` · ${agedPct}%` : ''}）</span>
+        ${hasRepCtr
+          ? `<button type="button" class="insp-btn" id="btnAssignAgedMaint">指派维护</button>`
+          : `<button type="button" class="insp-btn" id="btnManualMaint" ${maintCd ? 'disabled' : ''}>${maintCd ? '维护中…' : '临时维护（免费）'}</button>`}
+      </div>`;
+    }
+    const inspTrashCnt = Math.max(0, Math.min(3, Math.floor(room.trashCount || 0)));
+    if (inspTrashCnt > 0) {
+      const hasRecCtr = state.rooms.some(rm => rm.type === 'recycling' && isRoomPoweredNow(rm));
+      const cleanCd = (room.manualCleanCd || 0) > 0.05;
+      html += `<div class="insp-trash-banner">
+        <span>🗑 生活垃圾 ${inspTrashCnt}/3${inspTrashCnt >= OPS_MAINT_CONFIG.trashHappyPenaltyThreshold ? '（舒适度下降）' : ''}</span>
+        ${hasRecCtr
+          ? `<button type="button" class="insp-btn" id="btnAssignTrashClean">指派清理</button>`
+          : `<button type="button" class="insp-btn" id="btnManualClean" ${cleanCd ? 'disabled' : ''}>${cleanCd ? '清理中…' : '手动清理（-1档）'}</button>`}
+      </div>`;
+    }
     const renderCrewBlock = (withStat) => {
       if (room.type === 'medbay') {
         const patCap = getRoomMaxOccupants(room, 'patient');
@@ -8746,6 +8965,53 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       addFloater(c.x, c.y - 16, '抢修完成 100%', '#4ade80');
       sfx.upgrade();
       toast(`${cfg.name} 已完成紧急抢修，恢复 100% 耐久与效率！`, 'ok');
+      renderInspector(); updateUI(); saveGame();
+    };
+    const bAMaint = document.getElementById('btnAssignAgedMaint'); if (bAMaint) bAMaint.onclick = () => {
+      const repCrew = state.dwellers.filter(d => d.status === 'vault' && getRoomById(d.homeRoomId)?.type === 'repair' && !d.downed && !d.detained);
+      if (!repCrew.length) { toast('维修中心暂无可用人员，请先分配维修工！', 'warn'); return; }
+      repCrew.forEach(d => { startDwellerTravel(d, room.id, 'repair'); d.say = '⚙ 赶往维护老化设备'; d.sayTimer = 2.4; });
+      sfx.click();
+      toast(`已指派 ${repCrew.length} 名维修工前往维护 ${cfg.name}`, 'ok');
+      updateUI(); saveGame();
+    };
+    const bMMaint = document.getElementById('btnManualMaint'); if (bMMaint) bMMaint.onclick = () => {
+      const res = coreRules.applyManualMaintainStep(room);
+      if (!res.ok) { toast('正在维护中，请稍候…', 'warn'); return; }
+      const c = roomCenterWorld(room);
+      if (res.completed) {
+        addBurst(c.x, c.y, '#4ade80', 12);
+        addFloater(c.x, c.y - 16, '✨ 维护完成 100%', '#4ade80');
+        sfx.collect();
+        toast(`${cfg.name} 临时维护完成，效率已恢复 100%！`, 'ok');
+      } else {
+        addFloater(c.x, c.y - 14, `⚙ 维护 ${Math.round(res.prog)}%`, '#fef08a');
+        sfx.click();
+        toast(`临时维护进度 ${Math.round(res.prog)}%（建造维修中心可自动高效维护）`, 'ok');
+        setTimeout(() => { if (selectedRoomId === room.id) renderInspector(); }, Math.round(res.cooldownSec * 1000) + 60);
+      }
+      renderInspector(); updateUI(); saveGame();
+    };
+    const bATrash = document.getElementById('btnAssignTrashClean'); if (bATrash) bATrash.onclick = () => {
+      const recCrew = state.dwellers.filter(d => d.status === 'vault' && getRoomById(d.homeRoomId)?.type === 'recycling' && !d.downed && !d.detained);
+      if (!recCrew.length) { toast('回收站暂无可用人员，请先分配回收工！', 'warn'); return; }
+      recCrew.forEach(d => { startDwellerTravel(d, room.id, 'cleanup'); d.say = '♻ 赶往清理垃圾'; d.sayTimer = 2.4; });
+      sfx.click();
+      toast(`已指派 ${recCrew.length} 名回收工前往清理 ${cfg.name}`, 'ok');
+      updateUI(); saveGame();
+    };
+    const bMClean = document.getElementById('btnManualClean'); if (bMClean) bMClean.onclick = () => {
+      const res = coreRules.applyManualCleanTrashStep(state, room);
+      if (!res.ok) { toast('正在清理中，请稍候…', 'warn'); return; }
+      const c = roomCenterWorld(room);
+      addFloater(c.x, c.y - 12, `♻ +${res.scrapGained.toFixed(1)} 废料`, '#7dd3fc');
+      sfx.collect();
+      if (res.remaining <= 0) {
+        toast(`${cfg.name} 生活垃圾已清空！获得 ${res.scrapGained.toFixed(1)} 废料`, 'ok');
+      } else {
+        toast(`已清理 1 档垃圾（剩余 ${res.remaining}/3），获得 ${res.scrapGained.toFixed(1)} 废料`, 'ok');
+        setTimeout(() => { if (selectedRoomId === room.id) renderInspector(); }, Math.round(res.cooldownSec * 1000) + 60);
+      }
       renderInspector(); updateUI(); saveGame();
     };
     const bEP = document.getElementById('btnEmergencyPatrol'); if (bEP) bEP.onclick = () => {
@@ -11622,6 +11888,27 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     state.tempC = 22.0;
     updateUI();
     toast('已恢复舒适恒温 (22.0°C)', 'ok');
+  });
+  document.getElementById('btnDbgTriggerAged')?.addEventListener('click', () => {
+    sfx.click();
+    const target = state.rooms.find(r => r.id === selectedRoomId && r.type !== 'elevator' && r.type !== 'door')
+      || state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door' && !r.aged && !r.damaged);
+    if (!target) { toast('暂无可触发老化的房间', 'warn'); return; }
+    target.aged = true;
+    target.agedProg = 0;
+    selectedRoomId = target.id;
+    renderInspector(); updateUI(); saveGame();
+    toast(`已触发「${ROOM_TYPES[target.type]?.name || '房间'}」设备老化（效率 -20%）`, 'warn');
+  });
+  document.getElementById('btnDbgTriggerTrash')?.addEventListener('click', () => {
+    sfx.click();
+    const target = state.rooms.find(r => r.id === selectedRoomId && r.type !== 'elevator' && r.type !== 'door')
+      || state.rooms.find(r => r.type !== 'elevator' && r.type !== 'door');
+    if (!target) { toast('暂无可生成垃圾的房间', 'warn'); return; }
+    target.trashCount = Math.min(OPS_MAINT_CONFIG.maxTrashPerRoom, Math.max(2, (target.trashCount || 0) + 1));
+    selectedRoomId = target.id;
+    renderInspector(); updateUI(); saveGame();
+    toast(`已在「${ROOM_TYPES[target.type]?.name || '房间'}」生成生活垃圾 (${target.trashCount}/3)`, 'warn');
   });
 
   document.getElementById('btnTitleRotate')?.addEventListener('click', () => { sfx.click(); toggleFullscreenLandscape(); });
