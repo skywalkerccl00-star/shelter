@@ -180,7 +180,7 @@
   <!-- Top Bar (Vault-Tec Terminal HUD) -->
   <div id="topbar">
     <div class="res-group">
-      <div class="res-pill clickable" id="pillPower" data-res="power" role="button" tabindex="0" title="点击查看电力详情">
+      <div class="res-pill clickable" id="pillPower" data-res="power" role="button" tabindex="0" title="点击切换电力分布图（再点关闭）">
         <div class="res-top"><span class="ico-amber" data-vt-icon="bolt"></span><span class="res-val"><span id="txtPower">85/120</span><span class="res-rate" id="ratePower">+0.0/h</span></span></div>
         <div class="res-bar"><div class="res-fill fill-power" id="barPower" style="width:70%"></div></div>
       </div>
@@ -230,7 +230,16 @@
     <canvas id="gameCanvas"></canvas>
     <div class="crt-overlay"></div>
     <div id="tempVignette" aria-hidden="true"></div>
+    <canvas id="tempParticleCanvas" aria-hidden="true"></canvas>
     <div id="escortBanner" role="status" aria-live="polite"></div>
+    <button type="button" id="heliBanner" title="点击聚焦屋顶停机坪"></button>
+    <div id="overlayLegend" aria-live="polite">
+      <div class="ov-leg-row" id="ovLegendText"></div>
+      <div class="ov-leg-actions">
+        <button type="button" class="ov-leg-btn" id="btnOverlayAction"></button>
+        <button type="button" class="ov-leg-btn sec" id="btnOverlayExit">退出热力图</button>
+      </div>
+    </div>
     <button id="btnExitObserver" title="退出观察模式，恢复界面"><span data-vt-icon="eye"></span> 恢复界面</button>
     <div id="zoomControls" title="缩放与重置视角">
       <button class="zoom-btn" id="btnZoomOut" title="缩小">−</button>
@@ -364,24 +373,28 @@
     <!-- Title Overlay -->
     <div id="titleOverlay">
       <div class="title-box">
-        <div class="vault-logo">
-          <span class="vault-logo-gear" data-vt-icon="gear" data-vt-cls="vt-gear-spin"></span>
-          <span class="vault-logo-num">42</span>
+        <div class="title-col-left">
+          <div class="vault-logo">
+            <span class="vault-logo-gear" data-vt-icon="gear" data-vt-cls="vt-gear-spin"></span>
+            <span class="vault-logo-num">42</span>
+          </div>
+          <div class="title-kicker">Vault-Tec Sector Terminal</div>
+          <h1>避难所 42 号</h1>
         </div>
-        <div class="title-kicker">Vault-Tec Sector Terminal</div>
-        <h1>避难所 42 号</h1>
-        <p>避难所管理终端：实时电梯通行、10×12 地下扩建、昼夜作息调度、掠夺者突袭与装备图鉴。</p>
-        <div class="feat-pills">
-          <span><span data-vt-icon="gift"></span> 午餐盒开箱</span>
-          <span><span data-vt-icon="gun"></span> 掠夺者突袭</span>
-          <span><span data-vt-icon="shield"></span> 武器与服装</span>
-          <span><span data-vt-icon="dumbbell"></span> 属性训练</span>
-          <span><span data-vt-icon="calendar"></span> 作息时间表</span>
-          <span><span data-vt-icon="book"></span> 装备图鉴</span>
+        <div class="title-col-right">
+          <p>避难所管理终端：实时电梯通行、10×12 地下扩建、昼夜作息调度、掠夺者突袭与装备图鉴。</p>
+          <div class="feat-pills">
+            <span><span data-vt-icon="gift"></span> 午餐盒开箱</span>
+            <span><span data-vt-icon="gun"></span> 掠夺者突袭</span>
+            <span><span data-vt-icon="shield"></span> 武器与服装</span>
+            <span><span data-vt-icon="dumbbell"></span> 属性训练</span>
+            <span><span data-vt-icon="calendar"></span> 作息时间表</span>
+            <span><span data-vt-icon="book"></span> 装备图鉴</span>
+          </div>
+          <button class="start-btn" id="btnStart"><span data-vt-icon="play"></span> 进入避难所</button>
+          <button class="icon-btn" id="btnTitleRotate" style="margin-top:8px;width:100%;padding:7px"><span data-vt-icon="rotate"></span> 全屏横屏体验</button>
+          <button class="icon-btn" id="btnTitlePwaInstall" style="display:none;margin-top:6px;width:100%;padding:7px"><span data-vt-icon="phone"></span> 添加到主屏幕（像 App 一样打开）</button>
         </div>
-        <button class="start-btn" id="btnStart"><span data-vt-icon="play"></span> 进入避难所</button>
-        <button class="icon-btn" id="btnTitleRotate" style="margin-top:10px;width:100%;padding:8px"><span data-vt-icon="rotate"></span> 全屏横屏体验</button>
-        <button class="icon-btn" id="btnTitlePwaInstall" style="display:none;margin-top:8px;width:100%;padding:8px"><span data-vt-icon="phone"></span> 添加到主屏幕（像 App 一样打开）</button>
       </div>
     </div>
   </div>
@@ -707,6 +720,14 @@
   <div id="toasts"></div>
 </div>
 
+  <div id="portraitDock" aria-label="竖屏观赏快捷栏">
+    <button type="button" class="tool-btn" id="btnPortraitOverlay">热力图</button>
+    <button type="button" class="tool-btn amber" id="btnPortraitCollect">收菜</button>
+    <button type="button" class="tool-btn" id="btnPortraitPan">全景</button>
+    <button type="button" class="tool-btn" id="btnPortraitCam">视角</button>
+    <button type="button" class="tool-btn" id="btnPortraitExit">横屏操作</button>
+  </div>
+
   <div id="portraitGuard" role="status" aria-live="polite">
     <div class="pg-guard-card">
       <div class="pg-guard-ico" aria-hidden="true">
@@ -717,8 +738,9 @@
           <polyline points="47 38 52 40 54 34" />
         </svg>
       </div>
-      <div class="pg-guard-title">请旋转手机至横屏继续游戏</div>
-      <div class="pg-guard-sub">Vault 42 为原生横屏体验设计，横屏后将自动隐藏此提示</div>
+      <div class="pg-guard-title">横屏体验最佳</div>
+      <div class="pg-guard-sub">旋转设备可自动进入完整建造与调配界面</div>
+      <button type="button" class="pg-guard-alt-btn" id="btnEnterPortraitView">先以竖屏观赏模式进入</button>
     </div>
   </div>
 

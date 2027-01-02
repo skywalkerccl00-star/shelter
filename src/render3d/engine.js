@@ -1773,7 +1773,7 @@ export function createVault3DEngine(THREE, deps) {
       const hRig = elev3d.heliRig;
       if (!hRig) return false;
       const nowSec = performance.now() / 1000;
-      if (!force && (hRig.phase !== 'idle' || nowSec - (hRig.lastTriggerAt || -999) < 28)) {
+      if (!force && (hRig.phase !== 'idle' || nowSec - (hRig.lastTriggerAt || -999) < 20)) {
         return false;
       }
       hRig.phase = 'approach';

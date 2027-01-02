@@ -542,3 +542,14 @@ export const OPS_MAINT_CONFIG = {
   manualCleanCooldownSec: 0.8,
   cleanupSecPerUnit: 1.6,
 } as const;
+
+export const TEMP_OVERLAY_CONFIG = {
+  snowThresholdC: 14,
+  emberThresholdC: 29,
+  maxParticles: 28,
+} as const;
+
+export const HELICOPTER_CONFIG = {
+  cooldownSec: 20,
+} as const;
+

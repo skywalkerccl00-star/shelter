@@ -30,6 +30,7 @@ import {
   CARAVAN_ESCORT_CONFIG,
   STRATA_MILESTONES,
   STRATA_POWER_MULT,
+  TEMP_OVERLAY_CONFIG,
   VAULT_TEMP_CONFIG,
   WATER_BUFFER_CONFIG,
   WASTE_EVENTS,
@@ -2632,6 +2633,111 @@ export function pickNextCleanupRoomId(rooms: readonly RoomState[]): number | nul
   }
   return best ? best.id : null;
 }
+
+export type OverlayMode = 'none' | 'temp' | 'power';
+export type TempParticleMode = 'none' | 'snow' | 'ember';
+export type PowerOverlayKind = 'generator' | 'highLoad' | 'off' | 'standby' | 'normal';
+
+/**
+ * PRD9-01: Accurate foot-Y occupancy check matching vault-runtime dw.y assignments
+ * (dw.y = groundY + row * cellH - 6), plus relaxed ±6px X margin for fast pass-throughs.
+ */
+export function isDwellerInRoomFloorBounds(
+  dw: { status?: string; downed?: boolean; roomId?: number | null; x?: number; y?: number; worldRow?: number },
+  room: Pick<RoomState, 'id' | 'row' | 'col' | 'width'>,
+  layout: { x0: number; groundY: number; cellW: number; cellH: number },
+): boolean {
+  if (!dw || dw.status !== 'vault' || dw.downed) return false;
+  if (dw.roomId === room.id) return true;
+  if (typeof dw.x !== 'number' || !Number.isFinite(dw.x)) return false;
+  const rmX0 = layout.x0 + room.col * layout.cellW - 6;
+  const rmX1 = layout.x0 + (room.col + (room.width || 1)) * layout.cellW + 6;
+  if (dw.x < rmX0 || dw.x > rmX1) return false;
+  if (typeof dw.worldRow === 'number' && Number.isFinite(dw.worldRow) && Math.abs(dw.worldRow - room.row) < 0.35) {
+    return true;
+  }
+  if (typeof dw.y === 'number' && Number.isFinite(dw.y)) {
+    const rmFloorY = room.row === 0 ? layout.groundY : layout.groundY + room.row * layout.cellH;
+    return Math.abs(dw.y - rmFloorY) <= layout.cellH * 0.25;
+  }
+  return false;
+}
+
+/**
+ * PRD9-05: Per-room microclimate temperature combining global tempC, strata zone, and room heat island.
+ */
+export function computeRoomMicroTemp(
+  baseTempC: number,
+  room: Pick<RoomState, 'type' | 'row' | 'manualOff' | 'mode'>,
+  isPowered = true,
+): number {
+  const base = Number.isFinite(baseTempC) ? baseTempC : 22;
+  const strataZone = getStrataForRow(room.row).zone;
+  let delta = strataZone === 'loam' ? -2.2 : (strataZone === 'basalt' ? 3.6 : 0);
+  if (isPowered && !room.manualOff) {
+    switch (room.type) {
+      case 'power': delta += 2.6; break;
+      case 'mining': delta += 4.0; break;
+      case 'datacenter': delta += room.mode === 'overload' ? 6.5 : 4.6; break;
+      case 'workshop': delta += room.mode === 'overdrive' ? 3.2 : 1.9; break;
+      case 'diner': delta += 1.2; break;
+      case 'water': delta -= 1.6; break;
+      case 'hvac': return Math.round((base + (22 - base) * 0.55) * 10) / 10;
+      default: break;
+    }
+  }
+  return Math.round((base + delta) * 10) / 10;
+}
+
+/**
+ * PRD9-05: Smooth Oxygen Not Included-inspired color ramp for temperature overlay.
+ */
+export function getTempOverlayStyle(tempC: number): { fill: string; border: string; text: string; icon: string } {
+  if (tempC < 12) {
+    return { fill: 'rgba(14, 116, 144, 0.50)', border: 'rgba(56, 189, 248, 0.85)', text: '#e0f2fe', icon: '❄' };
+  }
+  if (tempC < 18) {
+    return { fill: 'rgba(56, 189, 248, 0.34)', border: 'rgba(125, 211, 252, 0.75)', text: '#f0f9ff', icon: '❄' };
+  }
+  if (tempC <= 26) {
+    return { fill: 'rgba(132, 204, 22, 0.28)', border: 'rgba(163, 230, 53, 0.70)', text: '#ecfccb', icon: '' };
+  }
+  if (tempC <= 32) {
+    return { fill: 'rgba(249, 115, 22, 0.42)', border: 'rgba(251, 146, 60, 0.85)', text: '#ffedd5', icon: '🔥' };
+  }
+  return { fill: 'rgba(220, 38, 38, 0.52)', border: 'rgba(248, 113, 113, 0.92)', text: '#fee2e2', icon: '🔥' };
+}
+
+/**
+ * PRD9-05: Classify room for power distribution overlay (never exposes P0-P3 labels).
+ */
+export function classifyPowerOverlayRoom(
+  room: Pick<RoomState, 'type' | 'manualOff'>,
+  powerStatus: 'on' | 'manualOff' | 'shed' | 'autoOff' | string,
+): PowerOverlayKind {
+  if (room.type === 'power') return room.manualOff ? 'off' : 'generator';
+  if (powerStatus === 'manualOff' || powerStatus === 'shed' || room.manualOff) {
+    return 'off';
+  }
+  if (powerStatus === 'autoOff') {
+    return 'standby';
+  }
+  if (room.type === 'mining' || room.type === 'datacenter' || room.type === 'workshop') {
+    return 'highLoad';
+  }
+  return 'normal';
+}
+
+/**
+ * PRD9-06: Determine extreme-temperature edge particle effect mode (dormant in 14-29°C comfort band).
+ */
+export function getTempParticleMode(tempC: number): TempParticleMode {
+  if (!Number.isFinite(tempC)) return 'none';
+  if (tempC < TEMP_OVERLAY_CONFIG.snowThresholdC) return 'snow';
+  if (tempC > TEMP_OVERLAY_CONFIG.emberThresholdC) return 'ember';
+  return 'none';
+}
+
 
 
 

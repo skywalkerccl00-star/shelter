@@ -1345,18 +1345,6 @@
     display: flex; align-items: center; justify-content: center;
     z-index: 50; padding: 12px; overflow-y: auto; -webkit-overflow-scrolling: touch;
   }
-  @media (max-height: 520px) {
-    #bottombar { max-height: 40px; padding: 3px 6px; }
-    .tool-btn { padding: 4px 7px; font-size: 11px; }
-    #titleOverlay { padding: 6px 12px; }
-    .title-box { max-width: 520px; padding: 12px 18px; }
-    .vault-logo { width: 48px; height: 48px; font-size: 18px; border-width: 2px; margin-bottom: 6px; }
-    .title-box h1 { font-size: 20px; }
-    .title-box p { font-size: 11.5px; line-height: 1.35; margin: 6px 0 8px; }
-    .feat-pills { gap: 4px; margin-bottom: 10px; }
-    .feat-pills span { font-size: 10px; padding: 2px 6px; }
-    .start-btn { padding: 9px 14px; font-size: 14px; }
-  }
   .title-box {
     max-width: 460px; width: 100%; text-align: center;
     background: linear-gradient(180deg, rgba(23, 37, 84, 0.94) 0%, rgba(15, 23, 42, 0.97) 26%, rgba(11, 15, 25, 0.98) 100%);
@@ -1364,6 +1352,8 @@
     border-radius: 10px; padding: 26px 24px;
     box-shadow: 0 0 38px rgba(252, 211, 77, 0.2), 0 24px 60px rgba(0, 0, 0, 0.88);
   }
+  .title-col-left { display: flex; flex-direction: column; align-items: center; }
+  .title-col-right { display: flex; flex-direction: column; align-items: center; }
   .vault-logo {
     position: relative;
     width: 78px; height: 78px; margin: 0 auto 12px; border-radius: 50%;
@@ -1410,6 +1400,37 @@
     cursor: pointer; transition: transform 0.12s, box-shadow 0.15s, background 0.15s;
   }
   .start-btn:hover { transform: translateY(-1px); background: linear-gradient(180deg, #FDE68A 0%, #FCD34D 100%); box-shadow: 0 6px 22px rgba(252, 211, 77, 0.4); }
+  /* PRD9-02: Compact 2-column landscape title card placed AFTER defaults so it never gets overridden */
+  @media (max-height: 560px) {
+    #bottombar { max-height: 40px; padding: 3px 6px; }
+    .tool-btn { padding: 4px 7px; font-size: 11px; }
+    #titleOverlay { padding: 8px 14px; }
+    .title-box {
+      max-width: 620px;
+      max-height: calc(100dvh - 16px);
+      overflow-y: auto;
+      padding: 14px 18px;
+      display: grid;
+      grid-template-columns: minmax(150px, auto) 1fr;
+      gap: 12px 20px;
+      align-items: center;
+      text-align: left;
+    }
+    .title-col-left {
+      padding-right: 14px;
+      border-right: 1px solid rgba(148, 163, 184, 0.22);
+      text-align: center;
+    }
+    .title-col-right { align-items: stretch; }
+    .vault-logo { width: 58px; height: 58px; margin-bottom: 8px; border-width: 2.5px; }
+    .vault-logo-num { font-size: 22px; }
+    .title-kicker { font-size: 9.5px; letter-spacing: 0.12em; margin-bottom: 2px; }
+    .title-box h1 { font-size: 20px; }
+    .title-box p { font-size: 11.5px; line-height: 1.4; margin: 0 0 8px; }
+    .feat-pills { justify-content: flex-start; gap: 4px 8px; margin-bottom: 10px; padding: 6px 8px; }
+    .feat-pills span { font-size: 10.5px; padding: 1px 4px; }
+    .start-btn { padding: 9px 14px; font-size: 14px; }
+  }
 
   /* Toast */
   #toasts {
@@ -1600,7 +1621,83 @@
   }
   @media (orientation: portrait) and (max-width: 900px) {
     #portraitGuard { display: flex; }
+    body.portrait-view-active #portraitGuard { display: none; }
+    body.portrait-view-active #bottombar { display: none; }
+    body.portrait-view-active #questMini { display: none; }
+    body.portrait-view-active #portraitDock { display: flex; }
+    body.portrait-view-active #topbar {
+      padding: 4px 6px;
+      gap: 4px;
+      justify-content: space-between;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    body.portrait-view-active #topbar .res-group {
+      gap: 4px;
+      flex: 1 1 auto;
+    }
+    body.portrait-view-active #topbar .res-pill {
+      min-width: 0;
+      flex: 1 1 0;
+      padding: 2px 5px;
+    }
+    body.portrait-view-active #topbar .res-rate {
+      display: none;
+    }
+    body.portrait-view-active #topbar .stat-group {
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+    body.portrait-view-active #topbar .stat-chip {
+      padding: 3px 6px;
+      font-size: 10.5px;
+    }
+    body.portrait-view-active #topbar .top-actions,
+    body.portrait-view-active #topbar .stat-chip[title="人口 / 上限"],
+    body.portrait-view-active #topbar .stat-chip[title="平均幸福度"],
+    body.portrait-view-active #chipBtc,
+    body.portrait-view-active #chipSupplies,
+    body.portrait-view-active #chipDay,
+    body.portrait-view-active #chipRadAvg {
+      display: none !important;
+    }
+    body.portrait-view-active #inspector {
+      left: 8px;
+      right: 8px;
+      bottom: 58px;
+      top: auto;
+      width: auto;
+      max-height: 44dvh;
+    }
   }
+  #portraitDock {
+    display: none;
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 42;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
+    align-items: center;
+    justify-content: space-around;
+    background: rgba(11, 15, 25, 0.94);
+    border-top: 1px solid var(--panel-border);
+    backdrop-filter: blur(8px);
+  }
+  #portraitDock .tool-btn { flex: 1 1 0; padding: 7px 4px; font-size: 11px; justify-content: center; white-space: nowrap; }
+  .pg-guard-alt-btn {
+    margin-top: 4px;
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.42);
+    background: rgba(30, 41, 59, 0.72);
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .pg-guard-alt-btn:hover { border-color: var(--amber); background: rgba(30, 41, 59, 0.95); }
   .pg-guard-card {
     max-width: 300px;
     width: 100%;
@@ -1700,6 +1797,71 @@
 #tempVignette.hot {
   opacity: 1;
   box-shadow: inset 0 0 72px 18px rgba(249, 115, 22, 0.36), inset 0 0 22px 4px rgba(239, 68, 68, 0.28);
+}
+#tempParticleCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 7;
+}
+#heliBanner {
+  display: none;
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 27;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  background: rgba(12, 34, 58, 0.90);
+  color: #e0f2fe;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+#heliBanner.show { display: inline-flex; align-items: center; gap: 6px; }
+#overlayLegend {
+  display: none;
+  position: absolute;
+  top: 44px;
+  left: 10px;
+  z-index: 26;
+  max-width: min(360px, calc(100vw - 20px));
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  background: rgba(11, 15, 25, 0.88);
+  backdrop-filter: blur(6px);
+  color: #e2e8f0;
+  font-size: 11px;
+  flex-direction: column;
+  gap: 6px;
+}
+#overlayLegend.show { display: flex; }
+.ov-leg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 700; }
+.ov-leg-swatch { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: #cbd5e1; }
+.ov-leg-swatch i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.28); }
+.ov-leg-actions { display: flex; align-items: center; gap: 6px; }
+.ov-leg-btn {
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(252, 211, 77, 0.55);
+  background: rgba(30, 41, 59, 0.9);
+  color: var(--amber);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ov-leg-btn.sec { border-color: rgba(148, 163, 184, 0.45); color: #cbd5e1; }
+.res-pill.overlay-active,
+.stat-chip.overlay-active {
+  outline: 1.5px solid var(--amber);
+  box-shadow: 0 0 12px rgba(252, 211, 77, 0.35);
 }
 
 #escortBanner {

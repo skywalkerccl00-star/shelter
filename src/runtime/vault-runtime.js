@@ -67,6 +67,8 @@ import {
   VAULT_TEMP_CONFIG,
   MOTION_LIGHT_CONFIG,
   OPS_MAINT_CONFIG,
+  TEMP_OVERLAY_CONFIG,
+  HELICOPTER_CONFIG,
   BUILD_CATEGORIES,
   ZOMBIE_VARIANTS,
 } from "../core/config";
@@ -268,6 +270,13 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   let loadedFromSave = false;
   let observerMode = false;
   let activeResPopover = null;
+  let overlayMode = 'none'; // PRD9-05: 'none' | 'temp' | 'power'
+  const PORTRAIT_VIEW_KEY = 'vault42_portrait_view_v1';
+  let portraitViewEnabled = false;
+  try { portraitViewEnabled = localStorage.getItem(PORTRAIT_VIEW_KEY) === '1'; } catch (e) {}
+  if (portraitViewEnabled && typeof document !== 'undefined') document.body.classList.add('portrait-view-active');
+  const heli2d = { phase: 'idle', timer: 0, reason: '', lastTriggerAt: -999 };
+  const tempFx = { canvas: null, ctx: null, particles: [], mode: 'none', fade: 0 };
   const OFFLINE_MAX_SEC = 8 * 3600;
   const OFFLINE_MIN_SEC = 60;
 
@@ -490,7 +499,10 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     const q = state.quests[idx];
     if (!q || !q.done) return;
     state.caps += q.rewardCaps;
-    if (q.rewardBox) state.lunchboxes += q.rewardBox;
+    if (q.rewardBox) {
+      state.lunchboxes += q.rewardBox;
+      triggerVaultHelicopter('lunchbox');
+    }
     sfx.boxOpen();
     toast(`获得 ${q.rewardCaps} 瓶盖${q.rewardBox ? ` + ${q.rewardBox} 个午餐盒` : ''}`, 'warn');
 
@@ -1269,7 +1281,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       toast(`商队空投已抵达：水源 +${Math.round(state.water - prev)}`, 'ok');
     }
     sfx.upgrade();
-    if (typeof triggerHelicopterEvent === 'function') triggerHelicopterEvent('caravan');
+    triggerVaultHelicopter('caravan');
     progressQuest('caravan', 1);
     renderInspector();
     updateUI();
@@ -1403,9 +1415,11 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (gotLegend) {
       sfx.boxOpen();
       cameraShake = 5;
+      triggerVaultHelicopter('visitor');
       toast(`金色信号！传说幸存者已抵达门口：${results.join(' / ')}`, 'warn');
     } else if (gotAnySuccess) {
       sfx.upgrade();
+      triggerVaultHelicopter('visitor');
       toast(`电波收到回应（已前往门口等候）：${results.join(' / ')}`, 'ok');
     } else {
       sfx.error();
@@ -1845,6 +1859,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     doorOpenAnim = 1;
     sfx.upgrade();
     progressQuest('pop', 1);
+    triggerVaultHelicopter('visitor');
     toast(`欢迎 ${d.name} 加入避难所！`, 'warn');
     updateUI(); saveGame();
   }
@@ -2120,6 +2135,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     if (state.lunchboxes <= 0) return;
     state.lunchboxes--;
     sfx.boxOpen();
+    triggerVaultHelicopter('lunchbox');
     cameraShake = 6;
     const maxR = getMaxResources();
     const capsAmt = randInt(120, 260);
@@ -3176,9 +3192,330 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     document.getElementById('gearModal').classList.add('show');
   }
 
+  // PRD9-04: Unified helicopter trigger for both 3D rig and 2D silhouette animation
+  function triggerVaultHelicopter(reason = 'delivery', force = false) {
+    const nowSec = performance.now() / 1000;
+    const cooled = force || (heli2d.phase === 'idle' && (nowSec - heli2d.lastTriggerAt) >= HELICOPTER_CONFIG.cooldownSec);
+    let ok3d = false;
+    if (typeof triggerHelicopterEvent === 'function') {
+      ok3d = Boolean(triggerHelicopterEvent(reason, force));
+    }
+    if (cooled || ok3d) {
+      heli2d.phase = 'approach';
+      heli2d.timer = 0;
+      heli2d.reason = reason;
+      heli2d.lastTriggerAt = nowSec;
+      const hb = document.getElementById('heliBanner');
+      if (hb) {
+        const lbl = reason === 'visitor' ? '新居民抵达' : (reason === 'lunchbox' ? '补给空投' : (reason === 'caravan' ? '商队物资' : '飞行演示'));
+        hb.textContent = `🚁 补给直升机正在降落 · ${lbl}`;
+        hb.classList.add('show');
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function stepHeli2D(rawDt) {
+    if (heli2d.phase === 'idle') return;
+    heli2d.timer += rawDt;
+    if (heli2d.phase === 'approach' && heli2d.timer >= 3.2) {
+      heli2d.phase = 'landed';
+      heli2d.timer = 0;
+      const door = state?.rooms?.find(r => r.type === 'door');
+      if (door) {
+        const c = roomCenterWorld(door);
+        const msg = heli2d.reason === 'visitor' ? '+新居民抵达' : '+补给投送';
+        addFloater(c.x, layout.groundY - layout.cellH - 18, msg, '#7dd3fc');
+      }
+    } else if (heli2d.phase === 'landed' && heli2d.timer >= 7.0) {
+      heli2d.phase = 'depart';
+      heli2d.timer = 0;
+    } else if (heli2d.phase === 'depart' && heli2d.timer >= 3.4) {
+      heli2d.phase = 'idle';
+      heli2d.timer = 0;
+      document.getElementById('heliBanner')?.classList.remove('show');
+    }
+  }
+
+  function drawHeli2DSilhouette() {
+    if (heli2d.phase === 'idle') return;
+    const door = state?.rooms?.find(r => r.type === 'door');
+    const padX = layout.x0 + ((door ? (door.col + (door.width || 3) + 2.4) : 5.4) * layout.cellW);
+    const padY = layout.groundY - layout.cellH * 0.92 - 22;
+    let hx = padX, hy = padY, tilt = 0, rotorSpan = 34;
+    if (heli2d.phase === 'approach') {
+      const p = clamp(heli2d.timer / 3.2, 0, 1);
+      const ease = 1 - Math.pow(1 - p, 3);
+      hx = padX + 260 * (1 - ease);
+      hy = padY - 120 * (1 - ease);
+      tilt = -0.14 * (1 - ease);
+      rotorSpan = 32 + Math.sin(globalT * 42) * 8;
+    } else if (heli2d.phase === 'landed') {
+      hx = padX;
+      hy = padY + 4;
+      tilt = 0;
+      rotorSpan = 32 + Math.sin(globalT * 14) * 5;
+    } else if (heli2d.phase === 'depart') {
+      const p = clamp(heli2d.timer / 3.4, 0, 1);
+      const ease = p * p;
+      hx = padX - 280 * ease;
+      hy = padY - 135 * ease;
+      tilt = 0.16 * ease;
+      rotorSpan = 32 + Math.sin(globalT * 48) * 9;
+    }
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(tilt);
+    // Landing skids
+    ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-18, 13); ctx.lineTo(18, 13); ctx.moveTo(-9, 7); ctx.lineTo(-10, 13); ctx.moveTo(9, 7); ctx.lineTo(10, 13); ctx.stroke();
+    // Tail boom & fin
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillRect(-38, -2, 24, 5);
+    ctx.fillRect(-40, -10, 5, 11);
+    // Fuselage
+    ctx.beginPath(); ctx.roundRect(-16, -9, 34, 17, 7); ctx.fill();
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.4; ctx.stroke();
+    // Cockpit glass
+    ctx.fillStyle = 'rgba(125,211,252,0.85)';
+    ctx.beginPath(); ctx.roundRect(4, -6, 12, 9, 4); ctx.fill();
+    // Nav beacon
+    ctx.fillStyle = Math.sin(globalT * 10) > 0 ? '#ef4444' : '#7f1d1d';
+    ctx.beginPath(); ctx.arc(-38, -11, 2.5, 0, Math.PI * 2); ctx.fill();
+    // Main rotor
+    ctx.fillStyle = '#e2e8f0'; ctx.fillRect(-2, -14, 4, 6);
+    ctx.strokeStyle = 'rgba(226,232,240,0.88)'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(-rotorSpan, -14); ctx.lineTo(rotorSpan, -14); ctx.stroke();
+    ctx.restore();
+  }
+
+  // PRD9-05: Overlay Legend & Rendering
+  function updateOverlayLegendUI() {
+    const leg = document.getElementById('overlayLegend');
+    const txt = document.getElementById('ovLegendText');
+    const actBtn = document.getElementById('btnOverlayAction');
+    const chipTemp = document.getElementById('chipTemp');
+    const pillPower = document.getElementById('pillPower');
+    if (chipTemp) chipTemp.classList.toggle('overlay-active', overlayMode === 'temp');
+    if (pillPower) pillPower.classList.toggle('overlay-active', overlayMode === 'power');
+    if (!leg || !txt || !actBtn) return;
+    if (overlayMode === 'none') {
+      leg.classList.remove('show');
+      return;
+    }
+    leg.classList.add('show');
+    if (overlayMode === 'temp') {
+      txt.innerHTML = [
+        ['#0e7490', '严寒<12°C'],
+        ['#38bdf8', '偏冷12-18'],
+        ['#84cc16', '舒适18-26'],
+        ['#f97316', '偏热26-32'],
+        ['#dc2626', '过热>32°C'],
+      ].map(([c, l]) => `<span class="ov-leg-swatch"><i style="background:${c}"></i>${l}</span>`).join('');
+      actBtn.textContent = '定位温控室';
+      actBtn.onclick = () => {
+        const hvacRm = state?.rooms?.find(r => r.type === 'hvac');
+        if (hvacRm) { focusRoomInView(hvacRm); selectedRoomId = hvacRm.id; renderInspector(); }
+        else toast('尚未建造温控室，可在建造栏中建造', 'warn');
+      };
+    } else {
+      txt.innerHTML = [
+        ['#eab308', '发电房'],
+        ['#22d3ee', '正常运行'],
+        ['#f59e0b', '高耗工业'],
+        ['#ef4444', '拉闸/断电'],
+      ].map(([c, l]) => `<span class="ov-leg-swatch"><i style="background:${c}"></i>${l}</span>`).join('');
+      actBtn.textContent = '打开电网面板';
+      actBtn.onclick = () => { openPowerGridModal(); };
+    }
+  }
+
+  function setOverlayMode(nextMode) {
+    overlayMode = (overlayMode === nextMode) ? 'none' : nextMode;
+    sfx.click();
+    updateOverlayLegendUI();
+  }
+
+  function drawHeatmapOverlay() {
+    if (overlayMode === 'none' || !state?.rooms) return;
+    const { x0, groundY, cellW, cellH } = layout;
+    const baseTemp = coreRules.ensureVaultTempState(state);
+
+    if (overlayMode === 'power') {
+      // Draw subtle vertical power bus lines from generator rooms to powered rooms
+      const genRooms = state.rooms.filter(r => r.type === 'power' && !r.manualOff);
+      const busCols = genRooms.length ? genRooms.map(g => x0 + (g.col + (g.width || 1) * 0.5) * cellW) : [x0 + 3.5 * cellW];
+      const busX = busCols[0];
+      const minY = groundY;
+      let maxY = groundY;
+      for (const r of state.rooms) {
+        if (r.type === 'elevator') continue;
+        const ry = r.row === 0 ? groundY - cellH * 0.44 : groundY + (r.row - 0.5) * cellH;
+        if (ry > maxY) maxY = ry;
+      }
+      ctx.save();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.36)';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(busX, minY); ctx.lineTo(busX, maxY); ctx.stroke();
+      for (const r of state.rooms) {
+        if (r.type === 'elevator') continue;
+        const rx = x0 + (r.col + (r.width || 1) * 0.5) * cellW;
+        const ry = r.row === 0 ? groundY - cellH * 0.44 : groundY + (r.row - 0.5) * cellH;
+        const st = getRoomPowerStatusNow(r);
+        ctx.strokeStyle = st === 'on'
+          ? 'rgba(34,211,238,0.28)'
+          : st === 'autoOff'
+            ? 'rgba(148,163,184,0.32)'
+            : 'rgba(248,113,113,0.34)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(busX, ry); ctx.lineTo(rx, ry); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    for (const r of state.rooms) {
+      if (r.type === 'elevator') continue;
+      const x = x0 + r.col * cellW;
+      const y = r.row === 0 ? groundY - cellH * 0.88 : groundY + (r.row - 1) * cellH;
+      const w = (r.width || 1) * cellW;
+      const h = r.row === 0 ? cellH * 0.88 : cellH;
+      const pSt = getRoomPowerStatusNow(r);
+      const isPow = pSt === 'on' || r.type === 'power' || r.type === 'door';
+
+      ctx.save();
+      if (overlayMode === 'temp') {
+        const microT = coreRules.computeRoomMicroTemp(baseTemp, r, isPow);
+        const st = coreRules.getTempOverlayStyle(microT);
+        ctx.fillStyle = st.fill;
+        ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+        ctx.strokeStyle = st.border;
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+        ctx.fillStyle = 'rgba(11,15,25,0.62)';
+        ctx.fillRect(x + w * 0.5 - 30, y + h * 0.5 - 10, 60, 20);
+        ctx.fillStyle = st.text;
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${st.icon}${microT.toFixed(1)}°C`, x + w * 0.5, y + h * 0.5 + 0.5);
+      } else {
+        const kind = coreRules.classifyPowerOverlayRoom(r, pSt);
+        let fill = 'rgba(34,211,238,0.18)', border = 'rgba(34,211,238,0.78)', txtCol = '#cffafe', label = '';
+        if (kind === 'generator') {
+          fill = 'rgba(234,179,8,0.34)'; border = '#facc15'; txtCol = '#fef9c3';
+          const genPh = getRoomProdPerHourLive(r);
+          label = `+${genPh.toFixed(1)}/h`;
+        } else if (kind === 'highLoad') {
+          fill = 'rgba(245,158,11,0.28)'; border = '#fb923c'; txtCol = '#ffedd5';
+          const dr = coreRules.getRoomPowerDrainPerHour(r, getDwellersInRoom(r.id).length, getRoomPowerContextNow(r));
+          label = `-${dr.toFixed(1)}/h`;
+        } else if (kind === 'off') {
+          fill = 'rgba(127,29,29,0.42)'; border = '#f87171'; txtCol = '#fecaca';
+          label = '⚡断电';
+          ctx.setLineDash([5, 3]);
+        } else if (kind === 'standby') {
+          fill = 'rgba(100,116,139,0.20)'; border = 'rgba(148,163,184,0.68)'; txtCol = '#cbd5e1';
+          label = '待机';
+        } else {
+          const dr = coreRules.getRoomPowerDrainPerHour(r, getDwellersInRoom(r.id).length, getRoomPowerContextNow(r));
+          label = dr > 0.05 ? `-${dr.toFixed(1)}/h` : '待机';
+        }
+        ctx.fillStyle = fill;
+        ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(11,15,25,0.68)';
+        ctx.fillRect(x + w * 0.5 - 28, y + h * 0.5 - 9, 56, 18);
+        ctx.fillStyle = txtCol;
+        ctx.font = 'bold 10.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, x + w * 0.5, y + h * 0.5 + 0.5);
+      }
+      ctx.restore();
+    }
+  }
+
+  // PRD9-06: Lightweight extreme-temperature edge snow/ember particle renderer (dormant in 14-29°C)
+  function stepAndDrawTempParticles(rawDt) {
+    const curTemp = state ? coreRules.ensureVaultTempState(state) : 22;
+    const mode = coreRules.getTempParticleMode(curTemp);
+    if (!tempFx.canvas) {
+      tempFx.canvas = document.getElementById('tempParticleCanvas');
+      tempFx.ctx = tempFx.canvas ? tempFx.canvas.getContext('2d') : null;
+    }
+    const c = tempFx.canvas, pctx = tempFx.ctx;
+    if (!c || !pctx) return;
+
+    const targetFade = mode === 'none' ? 0 : 1;
+    tempFx.fade += (targetFade - tempFx.fade) * Math.min(1, rawDt * 2.5);
+    if (tempFx.fade < 0.01 && mode === 'none') {
+      if (tempFx.particles.length) {
+        tempFx.particles.length = 0;
+        pctx.clearRect(0, 0, c.width, c.height);
+      }
+      tempFx.mode = 'none';
+      return;
+    }
+
+    const cw = Math.max(1, c.clientWidth || window.innerWidth);
+    const ch = Math.max(1, c.clientHeight || window.innerHeight);
+    if (c.width !== cw || c.height !== ch) {
+      c.width = cw;
+      c.height = ch;
+    }
+    if (tempFx.mode !== mode && mode !== 'none') {
+      tempFx.mode = mode;
+      tempFx.particles.length = 0;
+    }
+    const intensity = tempFx.mode === 'snow'
+      ? clamp((TEMP_OVERLAY_CONFIG.snowThresholdC - curTemp) / 8 + 0.45, 0.45, 1)
+      : clamp((curTemp - TEMP_OVERLAY_CONFIG.emberThresholdC) / 8 + 0.45, 0.45, 1);
+    const maxP = Math.min(TEMP_OVERLAY_CONFIG.maxParticles, Math.max(8, Math.round(TEMP_OVERLAY_CONFIG.maxParticles * intensity)));
+    while (tempFx.particles.length < maxP) {
+      const edgeLeft = Math.random() < 0.5;
+      const px = tempFx.mode === 'snow'
+        ? (Math.random() < 0.55 ? (edgeLeft ? Math.random() * cw * 0.22 : cw - Math.random() * cw * 0.22) : Math.random() * cw)
+        : (edgeLeft ? Math.random() * cw * 0.30 : cw - Math.random() * cw * 0.30);
+      const py = Math.random() * ch;
+      tempFx.particles.push({
+        x: px,
+        y: py,
+        vx: tempFx.mode === 'snow' ? rand(-12, 12) : rand(-16, 16),
+        vy: tempFx.mode === 'snow' ? rand(22, 52) : rand(-56, -26),
+        r: tempFx.mode === 'snow' ? rand(1.4, 3.0) : rand(1.2, 2.6),
+        a: rand(0.35, 0.85),
+      });
+    }
+    if (tempFx.particles.length > maxP) tempFx.particles.length = maxP;
+
+    pctx.clearRect(0, 0, cw, ch);
+    for (const p of tempFx.particles) {
+      p.x += p.vx * rawDt;
+      p.y += p.vy * rawDt;
+      if (tempFx.mode === 'snow') {
+        p.x += Math.sin(globalT * 2 + p.y * 0.03) * 10 * rawDt;
+        if (p.y > ch + 6) { p.y = -6; p.x = Math.random() * cw; }
+        if (p.x < -6) p.x = cw + 6;
+        if (p.x > cw + 6) p.x = -6;
+        pctx.fillStyle = `rgba(224,242,254,${(p.a * tempFx.fade).toFixed(2)})`;
+        pctx.beginPath(); pctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); pctx.fill();
+      } else {
+        p.x += Math.sin(globalT * 4 + p.y * 0.05) * 14 * rawDt;
+        if (p.y < -6) { p.y = ch + 6; p.x = Math.random() < 0.5 ? Math.random() * cw * 0.35 : cw - Math.random() * cw * 0.35; }
+        pctx.fillStyle = `rgba(251,146,60,${(p.a * tempFx.fade).toFixed(2)})`;
+        pctx.beginPath(); pctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); pctx.fill();
+      }
+    }
+  }
+
   // ==================== SIM ====================
   function stepSim(dt) {
     globalT += dt;
+    stepHeli2D(Math.min(0.25, Math.max(0, dt)));
     if (cameraShake > 0) cameraShake = Math.max(0, cameraShake - dt * 26);
     if (doorOpenAnim > 0) doorOpenAnim = Math.max(0, doorOpenAnim - dt * 0.45);
 
@@ -3911,30 +4248,20 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     let spawnedAgedNow = 0;
     let spawnedTrashNow = 0;
 
+    const rawMotionDt = Math.min(0.25, Math.max(0, dt));
     for (const rm of state.rooms) {
       if ((rm.manualMaintCd || 0) > 0) rm.manualMaintCd = Math.max(0, rm.manualMaintCd - sdt);
       if ((rm.manualCleanCd || 0) > 0) rm.manualCleanCd = Math.max(0, rm.manualCleanCd - sdt);
 
-      const rmX0 = layout.x0 + rm.col * layout.cellW;
-      const rmX1 = rmX0 + (rm.width || 1) * layout.cellW;
-      const rmCenterY = rm.row === 0 ? layout.groundY - layout.cellH * 0.42 : layout.groundY + (rm.row - 0.5) * layout.cellH;
-      const occupiedNow = state.dwellers.some(dw => {
-        if (dw.status !== 'vault' || dw.downed) return false;
-        if (dw.roomId === rm.id) return true;
-        if (typeof dw.x === 'number' && typeof dw.y === 'number') {
-          if (Math.abs(dw.y - rmCenterY) < layout.cellH * 0.48 && dw.x >= rmX0 + 4 && dw.x <= rmX1 - 4) {
-            return true;
-          }
-        }
-        return false;
-      });
+      // PRD9-01: Foot-Y accurate floor bounds + relaxed ±6px pass-through + real-time 5s countdown
+      const occupiedNow = state.dwellers.some(dw => coreRules.isDwellerInRoomFloorBounds(dw, rm, layout));
       const isExempt = Boolean(
         rm.incident ||
         (fpsState && fpsState.open && fpsState.roomId === rm.id) ||
         selectedRoomId === rm.id,
       );
       const isLightPowered = isRoomPoweredNow(rm) || rm.type === 'power' || rm.type === 'door' || rm.type === 'elevator';
-      coreRules.stepRoomMotionLight(rm, occupiedNow, isExempt, sdt, isLightPowered);
+      coreRules.stepRoomMotionLight(rm, occupiedNow, isExempt, rawMotionDt, isLightPowered);
 
       // Periodic equipment aging trigger (distinct from post-incident damaged)
       if (
@@ -7531,7 +7858,9 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       drawSkyAndGround(w, h);
       drawForecourtZonesOverlay(false);
       for (const r of state.rooms) drawRoom(r);
+      drawHeli2DSilhouette();
     }
+    drawHeatmapOverlay();
     drawElevatorCab();
 
     // Shockwaves
@@ -11868,8 +12197,8 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
   });
   document.getElementById('btnDbgHelicopter')?.addEventListener('click', () => {
     sfx.click();
-    const ok = typeof triggerHelicopterEvent === 'function' ? triggerHelicopterEvent('debug', true) : false;
-    toast(ok ? '已呼叫避难所直升机飞临停机坪！' : '当前视角暂无 3D 停机坪，请切换至主场景', ok ? 'ok' : 'warn');
+    const ok = triggerVaultHelicopter('debug', true);
+    toast(ok ? '已呼叫避难所直升机飞临停机坪！' : '直升机正在执行任务中', ok ? 'ok' : 'warn');
   });
   document.getElementById('btnDbgTempCold')?.addEventListener('click', () => {
     sfx.click();
@@ -11949,7 +12278,6 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
     });
   }
   [
-    { id: 'pillPower', kind: 'power' },
     { id: 'pillFood', kind: 'food' },
     { id: 'pillWater', kind: 'water' },
     { id: 'chipSupplies', kind: 'supplies' },
@@ -11983,18 +12311,36 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       _resPopover.classList.remove('show');
     }
   });
-  document.getElementById('chipTemp')?.addEventListener('click', () => {
+  document.getElementById('chipTemp')?.addEventListener('click', () => setOverlayMode('temp'));
+  document.getElementById('pillPower')?.addEventListener('click', () => setOverlayMode('power'));
+  document.getElementById('pillPower')?.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOverlayMode('power'); } });
+  document.getElementById('btnOverlayExit')?.addEventListener('click', () => { overlayMode = 'none'; sfx.click(); updateOverlayLegendUI(); });
+  document.getElementById('heliBanner')?.addEventListener('click', () => {
+    const door = state?.rooms?.find(r => r.type === 'door');
+    if (door) { sfx.click(); focusRoomInView(door); }
+  });
+  document.getElementById('btnEnterPortraitView')?.addEventListener('click', () => {
     sfx.click();
-    const hvacRm = state?.rooms?.find(r => r.type === 'hvac');
-    if (hvacRm) {
-      focusRoomInView(hvacRm);
-      selectedRoomId = hvacRm.id;
-      selectedDwellerId = null;
-      renderInspector();
-      updateUI();
-    } else {
-      toast('尚未建造温控室，可在建造栏中建造', 'warn');
-    }
+    portraitViewEnabled = true;
+    try { localStorage.setItem(PORTRAIT_VIEW_KEY, '1'); } catch (e) {}
+    document.body.classList.add('portrait-view-active');
+    resize();
+    toast('已进入竖屏观赏模式 · 旋转横屏可恢复完整操作', 'ok');
+  });
+  document.getElementById('btnPortraitOverlay')?.addEventListener('click', () => {
+    const next = overlayMode === 'none' ? 'temp' : (overlayMode === 'temp' ? 'power' : 'none');
+    overlayMode = next;
+    sfx.click();
+    updateOverlayLegendUI();
+  });
+  document.getElementById('btnPortraitCollect')?.addEventListener('click', () => { sfx.unlock(); collectAll(); });
+  document.getElementById('btnPortraitPan')?.addEventListener('click', () => { document.getElementById('btnZoomReset')?.click(); });
+  document.getElementById('btnPortraitCam')?.addEventListener('click', () => { document.getElementById('btnCamMode')?.click(); });
+  document.getElementById('btnPortraitExit')?.addEventListener('click', () => {
+    sfx.click();
+    portraitViewEnabled = false;
+    try { localStorage.removeItem(PORTRAIT_VIEW_KEY); } catch (e) {}
+    document.body.classList.remove('portrait-view-active');
   });
   document.getElementById('btnReset').addEventListener('click', () => document.getElementById('confirmModal').classList.add('show'));
   document.getElementById('btnCloseConfirm').addEventListener('click', () => document.getElementById('confirmModal').classList.remove('show'));
@@ -12025,6 +12371,7 @@ export function bootVaultRuntime({ THREE, bus, saveRepo, fixedLoop, coreRules, s
       renderFPSFrame(dt);
     } else {
       render();
+      stepAndDrawTempParticles(dt);
     }
     scheduleNextFrame();
   }
